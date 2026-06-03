@@ -1,0 +1,45 @@
+# Build outputs
+/bin/
+/dist/
+/vigie
+/vigie.exe
+
+# Go test and profiling artifacts
+*.test
+*.out
+coverage.*
+*.prof
+*.pprof
+cpu.pprof
+mem.pprof
+go.work
+go.work.sum
+
+# Local test output (VIGIE_E2E_SNAPSHOTS, VIGIE_PREVIEW_DIR)
+/snapshots/
+/previews/
+/tmp/
+
+# Secrets and local cluster credentials: never commit them
+.env
+.env.*
+!.env.example
+/kubeconfig
+/*.kubeconfig
+/kubeconfig*.yaml
+*.pem
+*.key
+cosign.key
+
+# Tooling state
+.playwright-mcp/
+.claude/settings.local.json
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
