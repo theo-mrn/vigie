@@ -1,0 +1,105 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - revive
+    - gocritic
+    - gosec
+    - depguard
+    - errorlint
+    - bodyclose
+    - misspell
+    - nolintlint
+    - unconvert
+    - copyloopvar
+  settings:
+    depguard:
+      rules:
+        # ARCHITECTURE.md §4.2: the engine never depends on the UI.
+        core-is-ui-agnostic:
+          list-mode: lax
+          files:
+            - "**/internal/core/**/*.go"
+          deny:
+            - pkg: "charm.land"
+              desc: "internal/core must stay UI-agnostic (ARCHITECTURE.md §4.2)"
+            - pkg: "github.com/charmbracelet"
+              desc: "internal/core must stay UI-agnostic (ARCHITECTURE.md §4.2)"
+            - pkg: "github.com/theo-mrn/vigie/internal/tui"
+              desc: "internal/core must never import the TUI (ARCHITECTURE.md §4.2)"
+        # The TUI never talks to the API server and never handles raw API objects.
+        tui-has-no-client:
+          list-mode: lax
+          files:
+            - "**/internal/tui/**/*.go"
+          deny:
+            - pkg: "k8s.io/client-go"
+              desc: "network access goes through internal/core (ARCHITECTURE.md §4.2)"
+            - pkg: "k8s.io/api/"
+              desc: "the TUI consumes engine types, never raw API objects (ARCHITECTURE.md §4.2)"
+            - pkg: "github.com/theo-mrn/vigie/internal/core/cache"
+              desc: "the TUI goes through internal/core/engine"
+            - pkg: "github.com/theo-mrn/vigie/internal/core/cluster"
+              desc: "the TUI goes through internal/core/engine"
+        # Only the SDK is public; it must not leak internals.
+        sdk-is-standalone:
+          list-mode: lax
+          files:
+            - "**/pkg/sdk/**/*.go"
+          deny:
+            - pkg: "github.com/theo-mrn/vigie/internal"
+              desc: "pkg/sdk is public and must not depend on internal packages"
+    revive:
+      rules:
+        - name: exported
+          arguments: ["disableStutteringCheck"]
+        - name: package-comments
+        - name: var-naming
+        - name: error-strings
+        - name: error-naming
+        - name: receiver-naming
+        - name: indent-error-flow
+        - name: unused-parameter
+          disabled: true
+    gocritic:
+      enabled-tags: [diagnostic, performance, style]
+      disabled-checks:
+        - hugeParam
+        - unnamedResult
+        - paramTypeCombine
+        - whyNoLint
+        - ifElseChain
+        - octalLiteral
+        - sloppyReassign
+        - commentedOutCode
+        - deferInLoop
+        - importShadow
+        - rangeValCopy
+    gosec:
+      excludes:
+        - G104 # covered by errcheck
+        - G304 # file paths come from the user's own config/flags
+  exclusions:
+    generated: lax
+    presets: [comments, std-error-handling]
+    rules:
+      - path: _test\.go
+        linters: [gosec, errcheck, gocritic]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes: [github.com/theo-mrn/vigie]
