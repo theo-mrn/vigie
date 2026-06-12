@@ -1,0 +1,80 @@
+package config
+
+// exampleConfig documents every setting (ARCHITECTURE.md §8). Its active
+// values are the defaults: loading it yields Default().
+const exampleConfig = `# Vigie configuration (` + "`vigie config init`" + `).
+# Location: $XDG_CONFIG_HOME/vigie/config.yaml. Changes are applied live.
+# Unknown keys are errors, so typos are reported (with their line).
+
+ui:
+  theme: dark            # dark | light | high-contrast | path of a theme file
+  icons: auto            # auto | nerd | ascii
+  refreshMs: 100         # UI refresh coalescing, 10–5000 ms
+  wide: false            # show extra columns by default
+  metricsInterval: 15s   # metrics-server poll period while CPU/MEM are shown, 5s–5m
+
+# Per-context policy. Keys are exact context names or glob patterns
+# ("*" also matches "/", e.g. EKS ARNs). Every matching pattern applies,
+# the most specific last; an exact name wins over all patterns.
+# A context labelled env=prod (or env=production) is always protected:
+# red header, retype the resource name to confirm, no destructive bulk actions.
+contexts: {}
+#  prod-eu:
+#    protected: true
+#    readonly: false
+#    labels: { env: prod }
+#  "kind-*":
+#    labels: { env: dev }
+
+# Kubeconfig files besides the main one ($KUBECONFIG or ~/.kube/config).
+# Each file found is kept apart; a context whose name is already taken is
+# listed as "<name>@<file>". Read at startup.
+kubeconfig:
+  discover: true         # false = only the main kubeconfig
+  paths: []              # globs; empty = ~/.kube/*config, *.yaml, *.yml, *.kubeconfig, configs/*, config.d/*
+#  paths: [ "~/clusters/*.yaml" ]
+
+cache:
+  idleTTL: 5m            # stop watching a resource type unused for this long
+  sessionIdleTTL: 30m    # close a cluster session unused for this long
+
+logs:
+  bufferLines: 10000     # lines kept per log view
+
+security:
+  allowedRegistries: []  # e.g. [ "ghcr.io/myorg", "registry.internal" ]
+  excludeNamespaces: []  # e.g. [ kube-system ] — skipped by posture rules
+  disabledRules: []      # e.g. [ VIG-POD-009 ]
+  trivy:
+    enabled: auto        # auto (if trivy is in PATH) | true | false
+    cacheTTL: 24h
+
+# Key bindings: action name -> keys.
+keys: {}
+#  delete: ["d"]
+
+# Palette aliases: alias -> kind.
+aliases: {}
+#  dp: deployments
+
+plugins:
+  requireSigned: false   # true = refuse unsigned T2/T3 plugins
+  disabled: []           # installed plugins that must not be loaded
+  # T1 command plugins. Arguments are templates passed as an array, never
+  # through a shell. Variables: .Context .Namespace .Name .Kind .Labels
+  # .Selection (multi-selection). Audited when confirm or destructive is true.
+  commands: []
+#    - id: stern
+#      title: "Logs with stern"
+#      appliesTo: [pods, deployments]
+#      key: "L"
+#      command: stern
+#      args: ["-n", "{{.Namespace}}", "{{.Name}}", "--context", "{{.Context}}"]
+#      mode: foreground   # foreground (suspends the UI) | background | output (panel)
+#      confirm: false
+#      destructive: false
+`
+
+// Example returns a commented config file whose active values are the
+// defaults, with the optional sections shown as comments.
+func Example() string { return exampleConfig }
