@@ -1,0 +1,304 @@
+# Workload fixtures for internal/core/render tests. "now" is 2026-12-06T12:00:00Z.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: payments
+  uid: 00000000-0000-0000-0000-000000000001
+  resourceVersion: "101"
+  creationTimestamp: "2026-12-03T12:00:00Z"
+  labels: { app: api }
+  annotations:
+    deployment.kubernetes.io/revision: "4"
+    kubectl.kubernetes.io/last-applied-configuration: '{"big":"blob"}'
+spec:
+  replicas: 3
+  selector: { matchLabels: { app: api } }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 25%, maxUnavailable: 25% }
+  template:
+    metadata: { labels: { app: api } }
+    spec:
+      serviceAccountName: api
+      containers:
+        - name: api
+          image: ghcr.io/acme/api:1.4.2
+          ports: [{ name: http, containerPort: 8080 }]
+          envFrom: [{ configMapRef: { name: api-config } }]
+          env:
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: db, key: password } }
+        - name: envoy
+          image: envoyproxy/envoy:v1.31
+status:
+  replicas: 3
+  updatedReplicas: 3
+  readyReplicas: 3
+  availableReplicas: 3
+  conditions:
+    - { type: Available, status: "True", reason: MinimumReplicasAvailable }
+    - { type: Progressing, status: "True", reason: NewReplicaSetAvailable }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rolling
+  namespace: payments
+  creationTimestamp: "2026-12-06T11:55:00Z"
+spec:
+  replicas: 4
+  selector: { matchLabels: { app: rolling } }
+  template:
+    metadata: { labels: { app: rolling } }
+    spec:
+      containers: [{ name: app, image: app:2 }]
+status:
+  replicas: 5
+  updatedReplicas: 2
+  readyReplicas: 3
+  availableReplicas: 3
+  conditions:
+    - { type: Available, status: "True" }
+    - { type: Progressing, status: "True", reason: ReplicaSetUpdated }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stuck
+  namespace: payments
+  creationTimestamp: "2026-12-05T12:00:00Z"
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: stuck } }
+  template:
+    metadata: { labels: { app: stuck } }
+    spec:
+      containers: [{ name: app, image: app:broken }]
+status:
+  replicas: 2
+  updatedReplicas: 2
+  readyReplicas: 0
+  availableReplicas: 0
+  conditions:
+    - { type: Available, status: "False", reason: MinimumReplicasUnavailable }
+    - { type: Progressing, status: "False", reason: ProgressDeadlineExceeded }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: idle
+  namespace: payments
+  creationTimestamp: "2026-11-06T12:00:00Z"
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: idle } }
+  template:
+    metadata: { labels: { app: idle } }
+    spec:
+      containers: [{ name: app, image: app:1 }]
+status: {}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: payments
+  creationTimestamp: "2026-12-01T12:00:00Z"
+spec:
+  replicas: 3
+  serviceName: postgres
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers: [{ name: postgres, image: postgres:17 }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: fast
+        resources: { requests: { storage: 10Gi } }
+status:
+  replicas: 3
+  readyReplicas: 2
+  currentReplicas: 3
+  updatedReplicas: 3
+  availableReplicas: 2
+  currentRevision: postgres-1
+  updateRevision: postgres-1
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-exporter
+  namespace: monitoring
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  selector: { matchLabels: { app: node-exporter } }
+  template:
+    metadata: { labels: { app: node-exporter } }
+    spec:
+      nodeSelector: { kubernetes.io/os: linux }
+      hostNetwork: true
+      containers: [{ name: exporter, image: prom/node-exporter:v1.8 }]
+      volumes: [{ name: root, hostPath: { path: / } }]
+status:
+  desiredNumberScheduled: 3
+  currentNumberScheduled: 3
+  numberReady: 3
+  updatedNumberScheduled: 3
+  numberAvailable: 3
+  numberMisscheduled: 0
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: api-7f9c
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+  ownerReferences:
+    - { apiVersion: apps/v1, kind: Deployment, name: api, uid: 00000000-0000-0000-0000-000000000001, controller: true }
+spec:
+  replicas: 3
+  selector: { matchLabels: { app: api, pod-template-hash: 7f9c } }
+  template:
+    metadata: { labels: { app: api, pod-template-hash: 7f9c } }
+    spec:
+      containers: [{ name: api, image: ghcr.io/acme/api:1.4.2 }]
+status:
+  replicas: 3
+  readyReplicas: 3
+  availableReplicas: 3
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: api-old
+  namespace: payments
+  creationTimestamp: "2026-11-03T12:00:00Z"
+spec:
+  replicas: 0
+  selector: { matchLabels: { app: api, pod-template-hash: old } }
+  template:
+    metadata: { labels: { app: api, pod-template-hash: old } }
+    spec:
+      containers: [{ name: api, image: ghcr.io/acme/api:1.3.0 }]
+status:
+  replicas: 0
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: payments
+  creationTimestamp: "2026-12-06T11:00:00Z"
+spec:
+  completions: 1
+  parallelism: 1
+  backoffLimit: 3
+  selector: { matchLabels: { batch.kubernetes.io/controller-uid: abc } }
+  template:
+    spec:
+      restartPolicy: Never
+      containers: [{ name: migrate, image: ghcr.io/acme/migrate:1 }]
+status:
+  startTime: "2026-12-06T11:00:00Z"
+  completionTime: "2026-12-06T11:00:42Z"
+  succeeded: 1
+  conditions:
+    - { type: SuccessCriteriaMet, status: "True" }
+    - { type: Complete, status: "True" }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: broken
+  namespace: payments
+  creationTimestamp: "2026-12-06T10:00:00Z"
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers: [{ name: job, image: busybox }]
+status:
+  startTime: "2026-12-06T10:00:00Z"
+  failed: 3
+  conditions:
+    - { type: FailureTarget, status: "True" }
+    - { type: Failed, status: "True", reason: BackoffLimitExceeded }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: running
+  namespace: payments
+  creationTimestamp: "2026-12-06T11:50:00Z"
+spec:
+  completions: 5
+  parallelism: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers: [{ name: job, image: busybox }]
+status:
+  startTime: "2026-12-06T11:50:00Z"
+  active: 2
+  succeeded: 2
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: paused
+  namespace: payments
+  creationTimestamp: "2026-12-06T11:00:00Z"
+spec:
+  parallelism: 3
+  suspend: true
+  template:
+    spec:
+      restartPolicy: Never
+      containers: [{ name: job, image: busybox }]
+status:
+  conditions:
+    - { type: Suspended, status: "True", reason: JobSuspended }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+  namespace: payments
+  creationTimestamp: "2026-11-06T12:00:00Z"
+spec:
+  schedule: "0 3 * * *"
+  timeZone: Europe/Paris
+  suspend: false
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers: [{ name: backup, image: ghcr.io/acme/backup:2 }]
+status:
+  lastScheduleTime: "2026-12-06T03:00:00Z"
+  lastSuccessfulTime: "2026-12-06T03:01:00Z"
+  active:
+    - { kind: Job, namespace: payments, name: backup-29000000, apiVersion: batch/v1 }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: report
+  namespace: payments
+  creationTimestamp: "2026-11-06T12:00:00Z"
+spec:
+  schedule: "@hourly"
+  suspend: true
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers: [{ name: report, image: report:1 }]
+status: {}
