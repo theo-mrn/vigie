@@ -1,0 +1,77 @@
+# CRD and custom resource fixtures (decoded as unstructured). "now" is 2026-12-06T12:00:00Z.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: certificates.cert-manager.io
+  creationTimestamp: "2026-10-01T12:00:00Z"
+spec:
+  group: cert-manager.io
+  scope: Namespaced
+  names:
+    kind: Certificate
+    plural: certificates
+    singular: certificate
+    shortNames: [cert, certs]
+    categories: [cert-manager]
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - { name: Ready, type: string, jsonPath: '.status.conditions[?(@.type=="Ready")].status' }
+        - { name: Secret, type: string, jsonPath: .spec.secretName }
+        - { name: Issuer, type: string, jsonPath: .spec.issuerRef.name, priority: 1 }
+        - { name: Status, type: string, jsonPath: '.status.conditions[?(@.type=="Ready")].message', priority: 1 }
+        - { name: Age, type: date, jsonPath: .metadata.creationTimestamp, description: CreationTimestamp }
+    - name: v1beta1
+      served: true
+      storage: false
+      deprecated: true
+status:
+  conditions:
+    - { type: NamesAccepted, status: "True" }
+    - { type: Established, status: "True" }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: api-tls
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  secretName: api-tls
+  issuerRef: { name: letsencrypt, kind: ClusterIssuer }
+  dnsNames: [api.example.com]
+status:
+  conditions:
+    - { type: Ready, status: "True", reason: Ready, message: Certificate is up to date and has not expired }
+  notAfter: "2027-03-01T00:00:00Z"
+  revision: 3
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: broken-tls
+  namespace: payments
+  creationTimestamp: "2026-12-06T11:00:00Z"
+spec:
+  secretName: broken-tls
+  issuerRef: { name: letsencrypt, kind: ClusterIssuer }
+status:
+  conditions:
+    - { type: Ready, status: "False", reason: Failed, message: Issuing certificate failed }
+---
+apiVersion: example.com/v1
+kind: Widget
+metadata:
+  name: w1
+  namespace: default
+  creationTimestamp: "2026-12-05T12:00:00Z"
+spec:
+  replicas: 3
+  ratio: 0.75
+  enabled: true
+  tags: [a, b]
+  expires: "2026-12-07T12:00:00Z"
+status:
+  phase: Running
