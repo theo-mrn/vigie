@@ -1,0 +1,129 @@
+# Config and storage fixtures for internal/core/render tests. "now" is 2026-12-06T12:00:00Z.
+# Secret values are fake test strings ("hunter2", "s3cr3t-token").
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+data:
+  LOG_LEVEL: debug
+  config.yaml: |
+    port: 8080
+binaryData:
+  logo.png: iVBORw0KGgo=
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: db
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: '{"stringData":{"password":"hunter2"}}'
+type: Opaque
+data:
+  password: aHVudGVyMg==
+  username: YWRtaW4=
+stringData:
+  token: s3cr3t-token
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-token
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+  annotations:
+    kubernetes.io/service-account.name: api
+type: kubernetes.io/service-account-token
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: api
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+automountServiceAccountToken: false
+secrets: [{ name: api-token }]
+imagePullSecrets: [{ name: ghcr }]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-postgres-0
+  namespace: payments
+  creationTimestamp: "2026-12-01T12:00:00Z"
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: fast
+  volumeName: pvc-1234
+  volumeMode: Filesystem
+  resources: { requests: { storage: 10Gi } }
+status:
+  phase: Bound
+  accessModes: [ReadWriteOnce, ReadOnlyMany]
+  capacity: { storage: 10Gi }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: waiting
+  namespace: payments
+  creationTimestamp: "2026-12-06T11:00:00Z"
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: nfs
+  volumeAttributesClassName: gold
+  resources: { requests: { storage: 1Gi } }
+status:
+  phase: Pending
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: pvc-1234
+  creationTimestamp: "2026-12-01T12:00:00Z"
+spec:
+  capacity: { storage: 10Gi }
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Delete
+  storageClassName: fast
+  volumeMode: Filesystem
+  claimRef: { kind: PersistentVolumeClaim, namespace: payments, name: data-postgres-0 }
+  csi: { driver: ebs.csi.aws.com, volumeHandle: vol-0abc }
+status:
+  phase: Bound
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: old-volume
+  creationTimestamp: "2026-10-01T12:00:00Z"
+spec:
+  capacity: { storage: 5Gi }
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  hostPath: { path: /mnt/data }
+status:
+  phase: Released
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: fast
+  creationTimestamp: "2026-10-01T12:00:00Z"
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: ebs.csi.aws.com
+reclaimPolicy: Delete
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true
+parameters: { type: gp3 }
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: nfs
+  creationTimestamp: "2026-10-01T12:00:00Z"
+provisioner: nfs.csi.k8s.io
