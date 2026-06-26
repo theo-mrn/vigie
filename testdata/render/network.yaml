@@ -1,0 +1,169 @@
+# Network fixtures for internal/core/render tests. "now" is 2026-12-06T12:00:00Z.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  type: ClusterIP
+  clusterIP: 10.96.12.34
+  clusterIPs: [10.96.12.34]
+  selector: { app: api, tier: backend }
+  ports:
+    - { name: http, port: 80, targetPort: 8080, protocol: TCP }
+    - { name: grpc, port: 9090, targetPort: grpc, protocol: TCP }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  type: NodePort
+  clusterIP: 10.96.0.20
+  clusterIPs: [10.96.0.20]
+  selector: { app: web }
+  ports:
+    - { port: 80, nodePort: 30080, targetPort: 80, protocol: TCP }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lb-pending
+  namespace: payments
+  creationTimestamp: "2026-12-06T11:59:00Z"
+spec:
+  type: LoadBalancer
+  clusterIP: 10.96.0.30
+  clusterIPs: [10.96.0.30]
+  ports:
+    - { port: 443, nodePort: 31443, targetPort: 8443, protocol: TCP }
+status:
+  loadBalancer: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lb
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  type: LoadBalancer
+  clusterIP: 10.96.0.40
+  clusterIPs: [10.96.0.40]
+  ports:
+    - { port: 443, nodePort: 31444, targetPort: 8443, protocol: TCP }
+status:
+  loadBalancer:
+    ingress:
+      - ip: 203.0.113.10
+      - hostname: lb.example.com
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: external
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  type: ExternalName
+  externalName: db.example.com
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: headless
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  type: ClusterIP
+  clusterIP: None
+  clusterIPs: [None]
+  selector: { app: postgres }
+  ports:
+    - { port: 5432, targetPort: 5432, protocol: TCP }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  ingressClassName: nginx
+  tls:
+    - { hosts: [api.example.com], secretName: api-tls }
+  rules:
+    - host: api.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: api, port: { number: 80 } } }
+status:
+  loadBalancer:
+    ingress: [{ ip: 203.0.113.20 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: many
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  rules:
+    - host: a.example.com
+    - host: b.example.com
+    - host: c.example.com
+    - host: d.example.com
+    - host: e.example.com
+    - host: f.example.com
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: api
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+subsets:
+  - addresses:
+      - ip: 10.244.1.5
+        targetRef: { kind: Pod, name: api-7f9c-x2, namespace: payments }
+      - ip: 10.244.2.6
+      - ip: 10.244.3.7
+      - ip: 10.244.1.8
+    ports:
+      - { name: http, port: 8080, protocol: TCP }
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: lb-pending
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-allow-web
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  podSelector: { matchLabels: { app: api } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: web } }
+      ports: [{ protocol: TCP, port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
