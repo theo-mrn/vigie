@@ -1,0 +1,235 @@
+# Posture fixtures. Each object declares the findings it must produce:
+#   test.vigie.dev/expect: comma-separated RULE-ID[=severity]
+#   test.vigie.dev/forbid: comma-separated RULE-IDs that must not fire
+#   test.vigie.dev/exact:  "true" when no other rule may fire
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hardened
+  namespace: shop
+  uid: 00000000-0000-0000-0000-000000000001
+  resourceVersion: "1"
+  annotations:
+    test.vigie.dev/expect: ""
+    test.vigie.dev/exact: "true"
+spec:
+  selector: { matchLabels: { app: hardened } }
+  template:
+    metadata: { labels: { app: hardened } }
+    spec:
+      serviceAccountName: hardened
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: registry.example.com/shop/app:2.1.0@sha256:4f1e0c6b2d
+          ports: [{ containerPort: 8080 }]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          livenessProbe: { httpGet: { path: /livez, port: 8080 } }
+          readinessProbe: { httpGet: { path: /readyz, port: 8080 } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-agent
+  namespace: monitoring
+  annotations:
+    test.vigie.dev/expect: >-
+      VIG-POD-002=high,VIG-POD-005=critical,VIG-POD-006=high,VIG-PSS-001=high,VIG-POD-007=medium,VIG-IMG-003=high
+spec:
+  selector: { matchLabels: { app: node-agent } }
+  template:
+    metadata: { labels: { app: node-agent } }
+    spec:
+      hostPID: true
+      containers:
+        - name: agent
+          image: quay.io/vendor/agent:3.4
+          securityContext:
+            capabilities: { add: ["SYS_PTRACE"] }
+          volumeMounts: [{ name: sock, mountPath: /run/containerd/containerd.sock, readOnly: true }]
+      volumes:
+        - name: sock
+          hostPath: { path: /run/containerd/containerd.sock, type: Socket }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup
+  namespace: shop
+  annotations:
+    test.vigie.dev/expect: VIG-IMG-001=medium,VIG-POD-021=low,VIG-POD-022=low,VIG-POD-020=low,VIG-PSS-002=info
+    test.vigie.dev/forbid: VIG-POD-019,VIG-PSS-001
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: backup
+              image: registry.example.com/tools/backup
+              envFrom:
+                - secretRef: { name: s3-credentials }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  namespace: shop
+  annotations:
+    test.vigie.dev/expect: VIG-POD-007=high,VIG-POD-019=low,VIG-PSS-002=info
+    test.vigie.dev/forbid: VIG-PSS-001
+spec:
+  serviceName: db
+  selector: { matchLabels: { app: db } }
+  template:
+    metadata: { labels: { app: db } }
+    spec:
+      securityContext:
+        runAsUser: 0
+      containers:
+        - name: db
+          image: registry.example.com/db/postgres:16.4
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: legacy-apparmor
+  namespace: shop
+  annotations:
+    container.apparmor.security.beta.kubernetes.io/app: unconfined
+    test.vigie.dev/expect: VIG-POD-012=medium,VIG-PSS-001=high
+spec:
+  containers:
+    - name: app
+      image: registry.example.com/shop/app:2.1.0
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: debug
+  namespace: shop
+  annotations:
+    test.vigie.dev/expect: VIG-POD-014=high,VIG-POD-015=medium,VIG-POD-013=medium,VIG-POD-010=medium,VIG-PSS-001=high
+spec:
+  selector: { matchLabels: { app: debug } }
+  template:
+    metadata: { labels: { app: debug } }
+    spec:
+      securityContext:
+        sysctls: [{ name: kernel.msgmax, value: "65536" }]
+        seLinuxOptions: { type: spc_t }
+      containers:
+        - name: debug
+          image: registry.example.com/tools/debug:1.0
+          ports: [{ containerPort: 22, hostPort: 2222 }]
+          securityContext:
+            procMount: Unmasked
+---
+apiVersion: v1
+kind: ReplicationController
+metadata:
+  name: old
+  namespace: shop
+  annotations:
+    test.vigie.dev/expect: VIG-POD-001=critical,VIG-POD-004=high,VIG-POD-003=high,VIG-PSS-001=high
+spec:
+  selector: { app: old }
+  template:
+    metadata: { labels: { app: old } }
+    spec:
+      hostIPC: true
+      hostNetwork: true
+      containers:
+        - name: old
+          image: registry.example.com/legacy/old:0.9
+          securityContext: { privileged: true }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: shop
+  annotations:
+    test.vigie.dev/expect: VIG-POD-018=low
+    test.vigie.dev/forbid: VIG-POD-019
+spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: registry.example.com/shop/migrate:2.1.0
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: storefront
+  namespace: shop
+  annotations:
+    test.vigie.dev/expect: VIG-NET-002=medium
+    test.vigie.dev/exact: "true"
+spec:
+  type: LoadBalancer
+  selector: { app: hardened }
+  ports: [{ port: 443, targetPort: 8080 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: internal
+  namespace: shop
+  annotations:
+    test.vigie.dev/expect: ""
+    test.vigie.dev/exact: "true"
+spec:
+  selector: { app: hardened }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: storefront
+  namespace: shop
+  annotations:
+    test.vigie.dev/expect: VIG-NET-004=medium
+    test.vigie.dev/exact: "true"
+spec:
+  rules:
+    - host: shop.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: internal, port: { number: 80 } } }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+  annotations:
+    test.vigie.dev/expect: VIG-NET-001=medium
+    test.vigie.dev/exact: "true"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: secured
+  annotations:
+    test.vigie.dev/expect: ""
+    test.vigie.dev/exact: "true"

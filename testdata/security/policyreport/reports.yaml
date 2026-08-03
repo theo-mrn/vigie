@@ -1,0 +1,91 @@
+# wg-policy PolicyReports (Kyverno 1.9+ per-resource reports with scope,
+# legacy aggregated reports with results[].resources) and a
+# ClusterPolicyReport. Used by internal/core/security/policy and the engine.
+apiVersion: wgpolicyk8s.io/v1alpha2
+kind: PolicyReport
+metadata:
+  name: 6e1c2c2b-api
+  namespace: payments
+  uid: uid-report-api
+  resourceVersion: "10"
+  labels:
+    app.kubernetes.io/managed-by: kyverno
+scope:
+  apiVersion: v1
+  kind: Pod
+  name: api-1
+  namespace: payments
+  uid: uid-api-1
+summary: { pass: 1, fail: 2, warn: 1, error: 0, skip: 1 }
+results:
+  - policy: require-labels
+    rule: check-team
+    result: fail
+    severity: medium
+    category: Best Practices
+    message: "validation error: label 'team' is required. rule check-team failed at path /metadata/labels/team/"
+    source: kyverno
+    scored: true
+  - policy: disallow-privileged
+    rule: privileged-containers
+    result: fail
+    severity: high
+    category: Pod Security Standards (Baseline)
+    message: "Privileged mode is disallowed."
+    source: kyverno
+  - policy: require-requests
+    rule: cpu
+    result: warn
+    message: "CPU requests are recommended."
+    source: kyverno
+  - policy: restrict-image-registries
+    rule: validate-registries
+    result: pass
+    source: kyverno
+  - policy: other
+    rule: skipped
+    result: skip
+    source: kyverno
+---
+apiVersion: wgpolicyk8s.io/v1alpha2
+kind: PolicyReport
+metadata:
+  name: polr-ns-payments
+  namespace: payments
+  uid: uid-report-legacy
+  resourceVersion: "11"
+results:
+  - policy: check-deprecated-apis
+    result: error
+    message: "failed to evaluate the policy"
+    source: kube-bench
+    resources:
+      - apiVersion: apps/v1
+        kind: Deployment
+        name: api
+      - apiVersion: v1
+        kind: Service
+        name: api
+        namespace: payments
+  - policy: orphan
+    rule: no-target
+    result: fail
+    severity: critical
+---
+apiVersion: wgpolicyk8s.io/v1beta1
+kind: ClusterPolicyReport
+metadata:
+  name: cpol-cluster
+  uid: uid-report-cluster
+  resourceVersion: "12"
+results:
+  - policy: require-ns-owner
+    rule: check-owner
+    result: fail
+    severity: low
+    source: Kyverno
+    resources:
+      - apiVersion: v1
+        kind: Namespace
+        name: payments
+        namespace: should-be-dropped

@@ -1,0 +1,393 @@
+# RBAC fixture: wildcards, aggregation, scoping, resourceNames, subresources,
+# ServiceAccount groups and one binding per dangerous-permission rule.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: cluster-admin
+  annotations:
+    rbac.authorization.kubernetes.io/autoupdate: "true"
+rules:
+  - { apiGroups: ["*"], resources: ["*"], verbs: ["*"] }
+  - { nonResourceURLs: ["*"], verbs: ["*"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: monitoring
+  labels:
+    rbac.vigie.test/aggregate-to-monitoring-ext: "true"
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels: { rbac.vigie.test/aggregate-to-monitoring: "true" }
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: monitoring-extended
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels: { rbac.vigie.test/aggregate-to-monitoring-ext: "true" }
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: monitoring-pods
+  labels:
+    rbac.vigie.test/aggregate-to-monitoring: "true"
+rules:
+  - { apiGroups: [""], resources: ["pods", "nodes/metrics"], verbs: ["get", "list", "watch"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: monitoring-svc
+  labels:
+    rbac.vigie.test/aggregate-to-monitoring: "true"
+rules:
+  - { apiGroups: [""], resources: ["services"], verbs: ["get", "list"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: loop-a
+  labels:
+    loop: "b"
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels: { loop: "a" }
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: loop-b
+  labels:
+    loop: "a"
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels: { loop: "b" }
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: secret-reader
+rules:
+  - { apiGroups: [""], resources: ["secrets"], resourceNames: ["app-config"], verbs: ["get"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: pod-exec
+rules:
+  - { apiGroups: [""], resources: ["pods"], verbs: ["get", "list"] }
+  - { apiGroups: [""], resources: ["pods/exec"], verbs: ["create"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: scaler
+rules:
+  - { apiGroups: ["apps"], resources: ["*/scale"], verbs: ["get", "update"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: wildcard-ns
+rules:
+  - { apiGroups: ["*"], resources: ["*"], verbs: ["*"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: escalator
+rules:
+  - { apiGroups: ["rbac.authorization.k8s.io"], resources: ["clusterroles"], verbs: ["escalate", "bind", "get"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: impersonator
+rules:
+  - { apiGroups: [""], resources: ["users", "groups"], verbs: ["impersonate"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: node-proxy
+rules:
+  - { apiGroups: [""], resources: ["nodes/proxy"], verbs: ["get"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: token-minter
+rules:
+  - { apiGroups: [""], resources: ["serviceaccounts/token"], verbs: ["create"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rbac-writer
+rules:
+  - { apiGroups: ["rbac.authorization.k8s.io"], resources: ["rolebindings"], verbs: ["create", "update"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: webhook-admin
+rules:
+  - { apiGroups: ["admissionregistration.k8s.io"], resources: ["mutatingwebhookconfigurations"], verbs: ["get", "patch"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: pv-creator
+rules:
+  - { apiGroups: [""], resources: ["persistentvolumes"], verbs: ["create"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: csr-approver
+rules:
+  - { apiGroups: ["certificates.k8s.io"], resources: ["certificatesigningrequests/approval"], verbs: ["update"] }
+  - { apiGroups: ["certificates.k8s.io"], resources: ["signers"], verbs: ["approve"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: metrics-reader
+rules:
+  - { nonResourceURLs: ["/metrics", "/debug/*"], verbs: ["get"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: system:controller:foo
+  annotations:
+    rbac.authorization.kubernetes.io/autoupdate: "true"
+rules:
+  - { apiGroups: ["rbac.authorization.k8s.io"], resources: ["roles"], verbs: ["escalate"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deployer
+  namespace: payments
+rules:
+  - { apiGroups: ["apps"], resources: ["deployments"], verbs: ["create", "update", "patch"] }
+  - { apiGroups: [""], resources: ["pods"], verbs: ["create"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: secret-all
+  namespace: payments
+rules:
+  - { apiGroups: [""], resources: ["secrets"], verbs: ["get", "list"] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "deployer-admin"
+subjects:
+  - { kind: ServiceAccount, name: deployer, namespace: tooling }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "cluster-admin" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "cluster-admin"
+  annotations:
+    rbac.authorization.kubernetes.io/autoupdate: "true"
+subjects:
+  - { kind: Group, name: "system:masters", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "cluster-admin" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "monitoring"
+subjects:
+  - { kind: ServiceAccount, name: prometheus, namespace: monitoring }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "monitoring" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "metrics"
+subjects:
+  - { kind: Group, name: "system:serviceaccounts", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "metrics-reader" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "escalators"
+subjects:
+  - { kind: User, name: "bob", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "escalator" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "impersonators"
+subjects:
+  - { kind: User, name: "carol", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "impersonator" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "node-proxy"
+subjects:
+  - { kind: ServiceAccount, name: kubelet-scraper, namespace: monitoring }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "node-proxy" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "tokens"
+subjects:
+  - { kind: ServiceAccount, name: vault, namespace: tooling }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "token-minter" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "rbac-writer"
+subjects:
+  - { kind: User, name: "dave", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "rbac-writer" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "webhooks"
+subjects:
+  - { kind: ServiceAccount, name: cainjector, namespace: cert-manager }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "webhook-admin" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "pv"
+subjects:
+  - { kind: ServiceAccount, name: provisioner, namespace: storage }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "pv-creator" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "csr"
+subjects:
+  - { kind: ServiceAccount, name: approver, namespace: kube-system }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "csr-approver" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "authenticated-view"
+subjects:
+  - { kind: Group, name: "system:authenticated", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "monitoring-pods" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "anonymous"
+subjects:
+  - { kind: User, name: "system:anonymous", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "monitoring-svc" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "dangling"
+subjects:
+  - { kind: User, name: "eve", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "does-not-exist" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "system:controller:foo"
+  annotations:
+    rbac.authorization.kubernetes.io/autoupdate: "true"
+subjects:
+  - { kind: ServiceAccount, name: foo-controller, namespace: kube-system }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "system:controller:foo" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: "user-as-sa"
+subjects:
+  - { kind: User, name: "system:serviceaccount:tooling:legacy", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "pod-exec" }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: app-secrets
+  namespace: payments
+subjects:
+  - { kind: ServiceAccount, name: api, namespace: payments }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: secret-reader }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: exec
+  namespace: payments
+subjects:
+  - { kind: User, name: "alice", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: pod-exec }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ci
+  namespace: payments
+subjects:
+  - { kind: ServiceAccount, name: ci, namespace: tooling }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: deployer }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ns-admin
+  namespace: payments
+subjects:
+  - { kind: Group, name: "payments-admins", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: wildcard-ns }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: all-sa-read
+  namespace: payments
+subjects:
+  - { kind: Group, name: "system:serviceaccounts:payments", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: secret-all }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: builder
+  namespace: payments
+subjects:
+  - { kind: ServiceAccount, name: builder }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: deployer }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: scaler
+  namespace: tooling
+subjects:
+  - { kind: User, name: "sre", apiGroup: rbac.authorization.k8s.io }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: scaler }
