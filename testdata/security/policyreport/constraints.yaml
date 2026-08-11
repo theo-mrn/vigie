@@ -1,0 +1,65 @@
+# Gatekeeper constraints (one kind per ConstraintTemplate) with audit
+# violations in status.violations.
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sRequiredLabels
+metadata:
+  name: ns-must-have-owner
+  uid: uid-constraint-labels
+  resourceVersion: "20"
+spec:
+  enforcementAction: deny
+  match:
+    kinds: [{ apiGroups: [""], kinds: ["Namespace"] }]
+  parameters:
+    labels: ["owner"]
+status:
+  totalViolations: 2
+  violations:
+    - enforcementAction: deny
+      group: ""
+      version: v1
+      kind: Namespace
+      name: payments
+      message: 'you must provide labels: {"owner"}'
+    - group: ""
+      version: v1
+      kind: Namespace
+      name: tooling
+      message: 'you must provide labels: {"owner"}'
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sAllowedRepos
+metadata:
+  name: repo-is-internal
+  uid: uid-constraint-repos
+  resourceVersion: "21"
+spec:
+  enforcementAction: dryrun
+status:
+  violations:
+    - enforcementAction: dryrun
+      group: ""
+      version: v1
+      kind: Pod
+      name: api-1
+      namespace: payments
+      message: 'container <api> has an invalid image repo <nginx:1.27>'
+    - enforcementAction: warn
+      group: apps
+      version: v1
+      kind: Deployment
+      name: api
+      namespace: payments
+      message: 'container <api> has an invalid image repo'
+    - kind: ""
+      name: broken
+---
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sRequiredProbes
+metadata:
+  name: no-violations
+  uid: uid-constraint-probes
+  resourceVersion: "22"
+spec: {}
+status:
+  totalViolations: 0
