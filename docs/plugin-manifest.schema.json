@@ -1,0 +1,677 @@
+{
+  "$comment": "Generated from pkg/sdk/manifest (go test ./pkg/sdk/manifest -update). Optional strings: empty is equivalent to absent. Parse also performs semantic checks the schema cannot express (unique contribution IDs and parameter names, defaults among choices, command runtimes contributing actions only).",
+  "$id": "https://vigie.dev/schemas/plugin-manifest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Manifest of a Vigie plugin (vigie-plugin.yaml).",
+  "properties": {
+    "apiVersion": {
+      "const": "vigie.dev/v1",
+      "description": "Manifest format version."
+    },
+    "author": {
+      "description": "Author, \"Name <email>\".",
+      "maxLength": 256,
+      "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+      "type": "string"
+    },
+    "contributes": {
+      "additionalProperties": false,
+      "description": "What the plugin adds to Vigie, declared statically.",
+      "properties": {
+        "actions": {
+          "items": {
+            "additionalProperties": false,
+            "description": "An action on objects; previewed by \"action/preview\", run by \"action/run\" after the host's confirmation.",
+            "properties": {
+              "description": {
+                "description": "Longer description, shown in the help and the palette.",
+                "maxLength": 1024,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              "destructive": {
+                "description": "Deletes or disrupts: stronger confirmation. Implies writes.",
+                "type": "boolean"
+              },
+              "id": {
+                "description": "Stable, unique ID of the action (e.g. \"argo.sync\").",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "key": {
+                "description": "Default key hint (\"R\", \"ctrl+g\"); the user's keymap may override it. Empty means none.",
+                "pattern": "^(((ctrl|alt)\\+)?[A-Za-z0-9])?$",
+                "type": "string"
+              },
+              "kinds": {
+                "description": "Kinds the action applies to.",
+                "items": {
+                  "description": "Kind ID, or \"*\" for every kind.",
+                  "maxLength": 253,
+                  "pattern": "^(\\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "multi": {
+                "description": "Can run on a multi-selection.",
+                "type": "boolean"
+              },
+              "params": {
+                "description": "Inputs asked before running.",
+                "items": {
+                  "additionalProperties": false,
+                  "description": "An input the action asks for before running.",
+                  "properties": {
+                    "choices": {
+                      "description": "Valid values: the UI offers a picker.",
+                      "items": {
+                        "maxLength": 256,
+                        "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                        "type": "string"
+                      },
+                      "maxItems": 256,
+                      "type": "array",
+                      "uniqueItems": true
+                    },
+                    "default": {
+                      "description": "Default value.",
+                      "maxLength": 256,
+                      "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                      "type": "string"
+                    },
+                    "name": {
+                      "description": "Parameter name, the key in \"params\".",
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
+                      "type": "string"
+                    },
+                    "prompt": {
+                      "description": "Prompt shown to the user.",
+                      "maxLength": 128,
+                      "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                      "type": "string"
+                    },
+                    "required": {
+                      "description": "The value must not be empty.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              "title": {
+                "description": "Human title, shown in the UI.",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              "writes": {
+                "description": "Changes the cluster: hidden in read-only mode, confirmed, audited.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "kinds"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "columns": {
+          "items": {
+            "additionalProperties": false,
+            "description": "A column added to the lists of one kind; cells come from \"columns/compute\".",
+            "properties": {
+              "align": {
+                "description": "Horizontal alignment.",
+                "enum": [
+                  "left",
+                  "right"
+                ],
+                "type": "string"
+              },
+              "description": {
+                "description": "Longer description, shown in the help and the palette.",
+                "maxLength": 1024,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              "flex": {
+                "description": "Share of the remaining width (0: fixed width).",
+                "maximum": 10,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "id": {
+                "description": "Stable, unique ID of the column (e.g. \"argo.sync\").",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "kind": {
+                "description": "Kind ID: resource[.group] as kubectl spells it, never versioned (\"pods\", \"deployments.apps\", \"applications.argoproj.io\").",
+                "maxLength": 253,
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$",
+                "type": "string"
+              },
+              "minWidth": {
+                "description": "Minimum width in cells (0: default).",
+                "maximum": 200,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "title": {
+                "description": "Human title, shown in the UI.",
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              "wide": {
+                "description": "Only shown in wide mode.",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "title"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "commands": {
+          "items": {
+            "additionalProperties": false,
+            "description": "A palette command, run by \"command/run\".",
+            "properties": {
+              "description": {
+                "description": "Longer description, shown in the help and the palette.",
+                "maxLength": 1024,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              "id": {
+                "description": "Stable, unique ID of the command (e.g. \"argo.sync\").",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "key": {
+                "description": "Default key hint (\"R\", \"ctrl+g\"); the user's keymap may override it. Empty means none.",
+                "pattern": "^(((ctrl|alt)\\+)?[A-Za-z0-9])?$",
+                "type": "string"
+              },
+              "kinds": {
+                "description": "Kinds the command is offered for; absent means everywhere.",
+                "items": {
+                  "description": "Kind ID, or \"*\" for every kind.",
+                  "maxLength": 253,
+                  "pattern": "^(\\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "title": {
+                "description": "Human title, shown in the UI.",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "detailTabs": {
+          "items": {
+            "additionalProperties": false,
+            "description": "A tab of the detail panel; content from \"details/render\".",
+            "properties": {
+              "description": {
+                "description": "Longer description, shown in the help and the palette.",
+                "maxLength": 1024,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              "id": {
+                "description": "Stable, unique ID of the tab (e.g. \"argo.sync\").",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "kinds": {
+                "description": "Kinds the tab is shown for.",
+                "items": {
+                  "description": "Kind ID, or \"*\" for every kind.",
+                  "maxLength": 253,
+                  "pattern": "^(\\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "title": {
+                "description": "Human title, shown in the UI.",
+                "maxLength": 32,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "kinds"
+            ],
+            "type": "object"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "findingsProviders": {
+          "items": {
+            "additionalProperties": false,
+            "description": "A source of findings (\"security/findings\"): external scanner, runtime alerts…",
+            "properties": {
+              "description": {
+                "description": "Longer description, shown in the help and the palette.",
+                "maxLength": 1024,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              "id": {
+                "description": "Stable, unique ID of the provider (e.g. \"argo.sync\").",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "kinds": {
+                "description": "Kinds the provider reports on (informational).",
+                "items": {
+                  "description": "Kind ID, or \"*\" for every kind.",
+                  "maxLength": 253,
+                  "pattern": "^(\\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "title": {
+                "description": "Human title, shown in the UI.",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "rules": {
+          "items": {
+            "additionalProperties": false,
+            "description": "A security rule evaluated on batches of objects by \"security/check\".",
+            "properties": {
+              "description": {
+                "description": "Longer description, shown in the help and the palette.",
+                "maxLength": 1024,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              "id": {
+                "description": "Stable, unique ID of the rule (e.g. \"argo.sync\").",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "kinds": {
+                "description": "Kinds the rule checks.",
+                "items": {
+                  "description": "Kind ID, or \"*\" for every kind.",
+                  "maxLength": 253,
+                  "pattern": "^(\\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "severity": {
+                "description": "Default severity of the rule's findings.",
+                "enum": [
+                  "info",
+                  "low",
+                  "medium",
+                  "high",
+                  "critical"
+                ],
+                "type": "string"
+              },
+              "title": {
+                "description": "Human title, shown in the UI.",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "severity",
+              "kinds"
+            ],
+            "type": "object"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "statusSegments": {
+          "items": {
+            "additionalProperties": false,
+            "description": "A status bar segment rendered by \"status/render\".",
+            "properties": {
+              "description": {
+                "description": "Longer description, shown in the help and the palette.",
+                "maxLength": 1024,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              "id": {
+                "description": "Stable, unique ID of the segment (e.g. \"argo.sync\").",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "refreshSeconds": {
+                "anyOf": [
+                  {
+                    "const": 0
+                  },
+                  {
+                    "maximum": 3600,
+                    "minimum": 5
+                  }
+                ],
+                "description": "Refresh period in seconds (0: default, 30).",
+                "type": "integer"
+              },
+              "title": {
+                "description": "Human title, shown in the UI.",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "type": "object"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "views": {
+          "items": {
+            "additionalProperties": false,
+            "description": "A complete view whose rows come from \"view/rows\".",
+            "properties": {
+              "alias": {
+                "description": "Palette alias (\":costs\"). Empty means none.",
+                "pattern": "^([a-z][a-z0-9-]{0,31})?$",
+                "type": "string"
+              },
+              "columns": {
+                "description": "Columns of the view.",
+                "items": {
+                  "additionalProperties": false,
+                  "description": "A column of a plugin view.",
+                  "properties": {
+                    "align": {
+                      "description": "Horizontal alignment.",
+                      "enum": [
+                        "left",
+                        "right"
+                      ],
+                      "type": "string"
+                    },
+                    "flex": {
+                      "description": "Share of the remaining width (0: fixed width).",
+                      "maximum": 10,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "id": {
+                      "description": "Stable, unique ID of the column (e.g. \"argo.sync\").",
+                      "maxLength": 64,
+                      "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                      "type": "string"
+                    },
+                    "minWidth": {
+                      "description": "Minimum width in cells (0: default).",
+                      "maximum": 200,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "title": {
+                      "description": "Human title, shown in the UI.",
+                      "maxLength": 32,
+                      "minLength": 1,
+                      "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": "array"
+              },
+              "description": {
+                "description": "Longer description, shown in the help and the palette.",
+                "maxLength": 1024,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              "id": {
+                "description": "Stable, unique ID of the view (e.g. \"argo.sync\").",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": {
+                "description": "Human title, shown in the UI.",
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "columns"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "description": {
+      "description": "Longer description, shown in the help and the palette.",
+      "maxLength": 1024,
+      "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
+      "type": "string"
+    },
+    "homepage": {
+      "description": "Project URL.",
+      "maxLength": 512,
+      "pattern": "^(https?://[^\\s]+)?$",
+      "type": "string"
+    },
+    "license": {
+      "description": "SPDX license identifier.",
+      "maxLength": 64,
+      "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+      "type": "string"
+    },
+    "name": {
+      "description": "Unique plugin name: lower-case letters, digits and dashes.",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$",
+      "type": "string"
+    },
+    "permissions": {
+      "description": "Requested permissions; the user grants them at install time.",
+      "items": {
+        "description": "Permission string (docs/plugin-protocol.md, Permissions).",
+        "maxLength": 512,
+        "pattern": "^(k8s:(read|write):(\\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)|k8s:exec|k8s:secrets|network:https?://[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*)?|fs:(read|write):(~|(~/|/)(([^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.[^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.\\.[^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]+)(/([^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.[^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.\\.[^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]+))*/?)?)|kubeconfig|clipboard|ui:notify|ui:confirm)$",
+        "type": "string"
+      },
+      "maxItems": 128,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "protocol": {
+      "description": "Plugin protocol version (docs/plugin-protocol.md).",
+      "maximum": 1000,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "runtime": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "entrypoint"
+          ]
+        },
+        {
+          "required": [
+            "platforms"
+          ]
+        }
+      ],
+      "description": "How Vigie runs the plugin.",
+      "properties": {
+        "args": {
+          "description": "Arguments of a command runtime (Go templates: {{.Namespace}}, {{.Name}}…).",
+          "items": {
+            "maxLength": 256,
+            "type": "string"
+          },
+          "maxItems": 64,
+          "type": "array"
+        },
+        "entrypoint": {
+          "description": "Executable or module, relative to the plugin directory.",
+          "maxLength": 256,
+          "pattern": "^(\\./)?([A-Za-z0-9_][A-Za-z0-9._-]*/)*[A-Za-z0-9_][A-Za-z0-9._-]*$",
+          "type": "string"
+        },
+        "mode": {
+          "description": "How a command runtime runs.",
+          "enum": [
+            "foreground",
+            "background",
+            "output"
+          ],
+          "type": "string"
+        },
+        "platforms": {
+          "additionalProperties": {
+            "description": "Relative path.",
+            "maxLength": 256,
+            "pattern": "^(\\./)?([A-Za-z0-9_][A-Za-z0-9._-]*/)*[A-Za-z0-9_][A-Za-z0-9._-]*$",
+            "type": "string"
+          },
+          "description": "Per-platform entrypoints, keyed by GOOS/GOARCH (\"linux/amd64\").",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[a-z0-9]+/[a-z0-9]+$"
+          },
+          "type": "object"
+        },
+        "type": {
+          "description": "command (T1: an executable per action), rpc (T2: JSON-RPC over stdio) or wasm (T3).",
+          "enum": [
+            "command",
+            "rpc",
+            "wasm"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "version": {
+      "description": "Plugin version (Semantic Versioning 2.0.0).",
+      "maxLength": 128,
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+      "type": "string"
+    },
+    "vigie": {
+      "description": "Compatible Vigie versions (\">=0.6.0\", \"^1.0.0\", \">=0.6.0, <1.0.0\"). Empty means any.",
+      "maxLength": 256,
+      "pattern": "^(\\s*\\*\\s*|\\s*(>=|<=|>|<|=|\\^|~)?v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?((\\s*,\\s*|\\s+)(>=|<=|>|<|=|\\^|~)?v?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?)*\\s*)?$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "name",
+    "version",
+    "protocol",
+    "runtime"
+  ],
+  "title": "Vigie plugin manifest",
+  "type": "object"
+}
