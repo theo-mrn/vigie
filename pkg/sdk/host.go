@@ -1,0 +1,325 @@
+package sdk
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/theo-mrn/vigie/pkg/sdk/protocol"
+)
+
+// ErrNotServing is returned by host calls made while the plugin is not
+// connected to Vigie.
+var ErrNotServing = errors.New("sdk: plugin is not serving")
+
+// Host is the API Vigie offers to the plugin. Every method checks the
+// permission it needs (see docs/plugin-protocol.md) and fails with a
+// [*protocol.Error] carrying [protocol.CodePermissionDenied] otherwise; use
+// [protocol.CodeOf] or errors.As to inspect errors. Kubernetes calls also
+// run with the user's own RBAC: a plugin never does more than the user.
+//
+// Calls take the context of the hook being served (or one derived from it)
+// so they target the right Kubernetes context; with another context they
+// target the active one.
+type Host struct {
+	p *Plugin
+}
+
+func (h *Host) call(ctx context.Context, method string, params, result any) error {
+	st := h.p.currentState()
+	if st == nil {
+		return ErrNotServing
+	}
+	return st.conn.Call(ctx, method, params, result)
+}
+
+// ListOptions filters a list.
+type ListOptions struct {
+	// Namespace restricts a namespaced kind; "" means all namespaces.
+	Namespace     string
+	LabelSelector string
+	FieldSelector string
+	// Limit caps the number of objects returned; 0 means no cap (Vigie may
+	// still cap large lists).
+	Limit int
+}
+
+// K8sList lists objects of a kind (needs k8s:read:<kind>). Pages are
+// followed until the end or opts.Limit.
+func (h *Host) K8sList(ctx context.Context, kind string, opts ListOptions) ([]Object, error) {
+	var (
+		out  []Object
+		cont string
+	)
+	for {
+		params := protocol.K8sListParams{
+			Context: scopeFrom(ctx).kubeContext, Kind: kind, Namespace: opts.Namespace,
+			LabelSelector: opts.LabelSelector, FieldSelector: opts.FieldSelector, Continue: cont,
+		}
+		if opts.Limit > 0 {
+			params.Limit = opts.Limit - len(out)
+		}
+		var res protocol.K8sListResult
+		if err := h.call(ctx, protocol.MethodK8sList, params, &res); err != nil {
+			return nil, err
+		}
+		out = append(out, fromWireList(res.Items)...)
+		if res.Continue == "" || (opts.Limit > 0 && len(out) >= opts.Limit) {
+			return out, nil
+		}
+		cont = res.Continue
+	}
+}
+
+// K8sGet gets one object (needs k8s:read:<kind>). Cluster-scoped objects
+// take an empty namespace.
+func (h *Host) K8sGet(ctx context.Context, kind, namespace, name string) (Object, error) {
+	var res protocol.K8sGetResult
+	err := h.call(ctx, protocol.MethodK8sGet, protocol.K8sGetParams{
+		Context: scopeFrom(ctx).kubeContext, Kind: kind, Namespace: namespace, Name: name,
+	}, &res)
+	if err != nil {
+		return Object{}, err
+	}
+	return FromWire(res.Object), nil
+}
+
+// WriteOptions are common to writes.
+type WriteOptions struct {
+	// Reason is shown in Vigie's confirmation and recorded in the audit
+	// log: say what and why ("Roll back payments to revision 41").
+	Reason string
+	// DryRun computes the outcome (server-side dry run, with Vigie's diff)
+	// without writing, confirming or auditing: use it in action previews.
+	DryRun bool
+}
+
+func (o WriteOptions) wire(ctx context.Context) protocol.WriteOptions {
+	return protocol.WriteOptions{Reason: o.Reason, DryRun: o.DryRun, RunToken: scopeFrom(ctx).runToken}
+}
+
+// WriteResult is the outcome of a write.
+type WriteResult struct {
+	// Outcome is "applied", "unchanged", "deleted" or "dryRun".
+	Outcome string
+	// Object is the resulting object, if any.
+	Object *Object
+	// Diff is the diff Vigie computed and showed to the user.
+	Diff string
+}
+
+func writeResult(r protocol.WriteResult) WriteResult {
+	out := WriteResult{Outcome: r.Outcome, Diff: r.Diff}
+	if r.Object != nil {
+		o := FromWire(*r.Object)
+		out.Object = &o
+	}
+	return out
+}
+
+// Patch is a patch and its type.
+type Patch struct {
+	Type protocol.PatchType
+	// Data is the patch document, marshaled to JSON.
+	Data any
+}
+
+// MergePatch returns an RFC 7386 JSON merge patch.
+func MergePatch(data any) Patch { return Patch{Type: protocol.PatchMerge, Data: data} }
+
+// JSONPatchOp is one RFC 6902 operation.
+type JSONPatchOp struct {
+	Op    string `json:"op"`
+	Path  string `json:"path"`
+	Value any    `json:"value,omitempty"`
+	From  string `json:"from,omitempty"`
+}
+
+// JSONPatch returns an RFC 6902 JSON patch.
+func JSONPatch(ops ...JSONPatchOp) Patch { return Patch{Type: protocol.PatchJSON, Data: ops} }
+
+// StrategicPatch returns a Kubernetes strategic merge patch (built-in kinds).
+func StrategicPatch(data any) Patch { return Patch{Type: protocol.PatchStrategic, Data: data} }
+
+// K8sPatch patches an object (needs k8s:write:<kind>). Vigie computes the
+// diff, asks the user to confirm unless the write is covered by the action
+// being run, audits it and refuses it in read-only mode. A declined
+// confirmation fails with [protocol.CodeRejected].
+func (h *Host) K8sPatch(ctx context.Context, kind, namespace, name string, patch Patch, opts WriteOptions) (WriteResult, error) {
+	data, err := json.Marshal(patch.Data)
+	if err != nil {
+		return WriteResult{}, fmt.Errorf("sdk: marshal patch: %w", err)
+	}
+	var res protocol.WriteResult
+	err = h.call(ctx, protocol.MethodK8sPatch, protocol.K8sPatchParams{
+		Context: scopeFrom(ctx).kubeContext, Kind: kind, Namespace: namespace, Name: name,
+		PatchType: patch.Type, Patch: data, WriteOptions: opts.wire(ctx),
+	}, &res)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	return writeResult(res), nil
+}
+
+// ApplyOptions configure a server-side apply.
+type ApplyOptions struct {
+	WriteOptions
+	// Force takes ownership of fields managed by others.
+	Force bool
+}
+
+// K8sApply server-side applies obj, any value marshaling to a full object
+// with apiVersion, kind and metadata (needs k8s:write:<kind>). The field
+// manager is "vigie-plugin-<name>". Confirmation and audit as for K8sPatch.
+func (h *Host) K8sApply(ctx context.Context, kind string, obj any, opts ApplyOptions) (WriteResult, error) {
+	data, err := json.Marshal(obj)
+	if err != nil {
+		return WriteResult{}, fmt.Errorf("sdk: marshal object: %w", err)
+	}
+	var res protocol.WriteResult
+	err = h.call(ctx, protocol.MethodK8sApply, protocol.K8sApplyParams{
+		Context: scopeFrom(ctx).kubeContext, Kind: kind, Object: data, Force: opts.Force, WriteOptions: opts.wire(ctx),
+	}, &res)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	return writeResult(res), nil
+}
+
+// DeleteOptions configure a deletion.
+type DeleteOptions struct {
+	WriteOptions
+	// Propagation is protocol.PropagationBackground (default),
+	// PropagationForeground or PropagationOrphan.
+	Propagation string
+}
+
+// K8sDelete deletes an object (needs k8s:write:<kind>). Confirmation and
+// audit as for K8sPatch.
+func (h *Host) K8sDelete(ctx context.Context, kind, namespace, name string, opts DeleteOptions) (WriteResult, error) {
+	var res protocol.WriteResult
+	err := h.call(ctx, protocol.MethodK8sDelete, protocol.K8sDeleteParams{
+		Context: scopeFrom(ctx).kubeContext, Kind: kind, Namespace: namespace, Name: name,
+		Propagation: opts.Propagation, WriteOptions: opts.wire(ctx),
+	}, &res)
+	if err != nil {
+		return WriteResult{}, err
+	}
+	return writeResult(res), nil
+}
+
+// ExecRequest is a non-interactive command to run in a container.
+type ExecRequest struct {
+	Namespace string
+	Pod       string
+	// Container defaults to the pod's default container.
+	Container string
+	// Command is the argv; it is never interpreted by a shell.
+	Command []string
+	// Stdin is written to the command's standard input.
+	Stdin string
+	// TimeoutSeconds bounds the command (default and maximum 60).
+	TimeoutSeconds int
+	// Reason is shown in confirmations and the audit log.
+	Reason string
+}
+
+// ExecResult is the outcome of an exec.
+type ExecResult = protocol.K8sExecResult
+
+// K8sExec runs a command in a container (needs k8s:exec). It is audited,
+// refused in read-only mode and confirmed on protected contexts.
+func (h *Host) K8sExec(ctx context.Context, req ExecRequest) (ExecResult, error) {
+	var res ExecResult
+	err := h.call(ctx, protocol.MethodK8sExec, protocol.K8sExecParams{
+		Context: scopeFrom(ctx).kubeContext, Namespace: req.Namespace, Pod: req.Pod, Container: req.Container,
+		Command: req.Command, Stdin: req.Stdin, TimeoutSeconds: req.TimeoutSeconds,
+		WriteOptions: protocol.WriteOptions{Reason: req.Reason, RunToken: scopeFrom(ctx).runToken},
+	}, &res)
+	return res, err
+}
+
+// NotifyLevel is the level of a notification.
+type NotifyLevel string
+
+// Notification levels.
+const (
+	LevelInfo    NotifyLevel = protocol.LevelInfo
+	LevelSuccess NotifyLevel = protocol.LevelSuccess
+	LevelWarn    NotifyLevel = protocol.LevelWarn
+	LevelError   NotifyLevel = protocol.LevelError
+)
+
+// Notify shows a toast (needs ui:notify; rate-limited).
+func (h *Host) Notify(ctx context.Context, level NotifyLevel, message string) error {
+	return h.call(ctx, protocol.MethodUINotify, protocol.UINotifyParams{Level: string(level), Message: message}, nil)
+}
+
+// ConfirmRequest is a yes/no question.
+type ConfirmRequest struct {
+	Title   string
+	Message string
+	// Destructive styles the prompt as dangerous.
+	Destructive bool
+}
+
+// Confirm asks the user a yes/no question (needs ui:confirm). Do not use it
+// to confirm writes: Vigie confirms them itself.
+func (h *Host) Confirm(ctx context.Context, req ConfirmRequest) (bool, error) {
+	var res protocol.UIConfirmResult
+	err := h.call(ctx, protocol.MethodUIConfirm, protocol.UIConfirmParams{
+		Title: req.Title, Message: req.Message, Destructive: req.Destructive,
+	}, &res)
+	return res.Confirmed, err
+}
+
+// OpenURL opens a URL in the user's browser (needs a network:<prefix>
+// permission covering it).
+func (h *Host) OpenURL(ctx context.Context, url string) error {
+	return h.call(ctx, protocol.MethodUIOpenURL, protocol.UIOpenURLParams{URL: url}, nil)
+}
+
+// ClipboardWrite writes text to the clipboard (needs clipboard).
+func (h *Host) ClipboardWrite(ctx context.Context, text string) error {
+	return h.call(ctx, protocol.MethodClipboardWrite, protocol.ClipboardWriteParams{Text: text}, nil)
+}
+
+// Storage returns the plugin's private key-value storage, persisted by
+// Vigie across runs (no permission needed). Keys match
+// [protocol.StorageKeyPattern]; values are JSON, at most 64 KiB each.
+func (h *Host) Storage() Storage { return Storage{h: h} }
+
+// Storage is the plugin's private key-value storage.
+type Storage struct {
+	h *Host
+}
+
+// Get decodes the value of key into v and reports whether it exists.
+func (s Storage) Get(ctx context.Context, key string, v any) (bool, error) {
+	var res protocol.StorageGetResult
+	if err := s.h.call(ctx, protocol.MethodStorageGet, protocol.StorageGetParams{Key: key}, &res); err != nil {
+		return false, err
+	}
+	if !res.Found {
+		return false, nil
+	}
+	if err := json.Unmarshal(res.Value, v); err != nil {
+		return true, fmt.Errorf("sdk: storage %q: %w", key, err)
+	}
+	return true, nil
+}
+
+// Set stores v (marshaled to JSON) under key.
+func (s Storage) Set(ctx context.Context, key string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("sdk: storage %q: %w", key, err)
+	}
+	return s.h.call(ctx, protocol.MethodStorageSet, protocol.StorageSetParams{Key: key, Value: data}, nil)
+}
+
+// Delete removes key; deleting a missing key is not an error.
+func (s Storage) Delete(ctx context.Context, key string) error {
+	return s.h.call(ctx, protocol.MethodStorageDelete, protocol.StorageDeleteParams{Key: key}, nil)
+}
