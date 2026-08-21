@@ -1,0 +1,736 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/theo-mrn/vigie/pkg/sdk/manifest"
+	"github.com/theo-mrn/vigie/pkg/sdk/protocol"
+)
+
+// Supervision defaults (protocol §6.4, §15).
+const (
+	// DefaultIdleTimeout stops a plugin that received no hook call for
+	// this long and holds no watch.
+	DefaultIdleTimeout = 10 * time.Minute
+	// CrashWindow and MaxCrashes: a plugin crashing MaxCrashes times
+	// within CrashWindow is disabled for the session.
+	CrashWindow = 5 * time.Minute
+	MaxCrashes  = 3
+	// MaxConsecutiveTimeouts hook timeouts in a row make the host kill and
+	// restart the plugin (counted as a crash).
+	MaxConsecutiveTimeouts = 5
+	// maxBackoff caps the restart delay (1 s, 2 s, 4 s… 30 s).
+	maxBackoff = 30 * time.Second
+	// maxErrorRunes truncates plugin error messages (protocol §10.5).
+	maxErrorRunes = 512
+)
+
+// State is the runtime state of an Instance.
+type State int
+
+// Instance states.
+const (
+	// StateStopped: not running; started on next need (after the backoff
+	// delay when it crashed).
+	StateStopped State = iota
+	// StateStarting: process started, handshake in progress.
+	StateStarting
+	// StateRunning: the process is alive and initialized.
+	StateRunning
+	// StateCrashed: disabled for the session after repeated crashes.
+	StateCrashed
+	// StateFailed: cannot run (incompatible protocol, failed initialize,
+	// missing executable): not restarted.
+	StateFailed
+	// StateClosed: the instance was closed.
+	StateClosed
+)
+
+// Config configures an Instance.
+type Config struct {
+	// Manifest is the plugin's validated manifest (required).
+	Manifest *manifest.Manifest
+	// Granted are the permissions the user granted: the host enforces
+	// exactly these.
+	Granted []string
+	// Launcher starts the process (required).
+	Launcher Launcher
+	// Env is the (already filtered) environment of the process.
+	Env []string
+	// StateDir holds the plugin's private storage ("" = storage disabled).
+	StateDir string
+	// IdleTimeout stops an idle plugin (default DefaultIdleTimeout; < 0
+	// never).
+	IdleTimeout time.Duration
+	// LogLines is the size of the stderr ring (default DefaultLogLines).
+	LogLines int
+	// Shared is the state shared by the instances of a manager (required).
+	Shared *Shared
+	// OnChange is called (in its own goroutine) when the state changes.
+	OnChange func()
+}
+
+// Instance supervises one plugin: it starts the process on first need,
+// performs the handshake, serves its host API calls, restarts it after a
+// crash with exponential backoff, disables it after repeated crashes, and
+// stops it when idle. It is safe for concurrent use.
+type Instance struct {
+	cfg     Config
+	name    string
+	perms   protocol.PermissionSet
+	limits  protocol.Limits
+	shared  *Shared
+	log     *slog.Logger
+	logs    *logCapture
+	storage *storage
+
+	mu         sync.Mutex
+	state      State
+	detail     string
+	run        *proc
+	starting   chan struct{}
+	crashes    []time.Time
+	crashTotal int
+	retryAt    time.Time
+	timeouts   int
+	lastHook   time.Time
+	timers     map[*workTimer]struct{}
+	previews   []*previewCollector
+	session    protocol.SessionInfo // last session sent to the plugin
+
+	wg sync.WaitGroup
+}
+
+// proc is one running process of an Instance.
+type proc struct {
+	p        Process
+	conn     *protocol.Conn
+	api      *api
+	caps     protocol.Capabilities
+	stopping atomic.Bool
+	exited   chan struct{}
+	done     chan struct{}
+}
+
+// NewInstance returns a stopped instance. Nothing is started until the
+// first hook call.
+func NewInstance(cfg Config) (*Instance, error) {
+	if cfg.Manifest == nil || cfg.Launcher == nil || cfg.Shared == nil {
+		return nil, errors.New("plugin instance: manifest, launcher and shared state are required")
+	}
+	perms, err := protocol.ParsePermissions(cfg.Granted)
+	if err != nil {
+		return nil, fmt.Errorf("plugin %s: %w", cfg.Manifest.Name, err)
+	}
+	if cfg.IdleTimeout == 0 {
+		cfg.IdleTimeout = DefaultIdleTimeout
+	}
+	name := cfg.Manifest.Name
+	log := cfg.Shared.log.With("plugin", name)
+	in := &Instance{
+		cfg: cfg, name: name, perms: perms, limits: cfg.Shared.limits, shared: cfg.Shared,
+		log: log, logs: newLogCapture(name, cfg.Shared.log, cfg.LogLines),
+		timers: map[*workTimer]struct{}{},
+	}
+	in.storage = newStorage(cfg.StateDir, in.limits)
+	return in, nil
+}
+
+// Name returns the plugin name.
+func (in *Instance) Name() string { return in.name }
+
+// Permissions returns the granted permissions.
+func (in *Instance) Permissions() protocol.PermissionSet { return in.perms }
+
+// Manifest returns the plugin's manifest.
+func (in *Instance) Manifest() *manifest.Manifest { return in.cfg.Manifest }
+
+// Status returns the state, a human detail (crash reason…) and the number
+// of crashes this session.
+func (in *Instance) Status() (state State, detail string, crashes int) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return in.state, in.detail, in.crashTotal
+}
+
+// Capabilities returns the effective capabilities of the running process
+// (manifest ∩ plugin), ok=false when it is not running.
+func (in *Instance) Capabilities() (protocol.Capabilities, bool) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.run == nil || in.state != StateRunning {
+		return protocol.Capabilities{}, false
+	}
+	return in.run.caps, true
+}
+
+// Logs returns the last n stderr lines (and host notes), oldest first.
+func (in *Instance) Logs(n int) []string { return in.logs.lines(n) }
+
+// Reset re-enables a plugin disabled after repeated crashes (or failed):
+// it is started again on next need.
+func (in *Instance) Reset() {
+	in.mu.Lock()
+	if in.state == StateCrashed || in.state == StateFailed {
+		in.state, in.detail = StateStopped, ""
+	}
+	in.crashes, in.retryAt, in.timeouts = nil, time.Time{}, 0
+	in.mu.Unlock()
+	in.changed()
+}
+
+func (in *Instance) changed() {
+	if f := in.cfg.OnChange; f != nil {
+		go f()
+	}
+}
+
+// errUnavailable builds the error returned while the plugin cannot run.
+func (in *Instance) errUnavailable(format string, args ...any) *protocol.Error {
+	return protocol.Errorf(protocol.CodeUnavailable, "plugin %s "+format, append([]any{in.name}, args...)...)
+}
+
+// ensure returns the running process, starting it if needed.
+func (in *Instance) ensure(ctx context.Context) (*proc, error) {
+	for {
+		in.mu.Lock()
+		switch in.state {
+		case StateClosed:
+			in.mu.Unlock()
+			return nil, in.errUnavailable("is stopped")
+		case StateRunning:
+			r := in.run
+			in.mu.Unlock()
+			return r, nil
+		case StateCrashed:
+			d := in.detail
+			in.mu.Unlock()
+			return nil, in.errUnavailable("is disabled for this session: %s", d)
+		case StateFailed:
+			d := in.detail
+			in.mu.Unlock()
+			return nil, in.errUnavailable("cannot run: %s", d)
+		case StateStarting:
+			ch := in.starting
+			in.mu.Unlock()
+			select {
+			case <-ch:
+				continue
+			case <-ctx.Done():
+				return nil, fmt.Errorf("plugin %s: %w", in.name, ctx.Err())
+			}
+		default: // StateStopped
+			if wait := time.Until(in.retryAt); wait > 0 {
+				in.mu.Unlock()
+				return nil, in.errUnavailable("stopped; restarting in %s", wait.Round(time.Second)).
+					WithData(protocol.ErrorData{RetryAfterMs: wait.Milliseconds()})
+			}
+			ch := make(chan struct{})
+			in.state, in.starting = StateStarting, ch
+			in.mu.Unlock()
+			r, err := in.start()
+			close(ch)
+			if err != nil {
+				return nil, err
+			}
+			return r, nil
+		}
+	}
+}
+
+// errFatalStart marks start failures that must not be retried.
+type errFatalStart struct{ err error }
+
+func (e errFatalStart) Error() string { return e.err.Error() }
+func (e errFatalStart) Unwrap() error { return e.err }
+
+// start launches the process and performs the handshake. The caller set
+// StateStarting; start leaves StateRunning, StateStopped (crash, with
+// backoff) or StateFailed.
+func (in *Instance) start() (*proc, error) {
+	r, err := in.launch()
+	if err != nil {
+		var fatal errFatalStart
+		in.mu.Lock()
+		if errors.As(err, &fatal) {
+			in.state, in.detail = StateFailed, protocol.SanitizeLine(err.Error(), maxErrorRunes)
+			in.mu.Unlock()
+			in.logs.note("cannot start: " + err.Error())
+			in.log.Warn("plugin cannot run", "err", err)
+			in.shared.Notify(in.name, protocol.LevelError, fmt.Sprintf("plugin %s cannot run: %v", in.name, err))
+			in.changed()
+		} else {
+			in.state = StateStopped
+			in.mu.Unlock()
+			in.recordCrash("start failed: " + err.Error())
+		}
+		return nil, in.errUnavailable("failed to start: %s", protocol.SanitizeLine(err.Error(), maxErrorRunes))
+	}
+	in.mu.Lock()
+	if in.state == StateClosed {
+		in.mu.Unlock()
+		in.stop(r)
+		<-r.done
+		return nil, in.errUnavailable("is stopped")
+	}
+	in.state, in.detail, in.run, in.timeouts = StateRunning, "", r, 0
+	in.lastHook = time.Now()
+	in.mu.Unlock()
+	in.logs.note("started")
+	in.log.Info("plugin started")
+	in.changed()
+	return r, nil
+}
+
+// launch starts the process, initializes it and starts its monitor.
+func (in *Instance) launch() (*proc, error) {
+	p, err := in.cfg.Launcher.Launch(in.cfg.Env)
+	if err != nil {
+		return nil, errFatalStart{err}
+	}
+	if se := p.Stderr(); se != nil {
+		in.wg.Go(func() { in.logs.consume(se) })
+	}
+	r := &proc{p: p, exited: make(chan struct{}), done: make(chan struct{})}
+	r.api = newAPI(in, r)
+	r.conn = protocol.NewConn(p.Stream(), protocol.ConnOptions{
+		Handler:               r.api,
+		MaxMessageSize:        in.limits.MaxMessageBytes,
+		MaxConcurrentRequests: in.limits.MaxConcurrentRequests,
+		HandlerTimeout:        protocol.DefaultTimeout,
+		Logger:                in.log,
+	})
+	in.wg.Go(func() {
+		_ = p.Wait()
+		close(r.exited)
+	})
+
+	sess, _ := in.shared.backend.Active()
+	in.mu.Lock()
+	in.session = sess
+	in.mu.Unlock()
+	params := protocol.InitializeParams{
+		Protocol:           protocol.ProtocolVersion,
+		SupportedProtocols: protocol.SupportedVersions(),
+		VigieVersion:       in.shared.version,
+		Plugin:             protocol.PluginInfo{Name: in.name, Version: in.cfg.Manifest.Version},
+		GrantedPermissions: in.perms.Strings(),
+		Session:            sess,
+		Theme:              protocol.ThemeInfo{Name: "vigie", Dark: true},
+		Limits:             in.limits,
+	}
+	ictx, cancel := context.WithTimeout(context.Background(), protocol.DefaultTimeout(protocol.MethodInitialize))
+	defer cancel()
+	var res protocol.InitializeResult
+	if err := r.conn.Call(ictx, protocol.MethodInitialize, params, &res); err != nil {
+		in.abort(r)
+		var perr *protocol.Error
+		if errors.As(err, &perr) && r.conn.Err() == nil {
+			// The plugin answered with an error (UnsupportedProtocol…):
+			// not restarted (protocol §15).
+			return nil, errFatalStart{fmt.Errorf("initialize: %s", protocol.SanitizeLine(perr.Error(), maxErrorRunes))}
+		}
+		return nil, fmt.Errorf("initialize: %w", err)
+	}
+	if !slices.Contains(protocol.SupportedVersions(), res.Protocol) {
+		in.abort(r)
+		return nil, errFatalStart{fmt.Errorf("plugin chose protocol %d, host speaks %v", res.Protocol, protocol.SupportedVersions())}
+	}
+	if res.Plugin.Name != "" && res.Plugin.Name != in.name {
+		in.log.Warn("plugin reports another name than its manifest", "reported", protocol.SanitizeLine(res.Plugin.Name, 64))
+	}
+	declared := in.cfg.Manifest.Capabilities()
+	eff, undeclared := declared.Intersect(res.Capabilities)
+	if len(undeclared) > 0 {
+		in.log.Warn("plugin serves contributions its manifest does not declare: ignored", "ids", undeclared)
+	}
+	if missing := notServed(protocol.Capabilities(declared), eff); len(missing) > 0 {
+		in.log.Warn("manifest contributions not served by the plugin: hidden", "ids", missing)
+		in.logs.note(fmt.Sprintf("not served (hidden): %v", missing))
+	}
+	r.caps = eff
+	r.api.ready.Store(true)
+	nctx, ncancel := context.WithTimeout(context.Background(), protocol.ShutdownGrace)
+	defer ncancel()
+	if err := r.conn.Notify(nctx, protocol.MethodInitialized, nil); err != nil {
+		in.abort(r)
+		return nil, fmt.Errorf("initialized: %w", err)
+	}
+	in.wg.Go(func() { in.monitor(r) })
+	return r, nil
+}
+
+// abort tears down a process that failed its handshake.
+func (in *Instance) abort(r *proc) {
+	r.stopping.Store(true)
+	_ = r.conn.Close()
+	r.p.Kill()
+	<-r.exited
+}
+
+func notServed(declared, eff protocol.Capabilities) []string {
+	var out []string
+	add := func(section string, all, served []string) {
+		for _, id := range all {
+			if !slices.Contains(served, id) {
+				out = append(out, section+"/"+id)
+			}
+		}
+	}
+	add("columns", declared.Columns, eff.Columns)
+	add("actions", declared.Actions, eff.Actions)
+	add("detailTabs", declared.DetailTabs, eff.DetailTabs)
+	add("rules", declared.Rules, eff.Rules)
+	add("findingsProviders", declared.FindingsProviders, eff.FindingsProviders)
+	add("commands", declared.Commands, eff.Commands)
+	add("views", declared.Views, eff.Views)
+	add("statusSegments", declared.StatusSegments, eff.StatusSegments)
+	return out
+}
+
+// monitor waits for the end of a process (crash, stop) and stops it when
+// idle.
+func (in *Instance) monitor(r *proc) {
+	defer close(r.done)
+	var tick <-chan time.Time
+	if idle := in.cfg.IdleTimeout; idle > 0 {
+		every := min(max(idle/4, time.Second), 30*time.Second)
+		t := time.NewTicker(every)
+		defer t.Stop()
+		tick = t.C
+	}
+	reason := ""
+loop:
+	for {
+		select {
+		case <-r.conn.Done():
+			if err := r.conn.Err(); err != nil {
+				reason = err.Error()
+			}
+			break loop
+		case <-r.exited:
+			reason = "process exited"
+			if err := r.p.Wait(); err != nil {
+				reason = "process exited: " + err.Error()
+			}
+			break loop
+		case <-tick:
+			if in.idle(r) {
+				in.log.Info("plugin idle: stopping")
+				in.logs.note("idle: stopped")
+				in.wg.Go(func() { in.stop(r) })
+			}
+		}
+	}
+	crashed := !r.stopping.Load()
+	r.api.closeWatches(protocol.NewError(protocol.CodeCancelled, "plugin stopped"))
+	_ = r.conn.Close()
+	select {
+	case <-r.exited:
+	case <-time.After(protocol.ShutdownGrace):
+		r.p.Kill()
+		<-r.exited
+	}
+	in.mu.Lock()
+	if in.run == r {
+		in.run = nil
+		if in.state == StateRunning {
+			in.state = StateStopped
+		}
+	}
+	in.mu.Unlock()
+	if crashed {
+		in.recordCrash(reason)
+	} else {
+		in.changed()
+	}
+}
+
+// idle reports whether a process received no hook call for IdleTimeout,
+// holds no watch and has nothing in flight.
+func (in *Instance) idle(r *proc) bool {
+	in.mu.Lock()
+	last := in.lastHook
+	in.mu.Unlock()
+	if time.Since(last) < in.cfg.IdleTimeout || r.api.watchCount() > 0 {
+		return false
+	}
+	st := r.conn.Stats()
+	return st.IncomingInFlight == 0 && st.OutgoingInFlight == 0
+}
+
+// recordCrash counts a crash: toast, backoff, and disable for the session
+// after MaxCrashes within CrashWindow.
+func (in *Instance) recordCrash(reason string) {
+	reason = protocol.SanitizeLine(reason, maxErrorRunes)
+	now := time.Now()
+	in.mu.Lock()
+	if in.state == StateClosed {
+		in.mu.Unlock()
+		return
+	}
+	in.crashes = slices.DeleteFunc(in.crashes, func(t time.Time) bool { return now.Sub(t) >= CrashWindow })
+	in.crashes = append(in.crashes, now)
+	in.crashTotal++
+	n := len(in.crashes)
+	var msg, level string
+	if n >= MaxCrashes {
+		in.state = StateCrashed
+		in.detail = fmt.Sprintf("crashed %d times in %s (last: %s)", n, CrashWindow, reason)
+		msg, level = fmt.Sprintf("plugin %s stopped and was disabled for this session: %s", in.name, reason), protocol.LevelError
+	} else {
+		in.state = StateStopped
+		in.detail = "stopped: " + reason
+		backoff := min(time.Second<<(n-1), maxBackoff)
+		in.retryAt = now.Add(backoff)
+		msg, level = fmt.Sprintf("plugin %s stopped: %s", in.name, reason), protocol.LevelWarn
+	}
+	in.mu.Unlock()
+	in.logs.note(msg)
+	in.log.Warn("plugin crashed", "reason", reason, "crashes", n)
+	in.shared.Notify(in.name, level, msg)
+	in.changed()
+}
+
+// stop shuts a process down: shutdown, exit, close stdin, kill after
+// protocol.ShutdownGrace. It does not wait for the monitor.
+func (in *Instance) stop(r *proc) {
+	if !r.stopping.CompareAndSwap(false, true) {
+		return
+	}
+	deadline := time.Now().Add(protocol.ShutdownGrace)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	r.api.closeWatches(protocol.NewError(protocol.CodeCancelled, "plugin stopping"))
+	if err := r.conn.Call(ctx, protocol.MethodShutdown, nil, nil); err == nil {
+		_ = r.conn.Notify(ctx, protocol.MethodExit, nil)
+	}
+	_ = r.conn.Close()
+	select {
+	case <-r.exited:
+	case <-time.After(time.Until(deadline)):
+		r.p.Kill()
+	}
+}
+
+// Stop stops the running process, if any, and waits for it. The instance
+// can be started again.
+func (in *Instance) Stop() {
+	in.mu.Lock()
+	r := in.run
+	in.mu.Unlock()
+	if r == nil {
+		return
+	}
+	in.stop(r)
+	<-r.done
+}
+
+// Close stops the process for good and waits for every goroutine.
+func (in *Instance) Close() {
+	in.mu.Lock()
+	in.state = StateClosed
+	r := in.run
+	in.mu.Unlock()
+	if r != nil {
+		in.stop(r)
+		<-r.done
+	}
+	in.wg.Wait()
+}
+
+// Call calls a hook. id is the contribution ID the hook serves: the call
+// is refused (MethodNotFound) when the running plugin does not serve it.
+// The deadline is the method's (protocol §16); action/run and command/run
+// get a work deadline paused while a confirmation is displayed (ADR 0007
+// #3). Errors are *protocol.Error values with sanitized messages.
+func (in *Instance) Call(ctx context.Context, method, id string, params, result any) error {
+	info, ok := protocol.Lookup(method)
+	if !ok || info.Direction != protocol.HostToPlugin || info.Notification {
+		return protocol.Errorf(protocol.CodeMethodNotFound, "%s is not a hook", method)
+	}
+	r, err := in.ensure(ctx)
+	if err != nil {
+		return err
+	}
+	if info.Contribution != "" && !serves(r.caps, info.Contribution, id) {
+		return protocol.Errorf(protocol.CodeMethodNotFound, "plugin %s does not serve %s %q", in.name, info.Contribution, id)
+	}
+	in.mu.Lock()
+	in.lastHook = time.Now()
+	in.mu.Unlock()
+
+	var cctx context.Context
+	if info.UserWait > 0 {
+		c, cancel := context.WithCancelCause(ctx)
+		defer cancel(nil)
+		wt := newWorkTimer(info.Timeout, func() { cancel(errWorkDeadline) })
+		in.mu.Lock()
+		in.timers[wt] = struct{}{}
+		in.mu.Unlock()
+		defer func() {
+			wt.stop()
+			in.mu.Lock()
+			delete(in.timers, wt)
+			in.mu.Unlock()
+		}()
+		cctx = c
+	} else {
+		c, cancel := context.WithTimeoutCause(ctx, in.limits.Timeout(method), errWorkDeadline)
+		defer cancel()
+		cctx = c
+	}
+	err = r.conn.Call(cctx, method, params, result)
+	if err == nil {
+		in.mu.Lock()
+		in.timeouts = 0
+		in.mu.Unlock()
+		return nil
+	}
+	if ctx.Err() == nil && errors.Is(context.Cause(cctx), errWorkDeadline) {
+		in.noteTimeout(r)
+		return protocol.Errorf(protocol.CodeTimeout, "plugin %s did not answer %s in time", in.name, method)
+	}
+	if ctx.Err() != nil {
+		return protocol.Errorf(protocol.CodeCancelled, "%s cancelled", method)
+	}
+	var perr *protocol.Error
+	if errors.As(err, &perr) {
+		return protocol.Errorf(perr.Code, "%s", protocol.SanitizeLine(perr.Message, maxErrorRunes))
+	}
+	if errors.Is(err, protocol.ErrClosed) {
+		return in.errUnavailable("stopped during %s", method)
+	}
+	return protocol.Errorf(protocol.CodeInternalError, "%s: %s", method, protocol.SanitizeLine(err.Error(), maxErrorRunes))
+}
+
+func serves(c protocol.Capabilities, contribution, id string) bool {
+	var ids []string
+	switch contribution {
+	case "columns":
+		ids = c.Columns
+	case "actions":
+		ids = c.Actions
+	case "detailTabs":
+		ids = c.DetailTabs
+	case "rules":
+		ids = c.Rules
+	case "findingsProviders":
+		ids = c.FindingsProviders
+	case "commands":
+		ids = c.Commands
+	case "views":
+		ids = c.Views
+	case "statusSegments":
+		ids = c.StatusSegments
+	}
+	return slices.Contains(ids, id)
+}
+
+// noteTimeout counts consecutive hook timeouts; MaxConsecutiveTimeouts
+// make the host kill the process (a crash).
+func (in *Instance) noteTimeout(r *proc) {
+	in.mu.Lock()
+	in.timeouts++
+	n := in.timeouts
+	if n >= MaxConsecutiveTimeouts {
+		in.timeouts = 0
+	}
+	in.mu.Unlock()
+	if n >= MaxConsecutiveTimeouts {
+		in.log.Warn("plugin unresponsive: killing it", "timeouts", n)
+		in.logs.note(fmt.Sprintf("unresponsive (%d timeouts in a row): killed", n))
+		r.p.Kill()
+	}
+}
+
+// ask displays a confirmation for the plugin, pausing the work deadline of
+// its in-flight runs meanwhile.
+func (in *Instance) ask(ctx context.Context, ev Event) (bool, error) {
+	in.mu.Lock()
+	timers := make([]*workTimer, 0, len(in.timers))
+	for t := range in.timers {
+		timers = append(timers, t)
+	}
+	in.mu.Unlock()
+	for _, t := range timers {
+		t.pause()
+	}
+	defer func() {
+		for _, t := range timers {
+			t.resume()
+		}
+	}()
+	ev.Plugin = in.name
+	return in.shared.confirm.Ask(ctx, ev)
+}
+
+// previewCollector gathers the diffs of the dry-run writes a plugin makes
+// while handling action/preview (protocol §13.1 step 3).
+type previewCollector struct {
+	mu    sync.Mutex
+	diffs []string
+}
+
+func (in *Instance) addPreviewDiff(target protocol.Ref, diff string) {
+	in.mu.Lock()
+	cols := slices.Clone(in.previews)
+	in.mu.Unlock()
+	for _, c := range cols {
+		c.mu.Lock()
+		c.diffs = append(c.diffs, "# "+target.String()+"\n"+diff)
+		c.mu.Unlock()
+	}
+}
+
+// Preview calls action/preview and returns the plugin's preview with the
+// diffs Vigie computed for the dry-run writes made meanwhile.
+func (in *Instance) Preview(ctx context.Context, params protocol.ActionParams) (protocol.Preview, []string, error) {
+	c := &previewCollector{}
+	in.mu.Lock()
+	in.previews = append(in.previews, c)
+	in.mu.Unlock()
+	defer func() {
+		in.mu.Lock()
+		in.previews = slices.DeleteFunc(in.previews, func(x *previewCollector) bool { return x == c })
+		in.mu.Unlock()
+	}()
+	var p protocol.Preview
+	err := in.Call(ctx, protocol.MethodActionPreview, params.Action, params, &p)
+	c.mu.Lock()
+	diffs := slices.Clone(c.diffs)
+	c.mu.Unlock()
+	return p, diffs, err
+}
+
+// ContextChanged closes the watches of the previous context and, when the
+// plugin asked for it, sends context/changed (protocol §11.10).
+func (in *Instance) ContextChanged(sess protocol.SessionInfo) {
+	in.mu.Lock()
+	r := in.run
+	prev := in.session
+	in.session = sess
+	running := in.state == StateRunning
+	in.mu.Unlock()
+	if r == nil || !running || prev == sess {
+		return
+	}
+	if prev.Context != sess.Context {
+		r.api.closeWatchesOf(prev.Context, protocol.NewError(protocol.CodeCancelled, "context switched"))
+	}
+	if !r.caps.ContextChanged {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), protocol.ShutdownGrace)
+	defer cancel()
+	if err := r.conn.Notify(ctx, protocol.MethodContextChanged, protocol.ContextChangedParams{Session: sess}); err != nil {
+		in.log.Debug("context/changed not delivered", "err", err)
+	}
+}
