@@ -1,0 +1,29 @@
+apiVersion: vigie.dev/v1
+name: vigie-pods
+version: 1.0.0
+description: Built-in pod insights served over the plugin protocol (dogfooding) — last restart column and a restart-count rule.
+author: Vigie authors
+license: Apache-2.0
+protocol: 1
+
+runtime:
+  type: rpc
+  entrypoint: ./vigie-pods
+
+permissions:
+  - k8s:read:pods
+
+contributes:
+  columns:
+    - id: pods.last-restart
+      kind: pods
+      title: LAST RESTART
+      minWidth: 12
+      wide: true
+      description: When a container of the pod last terminated and was restarted.
+  rules:
+    - id: pods.restarts
+      title: Containers restarting repeatedly
+      severity: low
+      kinds: [pods]
+      description: A container restarted more than 5 times.
