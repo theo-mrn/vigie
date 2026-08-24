@@ -1,0 +1,11 @@
+module [[.Module]]
+
+go [[.GoVersion]]
+[[- if .SDKVersion]]
+
+require github.com/theo-mrn/vigie [[.SDKVersion]]
+[[- end]]
+[[- if .Replace]]
+
+replace github.com/theo-mrn/vigie => [[.Replace]]
+[[- end]]

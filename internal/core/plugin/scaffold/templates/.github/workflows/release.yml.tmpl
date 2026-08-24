@@ -1,0 +1,37 @@
+# Release on version tags (v1.2.3): GoReleaser builds the archives, cosign
+# signs checksums.txt keyless. The signing identity is this workflow at the
+# tag, e.g. https://github.com/<owner>/<repo>/.github/workflows/release.yml@refs/tags/v1.2.3:
+# Vigie only accepts signatures from a workflow of the plugin's repository.
+# Actions are pinned by commit SHA (tag in comment): keep them pinned.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the GitHub release and upload the archives
+      id-token: write # cosign keyless: OIDC token exchanged for a Fulcio certificate
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # nothing restored from another run ends up in a signed artifact
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - run: go test -race ./...
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

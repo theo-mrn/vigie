@@ -1,0 +1,60 @@
+# GoReleaser (v2) — builds the release layout Vigie installs from:
+#   [[.Name]]_<version>_<os>_<arch>.tar.gz   vigie-plugin.yaml + bin/[[.Name]]
+#   checksums.txt                           sha256 of every archive
+#   checksums.txt.sigstore.json             cosign keyless signature of checksums.txt
+# Vigie verifies that the signature comes from a workflow of this repository
+# running for the release tag (GitHub Actions OIDC, Sigstore public good).
+version: 2
+
+project_name: [[.Name]]
+
+before:
+  hooks:
+    - go mod verify
+    - make check-version VERSION={{ .Version }}
+
+builds:
+  - id: plugin
+    main: .
+    # The directory is kept in the archive: bin/[[.Name]] matches the manifest.
+    binary: bin/[[.Name]]
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: plugin
+    ids: [plugin]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - vigie-plugin.yaml
+      - README.md
+    builds_info:
+      mtime: "{{ .CommitDate }}"
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+signs:
+  - id: checksums
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - --yes
+    output: true
+
+changelog:
+  use: git
+  sort: asc

@@ -1,0 +1,39 @@
+# Vigie plugin manifest — reference: https://github.com/theo-mrn/vigie/blob/main/docs/plugins.md
+# The schema is docs/plugin-manifest.schema.json; `make test` validates it.
+apiVersion: vigie.dev/v1
+name: [[.Name]]
+# Must equal the release tag without its "v" (checked by `make check-version`).
+version: 0.1.0
+description: TODO — one line saying what [[.Name]] adds to Vigie.
+author: TODO Your Name <you@example.com>
+[[- if .Homepage]]
+homepage: [[.Homepage]]
+[[- end]]
+license: Apache-2.0
+vigie: ">=0.6.0"
+protocol: 1
+
+runtime:
+  type: rpc
+  entrypoint: ./bin/[[.Name]]
+  platforms:
+    windows/amd64: ./bin/[[.Name]].exe
+    windows/arm64: ./bin/[[.Name]].exe
+
+# Ask for the least you need: users see these, grouped by risk, before
+# installing. Vigie checks every host API call against them.
+permissions:
+  - k8s:read:pods
+  - ui:notify
+
+contributes:
+  columns:
+    - id: [[.Name]].phase
+      kind: pods
+      title: PHASE
+      minWidth: 10
+      description: Pod phase, colored by health.
+  commands:
+    - id: [[.Name]].hello
+      title: "[[.Name]]: say hello"
+      description: Shows a notification.
