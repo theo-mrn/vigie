@@ -1,0 +1,55 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/theo-mrn/vigie/pkg/sdk"
+	"github.com/theo-mrn/vigie/pkg/sdk/sdktest"
+)
+
+// The fake host (sdktest) speaks the real protocol to the plugin and
+// enforces the manifest: no cluster and no Vigie needed.
+
+func TestManifest(t *testing.T) {
+	m := sdktest.LoadManifest(t, "vigie-plugin.yaml")
+	if m.Version != version {
+		t.Fatalf("vigie-plugin.yaml says %s, the code says %s", m.Version, version)
+	}
+	if ws := m.Warnings(); len(ws) > 0 {
+		t.Fatalf("manifest warnings: %v", ws)
+	}
+}
+
+func newHost(t *testing.T) *sdktest.Host {
+	return sdktest.New(t, newPlugin(), sdktest.Options{Manifest: sdktest.LoadManifest(t, "vigie-plugin.yaml")})
+}
+
+func TestPhaseColumn(t *testing.T) {
+	h := newHost(t)
+	running := sdktest.MustObject(t, "pods", `{"metadata":{"name":"web","namespace":"default","uid":"u1"},"status":{"phase":"Running"}}`)
+	failed := sdktest.MustObject(t, "pods", `{"metadata":{"name":"job","namespace":"default","uid":"u2"},"status":{"phase":"Failed"}}`)
+	cells, err := h.ComputeColumn("[[.Name]].phase", "pods", running, failed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := cells["u1"]; c.Text != "Running" || c.Health != sdk.HealthOK {
+		t.Errorf("u1 = %+v", c)
+	}
+	if c := cells["u2"]; c.Text != "Failed" || c.Health != sdk.HealthBad {
+		t.Errorf("u2 = %+v", c)
+	}
+}
+
+func TestHelloCommand(t *testing.T) {
+	h := newHost(t)
+	res, err := h.RunCommand("[[.Name]].hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Message != "Said hello" {
+		t.Errorf("result = %+v", res)
+	}
+	if n := h.Notifications(); len(n) != 1 || n[0].Message != "Hello from [[.Name]]!" {
+		t.Errorf("notifications = %+v", n)
+	}
+}
