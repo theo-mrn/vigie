@@ -1,0 +1,43 @@
+package main
+
+import "github.com/theo-mrn/vigie/pkg/sdk"
+
+// version must match vigie-plugin.yaml (checked by the tests).
+const version = "0.1.0"
+
+func newPlugin() *sdk.Plugin {
+	p := sdk.New("[[.Name]]", sdk.WithVersion(version))
+
+	// A column on the pod list. Cells are computed for a batch of objects
+	// and keyed by UID; Vigie applies the colors of the user's theme.
+	p.Column("[[.Name]].phase", func(ctx sdk.Context, objs []sdk.Object) (map[string]sdk.Cell, error) {
+		cells := make(map[string]sdk.Cell, len(objs))
+		for _, o := range objs {
+			phase := o.Field("status.phase")
+			cells[o.UID] = sdk.Cell{Text: phase, Health: health(phase)}
+		}
+		return cells, nil
+	})
+
+	// A palette command (Ctrl+K).
+	p.Command("[[.Name]].hello", func(ctx sdk.Context, _ sdk.Invocation) (sdk.Result, error) {
+		if err := ctx.Host().Notify(ctx, sdk.LevelInfo, "Hello from [[.Name]]!"); err != nil {
+			return sdk.Result{}, err
+		}
+		return sdk.Result{Message: "Said hello"}, nil
+	})
+	return p
+}
+
+func health(phase string) sdk.Health {
+	switch phase {
+	case "Running", "Succeeded":
+		return sdk.HealthOK
+	case "Pending":
+		return sdk.HealthWarn
+	case "Failed":
+		return sdk.HealthBad
+	default:
+		return sdk.HealthUnknown
+	}
+}
