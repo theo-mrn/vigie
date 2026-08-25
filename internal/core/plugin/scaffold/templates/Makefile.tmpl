@@ -1,0 +1,26 @@
+NAME     := [[.Name]]
+GOLANGCI ?= $(shell command -v golangci-lint 2>/dev/null || echo $(HOME)/go/bin/golangci-lint)
+
+.PHONY: build test lint dev check-version release-snapshot clean
+
+build: ## Build the binary referenced by vigie-plugin.yaml
+	CGO_ENABLED=0 go build -trimpath -o bin/$(NAME) .
+
+test: ## Unit tests against the fake host (no cluster needed)
+	go test -race ./...
+
+lint:
+	$(GOLANGCI) run ./...
+
+dev: build ## Link into your local Vigie in development mode (hot reload)
+	vigie plugin install . --dev
+
+check-version: ## Fail unless vigie-plugin.yaml has version $(VERSION) (used by GoReleaser)
+	@test "$$(sed -n 's/^version: *//p' vigie-plugin.yaml)" = "$(VERSION)" || \
+		{ echo "vigie-plugin.yaml version does not match the release $(VERSION)" >&2; exit 1; }
+
+release-snapshot: ## Build the release archives locally, nothing signed or published
+	goreleaser release --snapshot --clean
+
+clean:
+	rm -rf bin dist

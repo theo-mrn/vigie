@@ -1,0 +1,48 @@
+# [[.Name]]
+
+A [Vigie](https://github.com/theo-mrn/vigie) plugin.
+
+## Develop
+
+```sh
+[[- if not .SDKVersion]]
+go get github.com/theo-mrn/vigie/pkg/sdk@latest
+[[- end]]
+go mod tidy
+make test          # unit tests against the fake host (pkg/sdk/sdktest)
+make dev           # build and link into your Vigie: vigie plugin install . --dev
+```
+
+In development mode Vigie runs `bin/[[.Name]]` from this directory and picks
+up rebuilds; it still asks again when `vigie-plugin.yaml` requests new
+permissions.
+
+Files:
+
+- `vigie-plugin.yaml` — manifest: identity, permissions, contributions.
+- `plugin.go` — the handlers (`pkg/sdk`).
+- `plugin_test.go` — tests with `sdktest`.
+- `.goreleaser.yml`, `.github/workflows/release.yml` — signed releases.
+
+## Release
+
+1. Set `version:` in `vigie-plugin.yaml` and `version` in `plugin.go`.
+2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
+
+The release workflow publishes `[[.Name]]_<version>_<os>_<arch>.tar.gz`,
+`checksums.txt` and its cosign keyless signature
+`checksums.txt.sigstore.json`. Users install with:
+
+```sh
+vigie plugin install github.com/<owner>/<repo>@v0.1.0
+```
+
+and anyone can check the signature by hand:
+
+```sh
+cosign verify-blob --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/<owner>/<repo>/\.github/workflows/.+@refs/tags/v0\.1\.0$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
+```
+
+Add a `LICENSE` file matching the manifest's `license`.
