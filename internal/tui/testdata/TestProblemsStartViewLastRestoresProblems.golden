@@ -1,0 +1,30 @@
+ vigie ⎈ ctx kind-vigie ▸ ns payments  ·  Problems                                           ✗ 1 critical  ◐ 2 warnings 
+╭─ Problems (3) · 1 critical · 2 warnings ───────────────────────────────╮╭─ ‹ Details › ─ payments/api-cd4dcnnpd-qj… ─╮
+│    SEVERITY   KIND   NAME                     STATUS                   ││ Usage                                      │
+│ ▌✗ CRITICAL   po     api-cd4dcnnpd-qjvl2      CrashLoopBackOff         ││ CPU             1m  0% of limit 1000m      │
+│  ◐ WARNING    node   kind-worker2             Ready,SchedulingDisabled ││                          ▁▃▅  ▃▁           │
+│  ◐ WARNING    po     ledger-7w9kt96fn-hddhz   Terminating              ││                 ▁▁▃▃▃▄▆▅████▁▁██▇▅▄▂▁▂▆▇▁▁ │
+│                                                                        ││ Memory          38Mi  7% of limit 512Mi    │
+│                                                                        ││                   ▅▅▅▄▄▄▄▄▄▄  ▄▅▅▅▅▆▆▆▆▆   │
+│                                                                        ││                 ▃▃██████████▃▃██████████▃▃ │
+│                                                                        ││                 6m15s ago              now │
+│                                                                        ││                                            │
+│                                                                        ││ Metadata                                   │
+│                                                                        ││ Name            api-cd4dcnnpd-qjvl2        │
+│                                                                        ││ Namespace       payments →                 │
+│                                                                        ││ Labels          app=api, pod-template-     │
+│                                                                        ││                 hash=cd4dcnnpd             │
+│                                                                        ││ Controlled By   Deployment/api →           │
+│                                                                        ││ Service Accou…  api →                      │
+│                                                                        ││ Node            kind-worker2 →             │
+│                                                                        ││                                            │
+│                                                                        ││ Status                                     │
+│                                                                        ││ Phase           ✗ CrashLoopBackOff         │
+│                                                                        ││ Pod IP          10.244.2.196               │
+│                                                                        ││ QoS Class       Burstable                  │
+│                                                                        ││ Restarts        37 (40s ago)               │
+│                                                                        ││                                            │
+│                                                                        ││ Containers                                 │
+╰─ +2 columns ────────────────────────────────────────────────── 1 of 3 ─╯╰─────────────────────────── 78% · 32 lines ─╯
+ ◈ 5 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem +1 more    
+ ⏎ open in list  l logs  s shell  p port-forward  d delete  e edit  ^K palette  ? help                                  

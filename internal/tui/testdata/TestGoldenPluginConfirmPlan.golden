@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods                                                                          ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Pods (6)                                                           Details  YAML Describe Events Logs Security        
+  Cluster               ▏    NAME                             READY   STATUS                Usage                                               
+  Problems         3  ✗ ▏ ▌● api-╭─ Argo: rollback ───────────────────────────────────────────────────────────╮01m  10% of limit 1000m          
+  Security              ▏  ✗ api-│ ◇ argo-helper asks to make this change                                     │           ▁ ▃▄▅▅▆▅▇▆▅▄▂▃▁▁      
+  WORKLOADS             ▏  ● api-│                                                                            │▅▅▂▄▃▄▂▃▅▅▇████████████████▅▄▄▄  
+▍ Pods             6  ✗ ▏  ● work│ Roll application argocd/checkout back to revision 9b1e77d (deployed 26h    │77Mi  34% of limit 512Mi         
+  Deployments      3    ▏  ● work│ ago).                                                                      │▆▆▆▆▆▆▆▇▇▆▆▆▆▆▆▆▆▆▆▆▆▅▅▅▅▅▅▅▅▄▄  
+  StatefulSets     0    ▏  ◐ ledg│ from ◇ argo-helper  ◈ audited · recorded in the audit log                  │███████████████████████████████  
+  DaemonSets            ▏        │                                                                            │m45s ago                    now  
+  Jobs             0    ▏        │ Diff                                                                       │                                 
+  CronJobs         0    ▏        │ --- argocd/checkout (live)                                                 │                                 
+  NETWORK               ▏        │ +++ argocd/checkout (after rollback)                                       │pi-cd4dcnnpd-2wxh7               
+  Services         2    ▏        │ @@ spec.source @@                                                          │ayments →                        
+  Ingresses             ▏        │ -  targetRevision: 4f2a9c1                                                 │pp=api, pod-template-            
+  NetworkPolici…        ▏        │ +  targetRevision: 9b1e77d                                                 │ash=cd4dcnnpd                    
+  CONFIG                ▏        │    repoURL: https://git.example/shop                                       │eployment/api →                  
+  ConfigMaps       1    ▏        │                                                                            │pi →                             
+  Secrets          3    ▏        │ [ Cancel ]     Argo: rollback                                              │ind-worker →                     
+  ServiceAccoun…   3    ▏        │                                                                            │                                 
+  STORAGE               ▏        │ y confirm  ·  n cancel  ·  ⇆ focus  ·  auto-cancels in 4:30                │                                 
+  PVCs             1    ▏ +5 colu╰────────────────────────────────────────────────────────────────────────────╯                 59% · 32 lines  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ 5 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem · No CPU limit       ✗ 1 incident  
+ argo-helper asks for your confirmation · esc cancels                                                                                           

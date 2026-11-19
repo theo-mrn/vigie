@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns all    Pods                                                                               ✗ 6 critical  ◐ 7 warnings 
+  OVERVIEW              ▏ Pods (3/23) · / back                                               Details  YAML Describe Events Logs Security        
+  Cluster               ▏    NAMESPACE     NAME                        STATUS               Usage                                               
+  Problems        13  ✗ ▏ ▌✗ payments      api-cd4dcnnpd-qjvl2         CrashLoopBackOff     CPU               1m  0% of limit 1000m             
+  Security              ▏  ✗ checkout      cart-cg944j8b8-ql4bs        ImagePullBackOff                       ▄▆▇▄▃▂         ▁▃▅  ▃▁            
+  WORKLOADS             ▏  ○ data          backup-29012345-q7k2p       Completed                              ██████▁▁▃▃▃▄▆▅████▁▁██▇▅▄▂▁▂▆▇▁▁  
+▍ Pods            23  ✗ ▏                                                                   Memory            38Mi  7% of limit 512Mi           
+  Deployments     12    ▏                                                                                     ▇▇▆▆▆▆  ▅▅▅▄▄▄▄▄▄▄  ▄▅▅▅▅▆▆▆▆▆    
+  StatefulSets     2  ◐ ▏                                                                                     ██████▃▃██████████▃▃██████████▃▃  
+  DaemonSets            ▏                                                                                     7m45s ago                    now  
+  Jobs             3  ✗ ▏                                                                                                                       
+  CronJobs         1    ▏                                                                   Metadata                                            
+  NETWORK               ▏                                                                   Name              api-cd4dcnnpd-qjvl2               
+  Services         7    ▏                                                                   Namespace         payments →                        
+  Ingresses             ▏                                                                   Labels            app=api, pod-template-            
+  NetworkPolici…        ▏                                                                                     hash=cd4dcnnpd                    
+  CONFIG                ▏                                                                   Controlled By     Deployment/api →                  
+  ConfigMaps       4    ▏                                                                   Service Account   api →                             
+  Secrets          6    ▏                                                                   Node              kind-worker2 →                    
+  ServiceAccoun…  13    ▏                                                                                                                       
+  STORAGE               ▏                                                                   Status                                              
+  PVCs             4    ▏ +6 columns                                              1 of 3                                        59% · 32 lines  
+  PVs                     Problems (13) · 6 critical · 7 warnings                                                P focus · :problems full view  
+  GITOPS                     NAMESPACE   KIND         NAME            STATUS                    REASON                                   SINCE  
+  Applications     3  ✗   ▌✗ argocd      application  monitoring      Degraded                                                             45d  
+  CLUSTER                  ✗ checkout    po           cart-cg944j8b…  ImagePullBackOff          Failed: Failed to pull image "ghcr.io…      7m  
+  Nodes            3  ◐    ✗ data        job          migrate-v14     Failed                                                               26h  
+  Namespaces       6                                                                                                                  +10 more  
+ ◈ 5 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem · No CPU limit                     
+  ⏎  containers   l  logs   s  shell   p  port-forward   d  delete   e  edit   ^K  palette   ?  help                                            

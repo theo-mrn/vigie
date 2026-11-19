@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods › Who can…                                                               ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Who can… (5)                                                                                                          
+  Cluster               ▏ who can › get secrets payments                                                                                        
+  Problems         3  ✗ ▏ who can get secrets in payments  · 5 subjects                                                                         
+  Security              ▏    SUBJECT                      KIND            VIA BINDING               ROLE                         SCOPE          
+  WORKLOADS             ▏ ▌◐ kube-system/ci-deployer      ServiceAccount  crb/ci-deployer-admin     ClusterRole/cluster-admin    cluster-wide   
+▍ Pods             6  ✗ ▏  · payments/api                 ServiceAccount  rb/api-secrets            Role/secret-reader           payments       
+  Deployments      3    ▏  ◐ kind-vigie                   User            crb/kind-admin            ClusterRole/cluster-admin    cluster-wide   
+  StatefulSets     0    ▏  · theo@staging                 User            rb/devs-edit              ClusterRole/edit             payments       
+  DaemonSets            ▏  · payments-devs                Group           rb/devs-edit              ClusterRole/edit             payments       
+  Jobs             0    ▏                                                                                                                       
+  CronJobs         0    ▏                                                                                                                       
+  NETWORK               ▏                                                                                                                       
+  Services         2    ▏                                                                                                                       
+  Ingresses             ▏                                                                                                                       
+  NetworkPolici…        ▏                                                                                                                       
+  CONFIG                ▏                                                                                                                       
+  ConfigMaps       1    ▏                                                                                                                       
+  Secrets          3    ▏                                                                                                                       
+  ServiceAccoun…   3    ▏                                                                                                                       
+  STORAGE               ▏                                                                                                                       
+  PVCs             1    ▏                                                                                                               1 of 5  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ 1 finding: cluster-admin (* on *)                                                                                                            
+  ⏎  subject permissions   e  edit query   /  filter   esc  back   ^K  palette   ?  help                                                        

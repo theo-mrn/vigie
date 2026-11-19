@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods › logs api-cd4dcnnpd-2wxh7                                               ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Logs · api-cd4dcnnpd-2wxh7                                                                   2 sources · 2 streaming  
+  Cluster               ▏ ● api-cd4dcnnpd-2wxh7/api  ● api-cd4dcnnpd-2wxh7/envoy                                                                
+  Problems         3  ✗ ▏ envoy │ [2026-12-01T11:59:10.000Z] "GET /healthz HTTP/1.1" 404 - 0 783 6 5 "-" "Go-http-client/1.1" "9eab8e1b"        
+  Security              ▏       │ "api.payments.svc"                                                                                            
+  WORKLOADS             ▏ api   │ level=info ts=2026-12-01T11:59:11.000Z msg="request served" method=GET path=/v1/payments status=204           
+▍ Pods             6  ✗ ▏       │ duration=51ms                                                                                                 
+  Deployments      3    ▏ envoy │ [2026-12-01T11:59:17.000Z] "GET /v1/refunds HTTP/1.1" 200 - 0 778 101 100 "-" "Go-http-client/1.1"            
+  StatefulSets     0    ▏       │ "a3ab95fa" "api.payments.svc"                                                                                 
+  DaemonSets            ▏ api   │ level=info ts=2026-12-01T11:59:18.000Z msg="request served" method=GET path=/healthz status=404               
+  Jobs             0    ▏       │ duration=32ms                                                                                                 
+  CronJobs         0    ▏ envoy │ [2026-12-01T11:59:24.000Z] "GET /healthz HTTP/1.1" 200 - 0 597 120 119 "-" "Go-http-client/1.1" "a4ab978d"    
+  NETWORK               ▏       │ "api.payments.svc"                                                                                            
+  Services         2    ▏ api   │ level=info ts=2026-12-01T11:59:25.000Z msg="request served" method=GET path=/v1/refunds status=200            
+  Ingresses             ▏       │ duration=13ms                                                                                                 
+  NetworkPolici…        ▏ envoy │ [2026-12-01T11:59:31.000Z] "GET /v1/orders HTTP/1.1" 201 - 0 240 63 62 "-" "Go-http-client/1.1" "a1ab92d4"    
+  CONFIG                ▏       │ "api.payments.svc"                                                                                            
+  ConfigMaps       1    ▏ api   │ level=error ts=2026-12-01T11:59:32.000Z msg="request failed" method=POST path=/metrics status=500             
+  Secrets          3    ▏       │ duration=134ms err="ledger: context deadline exceeded"                                                        
+  ServiceAccoun…   3    ▏ envoy │ [2026-12-01T11:59:38.000Z] "GET /metrics HTTP/1.1" 200 - 0 959 82 81 "-" "Go-http-client/1.1" "a2ab9467"      
+  STORAGE               ▏       │ "api.payments.svc"                                                                                            
+  PVCs             1    ▏                                                                                             line 387/400 · “payment”  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ 5 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem · No CPU limit                     
+  /  search   n  next match   &  regex filter   space  pause   G  follow   p  previous   ^K  palette   ?  help                                  

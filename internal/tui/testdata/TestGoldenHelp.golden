@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods                                                                          ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Pods (6)                                                           Details  YAML Describe Events Logs Security        
+  Cluster        ▏ Keyboard shortcuts                                                                                                           
+  Problems       ▏ Navigation                  List                        Panels                                              t 1000m          
+  Security       ▏ k           up              /           filter          tab         switch panel                            ▅▆▅▇▆▅▄▂▃▁▁      
+  WORKLOADS      ▏ j           down            space       mark            z           toggle details                          ███████████▅▄▄▄  
+▍ Pods           ▏ g           top             ctrl+space  clear marks     f           fullscreen                              it 512Mi         
+  Deployments    ▏ G           bottom          ⇧→          sort column     [           prev tab                                ▆▆▆▆▆▅▅▅▅▅▅▅▅▄▄  
+  StatefulSets   ▏ ^D          page down       ⇧←          sort column     ]           next tab                                ███████████████  
+  DaemonSets     ▏ ^U          page up         o           reverse sort    y           yaml                                                now  
+  Jobs           ▏ ⏎           open            w           wide            l           logs                                                     
+  CronJobs       ▏ esc         back                                        !           security                                                 
+  NETWORK        ▏                                                         H           shrink list                             h7               
+  Services       ▏                                                         L           grow list                                                
+  Ingresses      ▏                                                         =           reset split                             late-            
+  NetworkPolici… ▏                                                         |           stack / side by…                                         
+  CONFIG         ▏                                                                                                                              
+  ConfigMaps     ▏ Global                      Logs                        Security                                                             
+  Secrets        ▏ ^K          palette         /           search          !           security of sel…                                         
+  ServiceAccoun… ▏ :           command         n           next match      i           scan images                                              
+  STORAGE        ▏ n           namespace       N           prev match      R           reveal secret k…                                         
+  PVCs           ▏ c           context         &           regex filter    x           stop port-forwa…                         59% · 32 lines  
+  PVs            ▏ P           problems        space       pause                                                               blems full view  
+  GITOPS         ▏ b           sidebar         G           follow                                                                        SINCE  
+  Applications   ▏ B           hide sidebar    p           previous                                                             in po…      3d  
+  CLUSTER        ▏ ?           help            t           timestamps                                                                     200d  
+  Nodes          ▏ q           quit            w           wrap                                                                            21d  
+  Namespaces     ▏                                                                                                                              
+ ◈ 5 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem · No CPU limit                     
+  esc  close help                                                                                                                               
