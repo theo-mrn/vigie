@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigi╭─ Review plugin permissions · pod-debugger 0.4.0 ─────────────────────────────────────────────────────╮tical  ◐ 2 warnings 
+  OVERVIEW          │ Attach ephemeral debug containers and collect diagnostics                                            │ awaiting approval  
+  Cluster           │ rpc plugin · installed for development (--dev)                                                       │BUTIONS    CRASHES  
+  Problems         3│                                                                                                      │act 2cm…         0  
+  Security          │ ▲ Unsigned plugin                                                                                    │tab 3ru…         0  
+  WORKLOADS         │   Vigie cannot verify who published pod-debugger, nor that it was not modified since. Approve it     │cmd              0  
+▍ Pods             6│   only if you know where it comes from.                                                              │view             3  
+  Deployments      3│                                                                                                      │                    
+  StatefulSets     0│ ◈ Not sandboxed                                                                                      │        rpc plugin  
+  DaemonSets        │   It runs as a separate process with your user's rights. Vigie filters its environment and checks    │                    
+  Jobs             0│   every request it makes through Vigie against the permissions below, but the process itself could   │                    
+  CronJobs         0│   still read what your user can read, such as ~/.kube/config. These permissions rely on trust.       │                    
+  NETWORK           │                                                                                                      │t                   
+  Services         2│ Permissions (4) · 2 new permissions since your last approval                                         │                    
+  Ingresses         │ DANGEROUS · can act beyond what Vigie checks, or run code in your pods                               │                    
+  NetworkPolici…    │   + k8s:exec       Run commands in any pod you can exec into  new                                    │                    
+  CONFIG            │ MEDIUM · can read sensitive data or use your clipboard                                               │                    
+  ConfigMaps       1│   + clipboard      Write to your clipboard  new                                                      │                    
+  Secrets          3│ LOW · reads ordinary data and talks to you                                                           │                    
+  ServiceAccoun…   3│     k8s:read:pods  Read pods                                                                         │                    
+  STORAGE           │     ui:notify      Show notifications                                                                │                    
+  PVCs             1│                                                                                                      │    80% · 15 lines  
+  PVs               │                                                                                                      │problems full view  
+  GITOPS            │ Type pod-debugger to approve (unsigned, dangerous permissions):                                      │             SINCE  
+  Applications     0│ ›                                                                                                    │api in po…      3d  
+  CLUSTER           │                                                                                                      │              200d  
+  Nodes            3│ ⏎ approve  ·  esc cancel  ·  ↑↓ scroll                                                               │               21d  
+  Namespaces       6╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯                    
+ ◈ 22 findings · 5 low · 9 medium · 4 high · 4 critical in payments                                                               ✗ 1 incident  
+ Review the permissions before approving · esc cancels                                                                                          

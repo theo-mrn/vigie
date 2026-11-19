@@ -1,0 +1,24 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods          ✗ 1 critical  ◐ 2 warnings 
+▏ Pods (6)                                                                      
+▏    NAME                        READY   STATUS                 RESTARTS   AGE  
+▏ ▌● api-cd4dcnnpd-2wxh7         2/2     Running                       0    3d  
+▏  ✗ api-cd4dcnnpd-qjvl2         1/2     CrashLoopBackOff   37 (40s ago)    3d  
+▏  ● api-cd4dcnnpd-g5rpv         2/2     Running              1 (2d ago)    3d  
+▏  ● worker-ttkck2rkg-kghgf      1/1     Running                       0   55m  
+▏  ● worker-ttkck2rkg-9zdk9      1/1     Running                       0   55m  
+▏  ◐ ledger-7w9kt96fn-hddhz      0/1     Terminating                   0   21d  
+▏                                                                               
+▏                                                                               
+▏                                                                               
+▏                                                                               
+▏                                                                               
+▏                                                                               
+▏                                                                               
+▏ +3 columns                                                            1 of 6  
+  Problems (3) · 1 critical · 2 warnings         P focus · :problems full view  
+     KIND   NAME            STATUS                    REASON             SINCE  
+  ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-o…      3d  
+   ◐ node   kind-worker2    Ready,SchedulingDisabled                      200d  
+                                                                       +1 more  
+ ◈ 5 findings: Privileged container · Image with critical CVEs (2) +3 more      
+  ⏎  containers   l  logs   s  shell   p  port-forward   d  delete   e  edit    

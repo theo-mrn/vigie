@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods › logs api-cd4dcnnpd-2wxh7                                               ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Logs · api-cd4dcnnpd-2wxh7 · /level=(warn|error)/ · timestamps                               2 sources · 2 streaming  
+  Cluster               ▏ ● api-cd4dcnnpd-2wxh7/api  ● api-cd4dcnnpd-2wxh7/envoy                                                                
+  Problems         3  ✗ ▏ 11:53:07.000 api   │ level=error ts=2026-12-01T11:53:07.000Z msg="request failed" method=POST path=/metrics           
+  Security              ▏                    │ status=500 duration=50ms err="ledger: context deadline exceeded"                                 
+  WORKLOADS             ▏ 11:53:56.000 api   │ level=warn ts=2026-12-01T11:53:56.000Z msg="slow query" table=orders rows=240 duration=900ms     
+▍ Pods             6  ✗ ▏ 11:54:45.000 api   │ level=error ts=2026-12-01T11:54:45.000Z msg="request failed" method=POST path=/v1/payments       
+  Deployments      3    ▏                    │ status=500 duration=17ms err="ledger: context deadline exceeded"                                 
+  StatefulSets     0    ▏ 11:55:13.000 api   │ level=warn ts=2026-12-01T11:55:13.000Z msg="slow query" table=orders rows=230 duration=390ms     
+  DaemonSets            ▏ 11:56:02.000 api   │ level=error ts=2026-12-01T11:56:02.000Z msg="request failed" method=POST path=/v1/payments       
+  Jobs             0    ▏                    │ status=500 duration=107ms err="ledger: context deadline exceeded"                                
+  CronJobs         0    ▏ 11:56:16.000 api   │ level=error ts=2026-12-01T11:56:16.000Z msg="request failed" method=POST path=/v1/payments       
+  NETWORK               ▏                    │ status=500 duration=117ms err="ledger: context deadline exceeded"                                
+  Services         2    ▏ 11:56:30.000 api   │ level=warn ts=2026-12-01T11:56:30.000Z msg="slow query" table=orders rows=51 duration=611ms      
+  Ingresses             ▏ 11:56:51.000 api   │ level=error ts=2026-12-01T11:56:51.000Z msg="request failed" method=POST path=/v1/payments       
+  NetworkPolici…        ▏                    │ status=500 duration=53ms err="ledger: context deadline exceeded"                                 
+  CONFIG                ▏ 11:57:47.000 api   │ level=error ts=2026-12-01T11:57:47.000Z msg="request failed" method=POST path=/metrics           
+  ConfigMaps       1    ▏                    │ status=500 duration=58ms err="ledger: context deadline exceeded"                                 
+  Secrets          3    ▏ 11:59:04.000 api   │ level=warn ts=2026-12-01T11:59:04.000Z msg="slow query" table=orders rows=87 duration=647ms      
+  ServiceAccoun…   3    ▏ 11:59:32.000 api   │ level=error ts=2026-12-01T11:59:32.000Z msg="request failed" method=POST path=/metrics           
+  STORAGE               ▏                    │ status=500 duration=134ms err="ledger: context deadline exceeded"                                
+  PVCs             1    ▏                                                                                                          ↓ following  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ 5 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem · No CPU limit                     
+  /  search   &  regex filter   space  pause   p  previous   t  timestamps   w  wrap   ^K  palette   ?  help                                    

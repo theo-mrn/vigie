@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns argocd    Applications                                                                    ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Applications (3)                                                  Details YAML Describe Events Security  History ◇    
+  Cluster               ▏    NAME             SYNC STATUS   HEALTH       LAST SYNC◇         Sync history of payments                            
+  Problems         3  ✗ ▏ ▌● payments         Synced        Healthy      4m ago                                                                 
+  Security              ▏  ◐ checkout         OutOfSync     Progressing  drift 5h           ● 4f2a9c1  Synced     4m ago                        
+  WORKLOADS             ▏  ✗ monitoring       Synced        Degraded     failed 12m ago       deployed by jane · chart 3.4.1                    
+  Pods             0    ▏                                                                   ● 9b1e77d  Synced     26h ago                       
+  Deployments      0    ▏                                                                     deployed by ci-bot · chart 3.4.0                  
+  StatefulSets     0    ▏                                                                   ✗ 1c0ffee  Failed     2d2h ago                      
+  DaemonSets            ▏                                                                     ComparisonError: rpc error: code = Unknown        
+  Jobs             0    ▏                                                                                                                       
+  CronJobs         0    ▏                                                                   Rollback with R (asks for confirmation)             
+  NETWORK               ▏                                                                                                                       
+  Services         0    ▏                                                                                                                       
+  Ingresses             ▏                                                                                                                       
+  NetworkPolici…        ▏                                                                                                                       
+  CONFIG                ▏                                                                                                                       
+  ConfigMaps       0    ▏                                                                                                                       
+  Secrets          0    ▏                                                                                                                       
+  ServiceAccoun…   0    ▏                                                                                                                       
+  STORAGE               ▏                                                                                                                       
+  PVCs             0    ▏ +1 columns                                              1 of 3                                         ◇ argo-helper  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND         NAME                        STATUS                             REASON                          SINCE  
+▍ Applications     3  ✗   ▌✗ application  monitoring                  Degraded                                                             45d  
+  CLUSTER                  ◐ node         kind-worker2                Ready,SchedulingDisabled                                            200d  
+  Nodes            3  ◐    ◐ application  checkout                    Progressing                                                          45d  
+  Namespaces       6                                                                                                                            
+ ◈ no findings for payments                                                                                                       ✗ 1 incident  
+  ⏎  open   R  argo: rollback◇   d  delete   e  edit   Y  copy yaml   /  filter   ^K  palette   ?  help                                         

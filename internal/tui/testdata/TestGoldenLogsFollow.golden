@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods › logs api-cd4dcnnpd-qjvl2                                               ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Logs · api-cd4dcnnpd-qjvl2                                                        2 sources · 1 connecting · 1 error  
+  Cluster               ▏ ✗ api-cd4dcnnpd-qjvl2/api (container api is waiting to start: CrashLoopBackOff)  ◐ api-cd4dcnnpd-qjvl2/envoy          
+  Problems         3  ✗ ▏ api   │ panic: runtime error: invalid memory address or nil pointer dereference                                       
+  Security              ▏ api   │ [signal SIGSEGV: segmentation violation code=0x1 addr=0x28 pc=0x9a3f12]                                       
+  WORKLOADS             ▏ api   │                                                                                                               
+▍ Pods             6  ✗ ▏ api   │ goroutine 1 [running]:                                                                                        
+  Deployments      3    ▏ api   │ github.com/acme/api/internal/ledger.(*Client).Balance(0x0, {0xc1e3a0, 0xc000126000}, {0xc00012e1b0, 0x8})     
+  StatefulSets     0    ▏ api   │         /src/internal/ledger/client.go:88 +0x32                                                               
+  DaemonSets            ▏ api   │ main.main()                                                                                                   
+  Jobs             0    ▏ api   │         /src/cmd/api/main.go:61 +0x5d4                                                                        
+  CronJobs         0    ▏ api   │ container api terminated (exit code 2), back-off 5m0s restarting it…                                          
+  NETWORK               ▏ api   │ level=info ts=2026-12-01T11:59:25.000Z msg="request served" method=GET path=/healthz status=201               
+  Services         2    ▏       │ duration=86ms                                                                                                 
+  Ingresses             ▏ api   │ level=info ts=2026-12-01T11:59:32.000Z msg="request served" method=GET path=/v1/orders status=404             
+  NetworkPolici…        ▏       │ duration=29ms                                                                                                 
+  CONFIG                ▏ api   │ level=warn ts=2026-12-01T11:59:39.000Z msg="slow query" table=orders rows=385 duration=345ms                  
+  ConfigMaps       1    ▏ api   │ level=error ts=2026-12-01T11:59:46.000Z msg="request failed" method=POST path=/v1/payments status=500         
+  Secrets          3    ▏       │ duration=131ms err="ledger: context deadline exceeded"                                                        
+  ServiceAccoun…   3    ▏ api   │ level=info ts=2026-12-01T11:59:53.000Z msg="request served" method=GET path=/v1/orders/8812 status=200        
+  STORAGE               ▏       │ duration=10ms                                                                                                 
+  PVCs             1    ▏                                                                                                          ↓ following  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ 5 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem · No CPU limit                     
+  /  search   &  regex filter   space  pause   p  previous   t  timestamps   w  wrap   ^K  palette   ?  help                                    

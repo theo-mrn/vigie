@@ -1,0 +1,30 @@
+ ⎈ vigie   prod-eu (eks-prod-eu) › ns payments    Pods                                                                       ● healthy  ▲ PROD  
+  OVERVIEW              ▏ Pods (6)                                                           Details  YAML Describe Events Logs Security        
+  Cluster               ▏    NAME                     READY   STATUS      RESTARTS   AGE    Usage                                               
+  Problems              ▏ ▌● api-cd4dcnnpd-2wxh7      2/2     Running            0    6d    CPU               101m  10% of limit 1000m          
+  Security              ▏  ● api-cd4dcnnpd-qjvl2      2/2     Running            0    6d                                  ▁ ▃▄▅▅▆▅▇▆▅▄▂▃▁▁      
+  WORKLOADS             ▏  ● api-cd4dcnnpd-g5rpv      2/2     Running            0    6d                      ▆▅▅▂▄▃▄▂▃▅▅▇████████████████▅▄▄▄  
+▍ Pods             6    ▏  ● api-cd4dcnnpd-6npsq      2/2     Running            0    6d    Memory            177Mi  34% of limit 512Mi         
+  Deployments      2    ▏  ● ledger-7w9kt96fn-hddhz   1/1     Running            0   30d                      ▆▆▆▆▆▆▆▆▇▇▆▆▆▆▆▆▆▆▆▆▆▆▅▅▅▅▅▅▅▅▄▄  
+  StatefulSets          ▏  ● ledger-7w9kt96fn-l54rk   1/1     Running   2 (9d ago)   30d                      ████████████████████████████████  
+  DaemonSets            ▏                                                                                     7m45s ago                    now  
+  Jobs                  ▏                                                                                                                       
+  CronJobs              ▏                                                                   Metadata                                            
+  NETWORK               ▏                                                                   Name              api-cd4dcnnpd-2wxh7               
+  Services         1    ▏                                                                   Namespace         payments →                        
+  Ingresses             ▏                                                                   Labels            app=api, pod-template-            
+  NetworkPolici…        ▏                                                                                     hash=cd4dcnnpd                    
+  CONFIG                ▏                                                                   Controlled By     Deployment/api →                  
+  ConfigMaps            ▏                                                                   Service Account   api →                             
+  Secrets               ▏                                                                   Node              ip-10-0-1-17.eu-west-             
+  ServiceAccoun…   2    ▏                                                                                     1.compute.internal →              
+  STORAGE               ▏                                                                                                                       
+  PVCs             1    ▏                                                                   Status                                              
+  PVs                   ▏                                                                   Phase             ● Running                         
+  GITOPS                ▏                                                                   Pod IP            10.244.3.91                       
+  Applications          ▏                                                                   QoS Class         Burstable                         
+  CLUSTER               ▏                                                                   Restarts          0                                 
+  Nodes            2    ▏                                                                                                                       
+  Namespaces       2    ▏ +3 columns                                              1 of 6                                        73% · 34 lines  
+ ◈ 4 findings: Privileged container · Host network · Writable root filesystem · No CPU limit                                                    
+  ⏎  containers   l  logs   s  shell   p  port-forward   d  delete   e  edit   ^K  palette   ?  help                                            
