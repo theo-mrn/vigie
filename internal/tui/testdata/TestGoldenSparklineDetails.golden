@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods                                                                          ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Pods (6)                                                           Details  YAML Describe Events Logs Security        
+  Cluster               ▏    NAME                             READY   STATUS                Usage                                               
+  Problems         3  ✗ ▏  ● api-cd4dcnnpd-2wxh7              2/2     Running               CPU               91m  18% of limit 500m            
+  Security              ▏  ✗ api-cd4dcnnpd-qjvl2              1/2     CrashLoopBackOff                             ▁▄▄▅▆▆▄▄▂      ▂▃▅▇▅▆▅▄▂▁    
+  WORKLOADS             ▏  ● api-cd4dcnnpd-g5rpv              2/2     Running                                 ▇▇▇▇████████████▇▇▇▇██████████▇▆  
+▍ Pods             6  ✗ ▏ ▌● worker-ttkck2rkg-kghgf           1/1     Running               Memory            244Mi  95% ✗ near limit           
+  Deployments      3    ▏  ● worker-ttkck2rkg-9zdk9           1/1     Running                                 ▅▅▅▅▅▅▅▅▅▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▆▇▇  
+  StatefulSets     0    ▏  ◐ ledger-7w9kt96fn-hddhz           0/1     Terminating                             ████████████████████████████████  
+  DaemonSets            ▏                                                                                     7m45s ago                    now  
+  Jobs             0    ▏                                                                                                                       
+  CronJobs         0    ▏                                                                   Metadata                                            
+  NETWORK               ▏                                                                   Name              worker-ttkck2rkg-kghgf            
+  Services         2    ▏                                                                   Namespace         payments →                        
+  Ingresses             ▏                                                                   Labels            app=worker, pod-template-         
+  NetworkPolici…        ▏                                                                                     hash=ttkck2rkg                    
+  CONFIG                ▏                                                                   Controlled By     Deployment/worker →               
+  ConfigMaps       1    ▏                                                                   Service Account   worker →                          
+  Secrets          3    ▏                                                                   Node              kind-worker2 →                    
+  ServiceAccoun…   3    ▏                                                                                                                       
+  STORAGE               ▏                                                                   Status                                              
+  PVCs             1    ▏ +5 columns                                              4 of 6                                        61% · 31 lines  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ 2 findings: May run as root · Image not pinned by digest                                                                                     
+  ⏎  containers   l  logs   s  shell   p  port-forward   d  delete   e  edit   ^K  palette   ?  help                                            

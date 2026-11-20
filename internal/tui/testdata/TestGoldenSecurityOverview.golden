@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods › Security overview                                                      ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Security overview (22)                                                                                                
+  Cluster               ▏ ◈ 22 findings · 5 low · 9 medium · 4 high · 4 critical  in namespace payments                                         
+  Problems         3  ✗ ▏ min severity  1 critical   2 high   3 medium  [4 low]  5 info                                                         
+▍ Security              ▏    SEV       RULE          OBJECT                                      TITLE                                 SOURCE   
+  WORKLOADS             ▏ ▌✗ CRITICAL  VIG-POD-001   payments/deploy/api                         Privileged container                  posture  
+  Pods             6  ✗ ▏  ✗ CRITICAL  VIG-POD-001   payments/po/api-cd4dcnnpd-2wxh7             Privileged container                  posture  
+  Deployments      3    ▏  ✗ CRITICAL  VIG-POD-001   payments/po/api-cd4dcnnpd-g5rpv             Privileged container                  posture  
+  StatefulSets     0    ▏  ✗ CRITICAL  VIG-POD-001   payments/po/api-cd4dcnnpd-qjvl2             Privileged container                  posture  
+  DaemonSets            ▏  ✗ HIGH      VIG-POD-003   payments/deploy/api                         Host network                          posture  
+  Jobs             0    ▏  ✗ HIGH      VIG-POD-003   payments/po/api-cd4dcnnpd-2wxh7             Host network                          posture  
+  CronJobs         0    ▏  ✗ HIGH      VIG-POD-003   payments/po/api-cd4dcnnpd-g5rpv             Host network                          posture  
+  NETWORK               ▏  ✗ HIGH      VIG-POD-003   payments/po/api-cd4dcnnpd-qjvl2             Host network                          posture  
+  Services         2    ▏  ◐ MEDIUM    VIG-NS-001    ns/payments                                 No NetworkPolicy                      posture  
+  Ingresses             ▏  ◐ MEDIUM    VIG-POD-008   payments/deploy/worker                      May run as root                       posture  
+  NetworkPolici…        ▏  ◐ MEDIUM    VIG-POD-008   payments/po/worker-ttkck2rkg-9zdk9          May run as root                       posture  
+  CONFIG                ▏  ◐ MEDIUM    VIG-POD-008   payments/po/worker-ttkck2rkg-kghgf          May run as root                       posture  
+  ConfigMaps       1    ▏  ◐ MEDIUM    VIG-POD-012   payments/deploy/api                         Writable root filesystem              posture  
+  Secrets          3    ▏  ◐ MEDIUM    VIG-POD-012   payments/po/api-cd4dcnnpd-2wxh7             Writable root filesystem              posture  
+  ServiceAccoun…   3    ▏  ◐ MEDIUM    VIG-POD-012   payments/po/api-cd4dcnnpd-g5rpv             Writable root filesystem              posture  
+  STORAGE               ▏  ◐ MEDIUM    VIG-POD-012   payments/po/api-cd4dcnnpd-qjvl2             Writable root filesystem              posture  
+  PVCs             1    ▏                                                                                                              1 of 22  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ 4 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem                                    
+  ⏎  open object   1-5  min severity   /  filter   esc  back   ^K  palette   ?  help                                                            

@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods                                                                          ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Details YAML Describe Events Logs  Security                                             payments/api-cd4dcnnpd-2wxh7  
+  Cluster               ▏ ◈ 5 findings · 1 low · 1 medium · 2 high · 1 critical                                                                 
+  Problems         3  ✗ ▏                                                                                                                       
+  Security              ▏ CRITICAL (1)                                                                                                          
+  WORKLOADS             ▏ ● Privileged container  VIG-POD-001                                                                                   
+▍ Pods             6  ✗ ▏   Container envoy runs privileged: it has every Linux capability and access to the host's devices. A compromise of    
+  Deployments      3    ▏   the container is a compromise of the node.                                                                          
+  StatefulSets     0    ▏   Fix                                                                                                                 
+  DaemonSets            ▏   │ containers:                                                                                                       
+  Jobs             0    ▏   │   - name: envoy                                                                                                   
+  CronJobs         0    ▏   │     securityContext:                                                                                              
+  NETWORK               ▏   │       privileged: false                                                                                           
+  Services         2    ▏   │       allowPrivilegeEscalation: false                                                                             
+  Ingresses             ▏                                                                                                                       
+  NetworkPolici…        ▏ HIGH (2)                                                                                                              
+  CONFIG                ▏ ● Image with critical CVEs (2)  VIG-CVE-001                                                                           
+  ConfigMaps       1    ▏   ghcr.io/acme/api:1.14.2 has 2 critical and 5 high vulnerabilities.                                                  
+  Secrets          3    ▏   Fix                                                                                                                 
+  ServiceAccoun…   3    ▏   │ Rebuild or upgrade the image to a version with the fixes, see the image vulnerabilities below.                    
+  STORAGE               ▏ ● Host network  VIG-POD-003                                                                                           
+  PVCs             1    ▏                                                                                                       33% · 56 lines  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ 5 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem · No CPU limit                     
+  [ ]  tabs   i  scan images   j  down   f  fullscreen   tab  back to list   ^K  palette   ?  help                                              

@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods › Who can… › sa/ci-deployer                                              ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ ServiceAccount kube-system/ci-deployer                                                                                
+  Cluster               ▏ Findings  1 finding · 1 critical                                                                                      
+  Problems         3  ✗ ▏ CRITICAL (1)                                                                                                          
+  Security              ▏ ● cluster-admin (* on *)  VIG-RBAC-001                                                                                
+  WORKLOADS             ▏   ClusterRoleBinding ci-deployer-admin grants ClusterRole cluster-admin: every verb on every resource of the          
+▍ Pods             6  ✗ ▏   cluster.                                                                                                            
+  Deployments      3    ▏                                                                                                                       
+  StatefulSets     0    ▏ Cluster-wide                                                                                                          
+  DaemonSets            ▏ RESOURCE  get  list  watch  create  update  patch  delete  delcol  OTHER                                              
+  Jobs             0    ▏ *.*        ✓    ✓      ✓      ✓       ✓       ✓      ✓       ✓     *  ClusterRoleBinding ci-deployer-admin → Cluste…  
+  CronJobs         0    ▏                                                                                                                       
+  NETWORK               ▏ NON-RESO  VERBS                                                                                                       
+  Services         2    ▏ *         *                                                                                                           
+  Ingresses             ▏                                                                                                                       
+  NetworkPolici…        ▏                                                                                                                       
+  CONFIG                ▏                                                                                                                       
+  ConfigMaps       1    ▏                                                                                                                       
+  Secrets          3    ▏                                                                                                                       
+  ServiceAccoun…   3    ▏                                                                                                                       
+  STORAGE               ▏                                                                                                                       
+  PVCs             1    ▏                                                                                                                       
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ 1 finding: cluster-admin (* on *)                                                                                                            
+  j  down   ^D  page down   esc  back   ^K  palette   ?  help                                                                                   

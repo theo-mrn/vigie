@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Nodes                                                                         ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Nodes (3)                                                          Details  YAML Describe Events Security             
+  Cluster               ▏    NAME                STATUS                    ROLES            Usage                                               
+  Problems         3  ✗ ▏ ▌● kind-control-plane  Ready                     control-plane    CPU           1084m  13% of 8000m allocatable       
+  Security              ▏  ● kind-worker         Ready                     <none>                         ▄▅▆▅▆▅▅▆▅▃▄▂▁▁          ▁▂▃▄▄▅▅▆▇▆▆▄  
+  WORKLOADS           ╭─ Drain ──────────────────────────────────────────────────────────────────────────────────────────╮█▇▇▆▇███████████████  
+  Pods             6  │ node/kind-control-plane cordoned                                                                 │.0Gi allocatable      
+  Deployments      3  │ evicting pod payments/api-cd4dcnnpd-2wxh7                                                        │▄▄▄▄▅▅▅▅▆▆▆▆▆▆▆▇▆▆▆▆  
+  StatefulSets     0  │ evicting pod payments/worker-ttkck2rkg-kghgf                                                     │████████████████████  
+  DaemonSets          │ evicting pod monitoring/grafana-6d4f8b7c9-x2lqp                                                  │                 now  
+  Jobs             0  │ skipping DaemonSet-managed pod kube-system/kube-proxy-7xk2p                                      │                      
+  CronJobs         0  │ pod/api-cd4dcnnpd-2wxh7 evicted (12s)                                                            │                      
+  NETWORK             │ pod/worker-ttkck2rkg-kghgf evicted (3s)                                                          │                      
+  Services         2  │ pod/grafana-6d4f8b7c9-x2lqp evicted (5s)                                                         │                      
+  Ingresses           │ node/kind-control-plane drained: 3 pods evicted, 1 skipped                                       │                      
+  NetworkPolici…      │                                                                                                  │                      
+  CONFIG              │ ↑↓ scroll  ·  c copy  ·  esc close                                                               │ory · 110 pods        
+  ConfigMaps       1  ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯                      
+  Secrets          3    ▏                                                                                                                       
+  ServiceAccoun…   3    ▏                                                                                                                       
+  STORAGE               ▏                                                                                                                       
+  PVCs             1    ▏ +4 columns                                              1 of 3                                                        
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                   ╭──────────────────────────────╮ 
+▍ Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                │ ✓ Drained kind-control-plane │ 
+  Namespaces       6                                                                                           ╰──────────────────────────────╯ 
+ ◈ no findings for kind-control-plane                                                                                                           
+ Action output · esc closes                                                                                                                     
