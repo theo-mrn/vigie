@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods › Plugins                                                                ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Plugins (4)                                                                                    ▲ 1 awaiting approval  
+  Cluster               ▏    NAME                VERSION   STATE        SIGNED                  TIER   PERMS          CONTRIBUTIONS    CRASHES  
+  Problems         3  ✗ ▏  ● argo-helper         1.2.0     Running      ✓ github.com/jane/vig…  rpc    6 · high       1col 2act 2cm…         0  
+  Security              ▏  ○ company-policy      2.0.3     Stopped      ✓ github.com/acme/vig…  rpc    2 · low        1cmd 1tab 3ru…         0  
+  WORKLOADS             ▏  ◐ pod-debugger (dev)  0.4.0     Needs grant  ✗ unsigned              rpc    4 · dangerous  1act 1cmd              0  
+▍ Pods             6  ✗ ▏ ▌✗ cost-insights       0.9.1     Crashed      ✓ github.com/finops/v…  rpc    3 · high       1col 1view             3  
+  Deployments      3    ▏                                                                                                                       
+  StatefulSets     0      cost-insights 0.9.1                                                                                       rpc plugin  
+  DaemonSets              Daily cost estimates per pod and namespace                       │ Contributions                                      
+  Jobs             0                                                                       │ 1 column                                           
+  CronJobs         0      State     ✗ Crashed · crashed 3 times in 5 minutes: disabled fo… │ 1 view                                             
+  NETWORK                 Signature ✓ signed by https://github.com/finops/vigie-cost       │ not registered while crashed                       
+  Services         2      Isolation ◈ not sandboxed · runs as your user                    │                                                    
+  Ingresses                                                                                │ Recent output · 3 crashes                          
+  NetworkPolici…          Permissions (3)                                                  │ level=info msg="fetching price list" region=eu-w…  
+  CONFIG                  HIGH · can change the cluster or reach the network               │ panic: runtime error: invalid memory address or …  
+  ConfigMaps       1        network:https://pricing.finops.…  Open pages under https://pr… │ [signal SIGSEGV: segmentation violation code=0x1…  
+  Secrets          3      LOW · reads ordinary data and talks to you                       │ goroutine 17 [running]:                            
+  ServiceAccoun…   3        k8s:read:pods                     Read pods                    │ main.(*pricer).daily(0x0, {0x14000112a80, 0x9})    
+  STORAGE                   k8s:read:nodes                    Read nodes                   │  /src/cost/pricer.go:88 +0x2c                      
+  PVCs             1                                                                                                            92% · 13 lines  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ 22 findings · 5 low · 9 medium · 4 high · 4 critical in payments                                                               ✗ 1 incident  
+  e  enable   g  review permissions   tab  details   r  refresh   esc  back   ^K  palette   ?  help                                             

@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods                                                                          ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Pods (6)                                                                      ‹  Details  ›     payments/api-cd4dcn…  
+  Cluster               ▏    NAME                      READY   STATUS                 RESTARTS   AGE    Usage                                   
+  Problems         3  ✗ ▏ ▌● api-cd4dcnnpd-2wxh7       2/2     Running                       0    3d    CPU           101m  10% of limit 1000m  
+  Security              ▏  ✗ api-cd4dcnnpd-qjvl2       1/2     CrashLoopBackOff   37 (40s ago)    3d                      ▁ ▃▄▅▅▆▅▇▆▅▄▂▃▁▁      
+  WORKLOADS             ▏  ● api-cd4dcnnpd-g5rpv       2/2     Running              1 (2d ago)    3d                  ▃▅▅▇████████████████▅▄▄▄  
+▍ Pods             6  ✗ ▏  ● worker-ttkck2rkg-kghgf    1/1     Running                       0   55m    Memory        177Mi  34%                
+  Deployments      3    ▏  ● worker-ttkck2rkg-9zdk9    1/1     Running                       0   55m                  ▇▇▆▆▆▆▆▆▆▆▆▆▆▆▅▅▅▅▅▅▅▅▄▄  
+  StatefulSets     0    ▏  ◐ ledger-7w9kt96fn-hddhz    0/1     Terminating                   0   21d                  ████████████████████████  
+  DaemonSets            ▏                                                                                             5m45s ago            now  
+  Jobs             0    ▏                                                                                                                       
+  CronJobs         0    ▏                                                                               Metadata                                
+  NETWORK               ▏                                                                               Name          api-cd4dcnnpd-2wxh7       
+  Services         2    ▏                                                                               Namespace     payments →                
+  Ingresses             ▏                                                                               Labels        app=api, pod-template-    
+  NetworkPolici…        ▏                                                                                             hash=cd4dcnnpd            
+  CONFIG                ▏                                                                               Controlled …  Deployment/api →          
+  ConfigMaps       1    ▏                                                                               Service Acc…  api →                     
+  Secrets          3    ▏                                                                               Node          kind-worker →             
+  ServiceAccoun…   3    ▏                                                                                                                       
+  STORAGE               ▏                                                                               Status                                  
+  PVCs             1    ▏ +3 columns                                                          1 of 6                            59% · 32 lines  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ 5 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem · No CPU limit                     
+  ⏎  containers   l  logs   s  shell   p  port-forward   d  delete   e  edit   ^K  palette   ?  help                                            

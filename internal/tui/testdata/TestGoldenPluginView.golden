@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods › Argo: sync overview                                                    ✗ 1 critical  ◐ 2 warnings 
+  OVERVIEW              ▏ Argo: sync overview (3)  ◇ argo-helper                                                                                
+  Cluster               ▏    APPLICATION                   PROJECT   SYNC       HEALTH       DESTINATION                            LAST SYNC   
+  Problems         3  ✗ ▏ ▌● payments                      shop      Synced     Healthy      in-cluster/payments                    4m ago      
+  Security              ▏  ◐ checkout                      shop      OutOfSync  Progressing  in-cluster/checkout                    5h ago      
+  WORKLOADS             ▏  ✗ monitoring                    platform  Synced     Degraded     in-cluster/monitoring                  12m ago     
+▍ Pods             6  ✗ ▏                                                                                                                       
+  Deployments      3    ▏                                                                                                                       
+  StatefulSets     0    ▏                                                                                                                       
+  DaemonSets            ▏                                                                                                                       
+  Jobs             0    ▏                                                                                                                       
+  CronJobs         0    ▏                                                                                                                       
+  NETWORK               ▏                                                                                                                       
+  Services         2    ▏                                                                                                                       
+  Ingresses             ▏                                                                                                                       
+  NetworkPolici…        ▏                                                                                                                       
+  CONFIG                ▏                                                                                                                       
+  ConfigMaps       1    ▏                                                                                                                       
+  Secrets          3    ▏                                                                                                                       
+  ServiceAccoun…   3    ▏                                                                                                                       
+  STORAGE               ▏                                                                                                                       
+  PVCs             1    ▏                                                                                                               1 of 3  
+  PVs                     Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+  GITOPS                     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  Applications     0      ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+  CLUSTER                  ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+  Nodes            3  ◐    ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+  Namespaces       6                                                                                                                            
+ ◈ no findings for payments                                                                                                       ✗ 1 incident  
+  ⏎  open   r  refresh   /  filter   esc  back   ^K  palette   ?  help                                                                          
