@@ -1,0 +1,25 @@
+!!! FILES CHANGED SINCE YOU GRANTED tampered !!!
+  binary changed since you granted it (hash mismatch, not an update): disabled until `vigie plugin grant tampered` — reinstall if you did not change it
+  Granting accepts the files as they are now; the signature recorded at
+  install no longer applies to them.
+
+Plugin tampered 1.1.0
+  Demo plugin for the tests.
+  Author:   Jane Doe <jane@example.com>
+  Homepage: https://github.com/acme/vigie-demo
+  License:  Apache-2.0
+  Source:   github.com/acme/tampered@v1.1.0
+  Runtime:  rpc (./bin/tampered)
+
+Permissions (1):
+  LOW
+    ui:notify  show notifications
+
+Note: rpc plugins run as separate processes with your user rights. They are
+NOT sandboxed: a malicious plugin could read your files, ~/.kube/config
+included. Vigie checks what the plugin asks Vigie to do (permissions above,
+your RBAC, previews and audit for writes), not what the process does on its
+own. Signature and permissions are a matter of trust.
+
+Type the plugin name (tampered) to grant it: 
+Granted tampered.
