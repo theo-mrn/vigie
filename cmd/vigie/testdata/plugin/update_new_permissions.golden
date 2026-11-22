@@ -1,0 +1,17 @@
+demo 1.1.0 (installed: 1.0.0) asks for NEW permissions:
+  DANGEROUS
+    k8s:secrets       read Secret VALUES unmasked
+  MEDIUM
+    k8s:read:secrets  read secrets through Vigie
+
+Signature: verified (Sigstore, cosign keyless)
+  Signed by https://github.com/acme/vigie-demo/.github/workflows/release.yml@refs/tags/v1.0.0
+  Issuer    https://token.actions.githubusercontent.com
+
+Note: rpc plugins run as separate processes with your user rights. They are
+NOT sandboxed: a malicious plugin could read your files, ~/.kube/config
+included. Vigie checks what the plugin asks Vigie to do (permissions above,
+your RBAC, previews and audit for writes), not what the process does on its
+own. Signature and permissions are a matter of trust.
+
+Accept the new permissions and update? [y/N] 

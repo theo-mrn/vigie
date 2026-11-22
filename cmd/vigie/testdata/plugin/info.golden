@@ -1,0 +1,32 @@
+Name:             demo
+Status:           OK — enabled
+Version:          1.0.0
+Description:      Demo plugin for the tests.
+Author:           Jane Doe <jane@example.com>
+Homepage:         https://github.com/acme/vigie-demo
+License:          Apache-2.0
+Requires Vigie:   >=0.6.0
+Runtime:          rpc, protocol 1
+Source:           github.com/acme/vigie-demo@v1.0.0
+Signature:        signed by https://github.com/acme/vigie-demo/.github/workflows/release.yml@refs/tags/v1.0.0
+Installed:        2026-12-06T10:00:00Z
+Directory:        $TMP/data/vigie/plugins/demo/1.0.0
+Entrypoint:       $TMP/data/vigie/plugins/demo/1.0.0/bin/demo
+State directory:  $TMP/data/vigie/plugins/demo/state
+Manifest SHA-256: c3c59826e398dc83fd4d9af375eea9ed2b9883afb0d6849bfbb313144ab5d348
+Binary SHA-256:   e28cbbc3c40f0529756c1af265d128b1d5bdf99bc21531dedb06d925fc40b4ba
+
+Permissions (5):
+  DANGEROUS
+    kubeconfig                              receive KUBECONFIG and talk to the API server directly, bypassing Vigie's checks
+  HIGH
+    k8s:write:deployments.apps              create, change and delete deployments.apps through Vigie (preview, confirmation, audit)
+    network:https://grafana.example.com/d/  network access to https://grafana.example.com/d/ (enforced for WASM plugins only)
+  LOW
+    k8s:read:pods                           read pods through Vigie
+    ui:notify                               show notifications
+
+Contributions: 1 column, 1 action (1 writes to the cluster), 1 command
+  column   demo.phase    PHASE (pods)
+  action   demo.restart  Restart (deployments.apps) [writes]
+  command  demo.hello    Hello

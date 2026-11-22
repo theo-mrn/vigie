@@ -1,0 +1,19 @@
+Created hello in $TMP/proj:
+  .github/workflows/release.yml
+  .gitignore
+  .goreleaser.yml
+  Makefile
+  README.md
+  go.mod
+  main.go
+  plugin.go
+  plugin_test.go
+  vigie-plugin.yaml
+
+Next:
+  cd $TMP/proj
+  go get github.com/theo-mrn/vigie/pkg/sdk@latest
+  go mod tidy
+  make test
+  make dev     # vigie plugin install . --dev
+See docs/plugins.md to publish a signed release.
