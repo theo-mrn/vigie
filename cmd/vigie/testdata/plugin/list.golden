@@ -1,0 +1,7 @@
+NAME      VERSION  STATE          SIGNED  PERMS  SOURCE
+demo      1.0.0    enabled        yes     5      github.com/acme/vigie-demo@v1.0.0
+devp      0.1.0    enabled (dev)  dev     1      dir:$TMP/src/devp-0.1.0
+off       2.0.0    disabled       yes     0      github.com/acme/off@v2.0.0
+tampered  1.1.0    hash mismatch  yes     1      github.com/acme/tampered@v1.1.0
+
+tampered: binary changed since you granted it (hash mismatch, not an update): disabled until `vigie plugin grant tampered` — reinstall if you did not change it

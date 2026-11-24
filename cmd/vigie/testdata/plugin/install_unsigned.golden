@@ -1,0 +1,26 @@
+Plugin demo 1.0.0
+  Demo plugin for the tests.
+  Author:   Jane Doe <jane@example.com>
+  Homepage: https://github.com/acme/vigie-demo
+  License:  Apache-2.0
+  Source:   dir:$TMP/src/demo-1.0.0
+  Runtime:  rpc (./bin/demo)
+
+!!! WARNING: UNSIGNED PLUGIN !!!
+  Nobody vouches for these files: Vigie cannot tell who built them nor
+  whether they were modified. Install it only if you trust its source.
+
+Permissions (1):
+  LOW
+    ui:notify  show notifications
+
+Contributes: 1 column, 1 action (1 writes to the cluster), 1 command
+
+Note: rpc plugins run as separate processes with your user rights. They are
+NOT sandboxed: a malicious plugin could read your files, ~/.kube/config
+included. Vigie checks what the plugin asks Vigie to do (permissions above,
+your RBAC, previews and audit for writes), not what the process does on its
+own. Signature and permissions are a matter of trust.
+
+Type the plugin name (demo) to install it unsigned: 
+Installed demo 1.0.0 in $TMP/data/vigie/plugins/demo/1.0.0
