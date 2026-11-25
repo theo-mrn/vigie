@@ -1,0 +1,37 @@
+apiVersion: vigie.dev/v1
+name: ops-actions
+version: 0.1.0
+description: Open a workload's Grafana dashboard, and acknowledge a Deployment with an annotation.
+author: Vigie authors
+homepage: https://github.com/theo-mrn/vigie/tree/main/examples/plugins/ops-actions
+license: Apache-2.0
+vigie: ">=0.6.0"
+protocol: 1
+
+runtime:
+  type: rpc
+  entrypoint: ./bin/ops-actions
+
+permissions:
+  - k8s:read:pods
+  - k8s:write:deployments.apps
+  - network:https://grafana.example.com/d/
+  - ui:notify
+
+contributes:
+  actions:
+    - id: grafana.open
+      title: "Open in Grafana"
+      kinds: [pods, deployments.apps]
+      key: "O"
+      description: Opens the workload dashboard for the selected object in the browser.
+    - id: ops.ack
+      title: "Acknowledge"
+      kinds: [deployments.apps]
+      key: "A"
+      writes: true
+      multi: true
+      params:
+        - name: note
+          prompt: "Note (optional)"
+      description: Records who acknowledged the Deployment, as an annotation.
