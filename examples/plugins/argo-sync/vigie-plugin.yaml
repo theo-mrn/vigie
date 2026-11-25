@@ -1,0 +1,24 @@
+apiVersion: vigie.dev/v1
+name: argo-sync
+version: 0.1.0
+description: SYNC column for Argo CD applications (sync status, health, time since the last sync).
+author: Vigie authors
+homepage: https://github.com/theo-mrn/vigie/tree/main/examples/plugins/argo-sync
+license: Apache-2.0
+vigie: ">=0.6.0"
+protocol: 1
+
+runtime:
+  type: rpc
+  entrypoint: ./bin/argo-sync
+
+permissions:
+  - k8s:read:applications.argoproj.io
+
+contributes:
+  columns:
+    - id: argo.sync
+      kind: applications.argoproj.io
+      title: SYNC
+      minWidth: 18
+      description: Sync status and health of the application, with the age of the last sync.
