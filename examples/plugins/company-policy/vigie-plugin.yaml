@@ -1,0 +1,28 @@
+apiVersion: vigie.dev/v1
+name: company-policy
+version: 0.1.0
+description: Company security rules — workloads must carry a team label and pull images from registry.internal.
+author: Vigie authors
+homepage: https://github.com/theo-mrn/vigie/tree/main/examples/plugins/company-policy
+license: Apache-2.0
+vigie: ">=0.6.0"
+protocol: 1
+
+runtime:
+  type: rpc
+  entrypoint: ./bin/company-policy
+
+permissions:
+  - k8s:read:pods
+  - k8s:read:deployments.apps
+
+contributes:
+  rules:
+    - id: policy.team-label
+      title: Workloads must carry a team label
+      severity: medium
+      kinds: [pods, deployments.apps]
+    - id: policy.internal-registry
+      title: Images must come from registry.internal
+      severity: high
+      kinds: [pods, deployments.apps]
