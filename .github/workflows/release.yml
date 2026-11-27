@@ -1,0 +1,170 @@
+# Release — ARCHITECTURE.md §12, ADR 0005. Runs on version tags (v1.2.3,
+# v1.3.0-rc.1): GoReleaser builds, packages, SBOMs and signs (cosign
+# keyless), then slsa-github-generator attaches SLSA level 3 provenance for
+# the release assets and the container image, and a last job verifies all
+# of it the way users are told to.
+#
+# Required setup (once): see docs/adr/0005-release-supply-chain.md
+#   - secret HOMEBREW_TAP_TOKEN: fine-grained token, contents:write on
+#     theo-mrn/homebrew-tap only;
+#   - GitHub Packages (ghcr.io) enabled for the repository.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+# Nothing by default; each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GORELEASER_VERSION: v2.20.5
+  COSIGN_VERSION: v3.1.6
+  SLSA_VERIFIER_VERSION: v2.7.1
+
+jobs:
+  goreleaser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write # create the GitHub release and upload assets
+      packages: write # push the image to ghcr.io
+      id-token: write # cosign keyless: OIDC token exchanged for a Fulcio certificate
+    outputs:
+      hashes: ${{ steps.hashes.outputs.hashes }}
+      image: ${{ steps.image.outputs.image }}
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # changelog and version come from the history
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          # No build cache in release builds: nothing restored from another
+          # (possibly poisoned) run ends up in a signed artifact.
+          cache: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: GoReleaser
+        id: goreleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: ${{ env.GORELEASER_VERSION }}
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      - name: SLSA subjects (sha256 of every release asset)
+        id: hashes
+        env:
+          ARTIFACTS: ${{ steps.goreleaser.outputs.artifacts }}
+        run: |
+          set -euo pipefail
+          checksums=$(jq -r '.[] | select(.type == "Checksum") | .path' <<<"$ARTIFACTS")
+          echo "hashes=$(base64 -w0 < "$checksums")" >> "$GITHUB_OUTPUT"
+      - name: Image digest
+        id: image
+        env:
+          ARTIFACTS: ${{ steps.goreleaser.outputs.artifacts }}
+        run: |
+          set -euo pipefail
+          digest=$(jq -r '[.[] | select(.type == "Published Docker Image")][0].extra.Digest' <<<"$ARTIFACTS")
+          case "$digest" in sha256:*) ;; *) echo "no image digest in GoReleaser artifacts" >&2; exit 1 ;; esac
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+  # SLSA provenance of the release assets, uploaded to the release as
+  # vigie.intoto.jsonl. The generator is a reusable workflow that must be
+  # referenced by tag, not by SHA: slsa-verifier authenticates the builder
+  # by its tag (https://github.com/slsa-framework/slsa-github-generator#referencing-slsa-builders-and-generators).
+  provenance:
+    needs: [goreleaser]
+    permissions:
+      actions: read # read the workflow run
+      id-token: write # sign the provenance (keyless)
+      contents: write # upload it to the release
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
+    with:
+      base64-subjects: ${{ needs.goreleaser.outputs.hashes }}
+      provenance-name: vigie.intoto.jsonl
+      upload-assets: true
+
+  # SLSA provenance of the container image, pushed next to it in ghcr.io.
+  image-provenance:
+    needs: [goreleaser]
+    permissions:
+      actions: read
+      id-token: write
+      packages: write # push the attestation
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0
+    with:
+      image: ${{ needs.goreleaser.outputs.image }}
+      digest: ${{ needs.goreleaser.outputs.digest }}
+      registry-username: ${{ github.actor }}
+    secrets:
+      registry-password: ${{ secrets.GITHUB_TOKEN }}
+
+  # Verify the published release exactly as docs/security-model.md tells
+  # users to: a release that cannot be verified must not stay unnoticed.
+  verify:
+    needs: [goreleaser, provenance, image-provenance]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Install slsa-verifier
+        run: go install "github.com/slsa-framework/slsa-verifier/v2/cli/slsa-verifier@${SLSA_VERIFIER_VERSION}"
+      - name: Download release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir assets
+      - name: Verify checksums signature, checksums and SLSA provenance
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}"
+          cosign verify-blob --bundle checksums.txt.sigstore.json \
+            --certificate-identity "$identity" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            checksums.txt
+          sha256sum --strict -c checksums.txt
+          for f in *.tar.gz *.zip *.deb *.rpm; do
+            slsa-verifier verify-artifact "$f" --provenance-path vigie.intoto.jsonl \
+              --source-uri "github.com/${GITHUB_REPOSITORY}" --source-tag "$GITHUB_REF_NAME"
+          done
+      - name: Verify the container image
+        env:
+          IMAGE: ${{ needs.goreleaser.outputs.image }}
+          DIGEST: ${{ needs.goreleaser.outputs.digest }}
+        run: |
+          set -euo pipefail
+          identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}"
+          cosign verify "${IMAGE}@${DIGEST}" \
+            --certificate-identity "$identity" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          slsa-verifier verify-image "${IMAGE}@${DIGEST}" \
+            --source-uri "github.com/${GITHUB_REPOSITORY}" --source-tag "$GITHUB_REF_NAME"
