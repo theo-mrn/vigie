@@ -1,0 +1,33 @@
+# Solarized Light (https://ethanschoonover.com/solarized) for Vigie.
+# Use it with `ui.theme: ~/.config/vigie/themes/solarized-light.yaml`.
+name: solarized-light
+extends: light
+colors:
+  fg: "#586E75"        # base01: body text on base3
+  muted: "#657B83"     # base00
+  faint: "#93A1A1"     # base1
+  emphasis: "#073642"  # base02
+  accent: "#268BD2"    # blue
+  code: "#2AA198"      # cyan
+  border: "#D9D2C2"
+  borderFocus: "#268BD2"
+  ok: { color: "#859900", ansi: green }
+  warn: { color: "#B58900", ansi: yellow }
+  bad: { color: "#DC322F", ansi: red }
+  done: "#93A1A1"
+  selection: "#EEE8D5"  # base2
+  selectionFg: "#073642"
+  selectionDim: "#F5EFDC"
+  header: "#EEE8D5"
+  headerFg: "#073642"
+  prodBanner: "#DC322F"
+  prodBannerFg: "#FDF6E3"
+  surface: "#EEE8D5"
+  surfaceFg: "#586E75"
+  match: "#CB4B16"      # orange
+  yamlKey: "#268BD2"
+  yamlString: "#2AA198"
+  yamlNumber: "#D33682"
+  yamlBool: "#6C71C4"
+  yamlComment: "#93A1A1"
+  logSources: ["#268BD2", "#D33682", "#859900", "#6C71C4", "#2AA198", "#CB4B16"]

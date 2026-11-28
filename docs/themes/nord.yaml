@@ -1,0 +1,33 @@
+# Nord (https://www.nordtheme.com) for Vigie.
+# Use it with `ui.theme: ~/.config/vigie/themes/nord.yaml` in config.yaml.
+name: nord
+extends: dark
+colors:
+  fg: "#D8DEE9"
+  muted: "#8B95A7"
+  faint: "#616E88"
+  emphasis: "#ECEFF4"
+  accent: "#88C0D0"
+  code: "#8FBCBB"
+  border: "#434C5E"
+  borderFocus: "#81A1C1"
+  ok: { color: "#A3BE8C", ansi: green }
+  warn: { color: "#EBCB8B", ansi: yellow }
+  bad: { color: "#BF616A", ansi: red }
+  done: "#616E88"
+  selection: "#434C5E"
+  selectionFg: "#ECEFF4"
+  selectionDim: "#3B4252"
+  header: "#3B4252"
+  headerFg: "#E5E9F0"
+  prodBanner: "#BF616A"
+  prodBannerFg: "#ECEFF4"
+  surface: "#3B4252"
+  surfaceFg: "#E5E9F0"
+  match: "#EBCB8B"
+  yamlKey: "#81A1C1"
+  yamlString: "#A3BE8C"
+  yamlNumber: "#B48EAD"
+  yamlBool: "#D08770"
+  yamlComment: "#616E88"
+  logSources: ["#88C0D0", "#B48EAD", "#A3BE8C", "#D08770", "#81A1C1", "#EBCB8B"]
