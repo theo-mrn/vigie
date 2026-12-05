@@ -10,6 +10,7 @@ La première interface reprenait la structure de k9s : des cadres autour de chaq
 ## Décision
 
 1. **Thème « nuit profonde » par défaut** (`dark`) : des fonds bleu-noir en couches, un seul accent bleu, et des couleurs de statut désaturées.
+   *Amendement (2026-12-05)* : la palette « nuit profonde » est remplacée par « graphite » : des fonds anthracite neutres, sans teinte bleue, un seul accent menthe (`#5FC9B9`) et les mêmes couleurs de statut désaturées. Les rôles et les couches ne changent pas.
 2. **Rendu à plat** : `panel.Render` dessine les panneaux sans bordure quand le thème est `Flat` :
    - une ligne de titre, le corps, une ligne de pied ;
    - un trait d'accent sur le bord gauche du panneau qui a le clavier.
