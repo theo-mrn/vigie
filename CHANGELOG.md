@@ -1,0 +1,30 @@
+# Changelog
+
+Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet suit le [versionnage sémantique](https://semver.org/lang/fr/). Les notes de chaque release GitHub sont générées par GoReleaser à partir des [Conventional Commits](https://www.conventionalcommits.org/fr/).
+
+## [Unreleased]
+
+Première version publique en préparation.
+
+### Ajouté
+
+- **Navigation** : cache local alimenté par des watch (aucune navigation n'attend le réseau), table virtualisée, sélection qui suit l'UID, tri par colonne, filtre flou et filtre par label (`l:app=api`), sélection multiple, mode wide, pile de navigation (Deployment → Pods → Conteneurs) avec fil d'Ariane.
+- **Palette `Ctrl+K` / `:`** : vues, namespaces, contextes, actions applicables, commandes globales ; compatibilité k9s (`:po`, `:deploy`, `:ns`) ; historique.
+- **Ressources** : Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs, CronJobs, Services, Ingress, Endpoints, NetworkPolicies, ConfigMaps, Secrets (masqués), PVC, PV, StorageClasses, Nodes, Namespaces, Events, ServiceAccounts, RBAC, CRD (via `additionalPrinterColumns`).
+- **Panneau de détail** : détails structurés, YAML coloré, describe, events, logs, onglet sécurité.
+- **Actions** : delete (et force delete), scale, rollout restart, edit (`$EDITOR` + diff + server-side apply), shell, port-forward, cordon/uncordon/drain, déclenchement de CronJob, copie du nom / du YAML. Toutes passent par un circuit unique : aperçu, confirmation, audit.
+- **Garde-fous** : mode lecture seule (`--readonly` ou par contexte), contextes protégés (config ou label `env=prod`) avec bandeau rouge et confirmation en retapant le nom, aucune action destructrice en lot sur un contexte protégé, journal d'audit JSONL local avec rotation, vue « Audit log ».
+- **Logs** : multi-pods, suivi en direct, pause, recherche, filtre regex, conteneur précédent, horodatages, préfixes, copie.
+- **Secrets** : valeurs jamais mises en cache, jamais journalisées ; révélation explicite (`R`) re-masquée après 30 s ; copie journalisée et presse-papiers vidé après 30 s.
+- **Sécurité** : moteur de posture local (règles `VIG-POD-*`, `VIG-PSS-*`, `VIG-IMG-*`, `VIG-NET-*`), analyse RBAC (« mes droits », who-can, vue d'un sujet, permissions dangereuses `VIG-RBAC-*`), vulnérabilités des images via Trivy CLI ou Trivy Operator (`VIG-CVE-001`), badges dans les listes, vue « Security overview ».
+- **Monitoring du cluster** : vue `:cluster` avec l'évolution du CPU, de la mémoire et du disque du cluster et de chaque nœud, et les PVC les plus pleins. L'historique est gardé en mémoire depuis le lancement (2 h au plus). Les saturations (nœud ou PVC) sont signalées dans le tiroir des problèmes.
+- **Plusieurs kubeconfigs** : sans `--kubeconfig` ni `$KUBECONFIG`, Vigie lit `~/.kube/config` et les autres kubeconfigs de `~/.kube` (`*config`, `*.yaml`, `configs/`, `config.d/`…). Chaque fichier reste isolé, et un nom déjà pris devient `<nom>@<fichier>`. Le sélecteur de contexte affiche le fichier d'origine. Réglable par `kubeconfig.discover` et `kubeconfig.paths`.
+- **Démarrage sans cluster joignable** : si le contexte courant ne répond pas, l'interface s'ouvre quand même sur l'écran de choix du contexte.
+- **Installation locale** : `make install` (dans `~/.local/bin`) ; `vigie .` équivaut à `vigie`.
+- **Plugins T1** : commandes externes déclarées dans `config.yaml`, arguments passés en tableau (jamais via un shell), environnement filtré (`KUBECONFIG`, `KUBERNETES_SERVICE_*`).
+- **Configuration** : `config.yaml` validé strictement (erreurs avec ligne et clé), rechargé à chaud ; politiques par contexte avec motifs glob ; keymap et alias configurables ; thèmes sombre (« graphite »), clair, contraste élevé.
+- **CLI** : `vigie config init|path|validate|view`, `vigie version` (version, commit, date, version de client-go, plateforme).
+- **Distribution** : binaires Linux/macOS/Windows (amd64, arm64) statiques et reproductibles, archives, paquets `.deb`/`.rpm`, image OCI distroless nonroot, cask Homebrew, script `install.sh` (Linux, macOS ; sans root, SHA-256 toujours vérifié, signature cosign si disponible), SBOM CycloneDX, signatures cosign keyless, provenance SLSA niveau 3.
+- **Qualité** : tests unitaires et golden files de la TUI, tests d'intégration et de bout en bout sur kind, CI multi-OS avec `-race`, golangci-lint, govulncheck.
+
+[Unreleased]: https://github.com/theo-mrn/vigie/commits/main
