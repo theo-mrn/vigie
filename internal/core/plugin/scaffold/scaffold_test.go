@@ -136,6 +136,16 @@ func TestGeneratedProjectBuildsAndPasses(t *testing.T) {
 			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
+	// Warm the module cache with the whole module graph of this checkout
+	// (go.mod files of unpruned dependencies such as gopkg.in/yaml.v3 →
+	// gopkg.in/check.v1), so the offline steps below can load it. Uses the
+	// default GOPROXY; a no-op when the cache is already complete.
+	warm := exec.CommandContext(ctx, goBin, "mod", "download", "-json", "all")
+	warm.Dir = repoRoot(t)
+	warm.Env = append(os.Environ(), "GOWORK=off")
+	if out, err := warm.CombinedOutput(); err != nil {
+		t.Fatalf("cannot warm module cache: %v\n%s", err, out)
+	}
 	// The checkout's go.sum covers the SDK's dependencies: no network, no
 	// checksum database lookups.
 	sums, err := os.ReadFile(filepath.Join(repoRoot(t), "go.sum"))
