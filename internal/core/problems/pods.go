@@ -148,6 +148,12 @@ func (d *detector) brokenContainer(p *corev1.Pod) (Problem, bool) {
 					Since:   brokenSince(p, cs),
 				}, true
 			}
+			// A crash loop in its back-off: recent kubelets leave the
+			// container terminated until the next restart instead of
+			// waiting with reason CrashLoopBackOff.
+			if prob, ok := crashLoopTerminated(p, cs); i == 1 && ok {
+				return prob, true
+			}
 			// An init container that failed for good (restartPolicy Never).
 			if t := cs.State.Terminated; i == 0 && t != nil && t.ExitCode != 0 && p.Spec.RestartPolicy == corev1.RestartPolicyNever {
 				return Problem{
@@ -371,4 +377,32 @@ func controllerRef(ns string, owners []metav1.OwnerReference) *resource.Ref {
 		}
 	}
 	return nil
+}
+
+// crashLoopTerminated reports an app container that already restarted and
+// is down again, waiting for the kubelet to restart it: a crash loop, shown
+// as such whether the kubelet reports it waiting (CrashLoopBackOff) or, as
+// recent kubelets do during the back-off, terminated. Init containers keep
+// their own rules (see pendingPod).
+func crashLoopTerminated(p *corev1.Pod, cs *corev1.ContainerStatus) (Problem, bool) {
+	t := cs.State.Terminated
+	if t == nil || cs.RestartCount == 0 || p.DeletionTimestamp != nil {
+		return Problem{}, false
+	}
+	switch p.Spec.RestartPolicy {
+	case corev1.RestartPolicyNever:
+		return Problem{}, false
+	case corev1.RestartPolicyOnFailure:
+		if t.ExitCode == 0 {
+			return Problem{}, false
+		}
+	}
+	msg := "last exit: " + terminatedText(t)
+	if cs.RestartCount > 1 {
+		msg += " · " + itoa(int64(cs.RestartCount)) + " restarts"
+	}
+	if len(p.Spec.Containers)+len(p.Spec.InitContainers) > 1 {
+		msg = cs.Name + ": " + msg
+	}
+	return Problem{Severity: Critical, Status: "CrashLoopBackOff", Message: msg, Since: brokenSince(p, cs)}, true
 }
