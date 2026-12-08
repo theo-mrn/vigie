@@ -23,10 +23,10 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(Path(dir))
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || (posixModes && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("mode %v, %v", fi.Mode(), err)
 	}
-	if di, _ := os.Stat(dir); di.Mode().Perm() != 0o700 {
+	if di, _ := os.Stat(dir); posixModes && di.Mode().Perm() != 0o700 {
 		t.Fatalf("dir mode %v", di.Mode())
 	}
 	out, err := Load(dir)

@@ -409,10 +409,14 @@ func TestMetricsPollingLifecycle(t *testing.T) {
 		t.Fatal("polled while idle")
 	}
 
-	// A new List starts it again; the first cells are pending.
+	// A new List starts it again: the first cells are pending, or already
+	// hold a fresh sample when the first poll beat the snapshot (no stale
+	// series survives the idle stop, checked above).
 	s := me.e.List(q)
-	if i := colIndex(s.Columns, MetricsCPUColumnID); i < 0 || !rowByName(t, s, "web").Cells[i].Pending {
-		t.Fatalf("restart: cells = %+v", s.Rows)
+	if i := colIndex(s.Columns, MetricsCPUColumnID); i < 0 {
+		t.Fatalf("restart: no CPU column in %+v", s.Columns)
+	} else if c := rowByName(t, s, "web").Cells[i]; !c.Pending && c.Text != "50m" {
+		t.Fatalf("restart: web CPU cell = %+v", c)
 	}
 	waitList(t, me.e, q, metricsReady)
 	if me.clients.Load() != 1 {

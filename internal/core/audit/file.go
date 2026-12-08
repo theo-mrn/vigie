@@ -185,7 +185,7 @@ func (l *File) ensureOpen() error {
 		_ = l.f.Close()
 		l.f = nil
 	}
-	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := openLog(l.path)
 	if err != nil {
 		return fmt.Errorf("audit: open log: %w", err)
 	}

@@ -295,6 +295,14 @@ func (ms *metricsState) touch(kindID, namespace string) bool {
 	}
 	now := ms.e.now()
 	ms.mu.Lock()
+	if !avail && ms.disc == metricsAvailable {
+		// Discovery finished between available() and this lock: it could
+		// not see this activity, so decide here instead of dropping it.
+		avail = ms.podsOK
+		if kindID == resource.Nodes.ID() {
+			avail = ms.nodesOK
+		}
+	}
 	if !avail && ms.disc != metricsChecking {
 		ms.mu.Unlock()
 		return false

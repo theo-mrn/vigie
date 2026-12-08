@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -100,8 +101,13 @@ func newPluginCLI(t *testing.T) *pluginCLI {
 func (c *pluginCLI) run(stdin string, args ...string) (string, error) {
 	c.t.Helper()
 	out, err := runCLI(c.t, stdin, append([]string{"--config", c.config, "plugin"}, args...)...)
-	return strings.ReplaceAll(out, c.base, "$TMP"), err
+	out = strings.ReplaceAll(out, c.base, "$TMP")
+	// Goldens use forward slashes; Windows prints $TMP\a\b.
+	out = tmpPath.ReplaceAllStringFunc(out, filepath.ToSlash)
+	return out, err
 }
+
+var tmpPath = regexp.MustCompile(`\$TMP[^\s]*`)
 
 // fixture writes a plugin directory.
 func (c *pluginCLI) fixture(name, version string, perms ...string) string {

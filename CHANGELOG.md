@@ -4,7 +4,9 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 
 ## [Unreleased]
 
-Première version publique en préparation.
+## [0.1.0] - 2026-12-08
+
+Première version publique.
 
 ### Ajouté
 
@@ -27,4 +29,16 @@ Première version publique en préparation.
 - **Distribution** : binaires Linux/macOS/Windows (amd64, arm64) statiques et reproductibles, archives, paquets `.deb`/`.rpm`, image OCI distroless nonroot, cask Homebrew, script `install.sh` (Linux, macOS ; sans root, SHA-256 toujours vérifié, signature cosign si disponible), SBOM CycloneDX, signatures cosign keyless, provenance SLSA niveau 3.
 - **Qualité** : tests unitaires et golden files de la TUI, tests d'intégration et de bout en bout sur kind, CI multi-OS avec `-race`, golangci-lint, govulncheck.
 
-[Unreleased]: https://github.com/theo-mrn/vigie/commits/main
+### Sécurité
+
+- Go 1.26.11 et `golang.org/x/net` v0.60.0 : corrige GO-2026-6859, GO-2026-6809 et GO-2026-6617.
+
+### Corrigé
+
+- Problèmes : un pod en boucle de crash est signalé critique (`CrashLoopBackOff`) aussi quand le kubelet laisse le conteneur terminé pendant le back-off (Kubernetes récents).
+- Logs `--previous` : lisent l'instance qui vient de crasher pendant le back-off, et réessaient quand le kubelet n'a pas encore le fichier.
+- Métriques : la première liste après la découverte de l'API metrics démarre bien la collecte.
+- Windows : le journal d'audit peut être tourné par un autre processus Vigie ; les entrypoints de plugins `bin/x` trouvent `bin/x.exe`.
+
+[Unreleased]: https://github.com/theo-mrn/vigie/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/theo-mrn/vigie/releases/tag/v0.1.0

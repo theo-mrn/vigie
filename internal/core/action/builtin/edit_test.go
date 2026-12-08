@@ -112,7 +112,7 @@ func TestEditFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	di, _ := os.Stat(filepath.Dir(path))
-	if fi.Mode().Perm() != 0o600 || di.Mode().Perm() != 0o700 {
+	if (posixModes && fi.Mode().Perm() != 0o600) || (posixModes && di.Mode().Perm() != 0o700) {
 		t.Fatalf("modes: file %v dir %v", fi.Mode().Perm(), di.Mode().Perm())
 	}
 	data, _ := os.ReadFile(path)
