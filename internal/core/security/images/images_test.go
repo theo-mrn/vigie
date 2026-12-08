@@ -203,7 +203,7 @@ func TestCLIScanCacheAndTTL(t *testing.T) {
 	// Disk cache: file named after the digest, 0600.
 	file := filepath.Join(f.cli.opts.CacheDir, "sha256-02bb6f428431fbc2809c5d1b41eab5a68350194fb508869a33cb1af4444c9b11.json")
 	st, err := os.Stat(file)
-	if err != nil || st.Mode().Perm() != 0o600 {
+	if err != nil || (posixModes && st.Mode().Perm() != 0o600) {
 		t.Fatalf("cache file: %v %v", st, err)
 	}
 	// Second scan served from memory, a fresh CLI serves it from disk.

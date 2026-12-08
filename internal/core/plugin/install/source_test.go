@@ -26,7 +26,7 @@ func TestParseSource(t *testing.T) {
 		{"oci://ghcr.io/acme/vigie-argo", "oci://ghcr.io/acme/vigie-argo:latest", KindOCI},
 		{"oci://localhost:5000/a/b@sha256:" + strings.Repeat("a", 64), "oci://localhost:5000/a/b@sha256:" + strings.Repeat("a", 64), KindOCI},
 		{"./plugin", "dir:" + filepath.Join(cwd, "plugin"), KindDir},
-		{"dir:/opt/p", "dir:" + filepath.Clean("/opt/p"), KindDir},
+		{"dir:/opt/p", "dir:" + mustAbs("/opt/p"), KindDir},
 	}
 	for _, tc := range cases {
 		s, err := ParseSource(tc.in)
@@ -189,4 +189,14 @@ func TestRealSigstoreBundleNetwork(t *testing.T) {
 	if bad := v.VerifyBlob(ctx, b, append(sums, '\n'), GitHubIdentity("goreleaser", "goreleaser", "")); bad.Err == nil {
 		t.Fatal("verified a modified artifact")
 	}
+}
+
+// mustAbs is filepath.Abs without the error: "/opt/p" gains a drive letter
+// on Windows.
+func mustAbs(p string) string {
+	a, err := filepath.Abs(p)
+	if err != nil {
+		panic(err)
+	}
+	return a
 }

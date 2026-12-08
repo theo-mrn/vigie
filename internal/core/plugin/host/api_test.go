@@ -355,7 +355,7 @@ func TestStorage(t *testing.T) {
 		t.Fatalf("get = %+v %v", res, err)
 	}
 	fi, err := os.Stat(filepath.Join(dir, stateFile))
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || (posixModes && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("storage file: %v %v", fi, err)
 	}
 	if _, err := call(a, protocol.MethodStorageSet, protocol.StorageSetParams{Key: "big", Value: json.RawMessage(`"` + strings.Repeat("x", 20) + `"`)}); codeOf(err) != protocol.CodeLimitExceeded {

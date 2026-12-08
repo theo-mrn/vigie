@@ -62,7 +62,7 @@ func buildExamples(t *testing.T, names ...string) string {
 				errs[i] = err
 				return
 			}
-			cmd := exec.Command("go", "build", "-o", filepath.Join(dst, "bin", n), ".")
+			cmd := exec.Command("go", "build", "-o", filepath.Join(dst, "bin", n+exeSuffix), ".")
 			cmd.Dir = filepath.Join(root, n)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("build %s: %v\n%s", n, err, out)
