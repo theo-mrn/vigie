@@ -537,7 +537,9 @@ func TestPluginCommandKeyNeverShadowsBuiltins(t *testing.T) {
 
 func TestPluginTabTimeout(t *testing.T) {
 	old := views.TabTimeout
-	views.TabTimeout = 80 * time.Millisecond
+	// Long enough for the retry on a slow runner under -race, far below the
+	// 2 s plugin delay that makes the first load time out.
+	views.TabTimeout = 500 * time.Millisecond
 	t.Cleanup(func() { views.TabTimeout = old })
 	f := pluginsFake()
 	f.SetPluginDelay(2 * time.Second)
