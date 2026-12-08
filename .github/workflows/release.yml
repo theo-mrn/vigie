@@ -83,7 +83,7 @@ jobs:
           ARTIFACTS: ${{ steps.goreleaser.outputs.artifacts }}
         run: |
           set -euo pipefail
-          digest=$(jq -r '[.[] | select(.type == "Published Docker Image")][0].extra.Digest' <<<"$ARTIFACTS")
+          digest=$(jq -r '[.[] | select(.type == "Docker Image" or .type == "Published Docker Image")][0].extra.Digest' <<<"$ARTIFACTS")
           case "$digest" in sha256:*) ;; *) echo "no image digest in GoReleaser artifacts" >&2; exit 1 ;; esac
           echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
