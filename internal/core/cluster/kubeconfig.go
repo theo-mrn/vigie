@@ -82,6 +82,10 @@ func NewKubeconfig(opts LoadOptions) *Kubeconfig { return &Kubeconfig{opts: opts
 
 func (k *Kubeconfig) rules() *clientcmd.ClientConfigLoadingRules {
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
+	// Vigie only reads kubeconfigs: never let clientcmd copy legacy files
+	// into the home it fixed at process start (on Windows it migrates
+	// $HOME/.kube/config to %USERPROFILE%).
+	rules.MigrationRules = nil
 	if k.opts.Kubeconfig != "" {
 		rules.ExplicitPath = k.opts.Kubeconfig
 	}
