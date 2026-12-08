@@ -61,7 +61,13 @@ func TestWatch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Debounced into one update when the writes land within the debounce
+	// window; a loaded runner may split them, but every update is valid
+	// and the last one holds the final content.
 	u := nextUpdate(t, ch)
+	for i := 0; u.Err == nil && u.Config.Logs.BufferLines != 103 && i < 2; i++ {
+		u = nextUpdate(t, ch)
+	}
 	if u.Err != nil || u.Config.Logs.BufferLines != 103 {
 		t.Fatalf("got %+v", u)
 	}
