@@ -4,6 +4,14 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-08
+
+### Corrigé
+
+- Contextes authentifiés par `auth-provider: oidc` dans le kubeconfig : ils échouaient avec `no Auth Provider found for name "oidc"`.
+- Plugins : un crash n'est enregistré qu'une fois sa trace lue sur stderr.
+- Release : le cask Homebrew n'est plus publié tant que le tap n'est pas configuré ; la v0.1.0 avait échoué dessus, sans provenance SLSA.
+
 ## [0.1.0] - 2026-12-08
 
 Première version publique.
@@ -40,5 +48,6 @@ Première version publique.
 - Métriques : la première liste après la découverte de l'API metrics démarre bien la collecte.
 - Windows : le journal d'audit peut être tourné par un autre processus Vigie ; les entrypoints de plugins `bin/x` trouvent `bin/x.exe`.
 
-[Unreleased]: https://github.com/theo-mrn/vigie/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/theo-mrn/vigie/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/theo-mrn/vigie/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/theo-mrn/vigie/releases/tag/v0.1.0
