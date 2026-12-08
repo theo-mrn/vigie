@@ -25,7 +25,7 @@ func TestPreview(t *testing.T) {
 		t.Skip("VIGIE_PREVIEW_DIR not set")
 	}
 	write := func(name string, h *harness) {
-		if err := os.WriteFile(filepath.Join(dir, name+".ansi"), []byte(h.m.Render()), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name+".ansi"), []byte(h.m.LastFrame()), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -128,7 +128,7 @@ func (sh *siteHarness) scrollUntil(k string, done func(lines []string) bool) {
 }
 
 // frame is the current frame: the last one the program rendered.
-func (sh *siteHarness) frame() string { return sh.m.Render() }
+func (sh *siteHarness) frame() string { return sh.m.LastFrame() }
 
 func (s *siteShots) shot(name string, sh *siteHarness) []string {
 	s.t.Helper()
