@@ -15,7 +15,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	k8stesting "k8s.io/client-go/testing"
 	metricsclient "k8s.io/metrics/pkg/client/clientset/versioned"
 
 	"github.com/theo-mrn/vigie/internal/core/cluster"
@@ -491,9 +490,7 @@ func TestClusterMetricsStates(t *testing.T) {
 
 	// Node metrics forbidden.
 	ce2 := newClusterEnv(t, true, true, nil)
-	ce2.fm.cs.PrependReactor("list", "nodes", func(k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, apierrors.NewForbidden(schema.GroupResource{Group: "metrics.k8s.io", Resource: "nodes"}, "", errors.New("no"))
-	})
+	ce2.fm.setNodeErr(apierrors.NewForbidden(schema.GroupResource{Group: "metrics.k8s.io", Resource: "nodes"}, "", errors.New("no")))
 	waitUsage(t, ce2.e, func(u ClusterUsage) bool { return u.Metrics == SourceForbidden })
 }
 

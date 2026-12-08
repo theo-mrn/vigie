@@ -35,6 +35,7 @@ type fakeMetrics struct {
 	podLists  atomic.Int32
 	nodeLists atomic.Int32
 	podErr    error
+	nodeErr   error
 	cs        *metricsfake.Clientset
 }
 
@@ -72,6 +73,9 @@ func newFakeMetrics() *fakeMetrics {
 		f.nodeLists.Add(1)
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if f.nodeErr != nil {
+			return true, nil, f.nodeErr
+		}
 		f.tick++
 		ts := metav1.NewTime(time.Date(2026, 1, 2, 0, 0, f.tick, 0, time.UTC))
 		list := &metricsv1beta1.NodeMetricsList{}
@@ -100,6 +104,14 @@ func (f *fakeMetrics) setPod(ns, name string, containers map[string]corev1.Resou
 		return
 	}
 	f.pods[ns+"/"+name] = containers
+}
+
+// setNodeErr makes node metrics lists fail. Reactors cannot be added once
+// the poller runs (client-go's fake reads its chain without a lock).
+func (f *fakeMetrics) setNodeErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nodeErr = err
 }
 
 func (f *fakeMetrics) setPodErr(err error) {
