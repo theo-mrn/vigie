@@ -117,6 +117,9 @@ type proc struct {
 	stopping atomic.Bool
 	exited   chan struct{}
 	done     chan struct{}
+	// stderrDone closes once stderr is read to the end (or at once when
+	// the process has none), so a crash is recorded after its trace.
+	stderrDone chan struct{}
 }
 
 // NewInstance returns a stopped instance. Nothing is started until the
@@ -295,10 +298,15 @@ func (in *Instance) launch() (*proc, error) {
 	if err != nil {
 		return nil, errFatalStart{err}
 	}
+	r := &proc{p: p, exited: make(chan struct{}), done: make(chan struct{}), stderrDone: make(chan struct{})}
 	if se := p.Stderr(); se != nil {
-		in.wg.Go(func() { in.logs.consume(se) })
+		in.wg.Go(func() {
+			defer close(r.stderrDone)
+			in.logs.consume(se)
+		})
+	} else {
+		close(r.stderrDone)
 	}
-	r := &proc{p: p, exited: make(chan struct{}), done: make(chan struct{})}
 	r.api = newAPI(in, r)
 	r.conn = protocol.NewConn(p.Stream(), protocol.ConnOptions{
 		Handler:               r.api,
@@ -447,6 +455,11 @@ loop:
 	}
 	in.mu.Unlock()
 	if crashed {
+		// The panic or error is on stderr: let it reach the logs first.
+		select {
+		case <-r.stderrDone:
+		case <-time.After(time.Second):
+		}
 		in.recordCrash(reason)
 	} else {
 		in.changed()
