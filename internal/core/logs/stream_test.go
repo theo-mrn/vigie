@@ -682,8 +682,16 @@ func TestCloseAndNotify(t *testing.T) {
 	waitLine(t, s, hasText("a"))
 	s.Close()
 	s.Close() // idempotent
-	if _, ok := <-s.Notify(); ok {
-		t.Fatal("notify channel not closed")
+	// A notification queued before Close may still be buffered: drain it,
+	// the channel must then be closed.
+	deadline := time.After(5 * time.Second)
+	for closed := false; !closed; {
+		select {
+		case _, ok := <-s.Notify():
+			closed = !ok
+		case <-deadline:
+			t.Fatal("notify channel not closed")
+		}
 	}
 	if lines, _, _ := s.Since(0); len(lines) != 1 {
 		t.Fatalf("buffer after close = %d lines", len(lines))
