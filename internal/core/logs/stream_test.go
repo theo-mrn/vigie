@@ -516,6 +516,44 @@ func TestStreamPreviousEnds(t *testing.T) {
 	}
 }
 
+// During a crash loop's back-off recent kubelets keep the current instance
+// terminated: it is the crashed one, read without Previous.
+func TestStreamPreviousOfTerminatedContainer(t *testing.T) {
+	p := pod("crasher", nil, "c")
+	p.Status.ContainerStatuses = []corev1.ContainerStatus{{
+		Name: "c", RestartCount: 5,
+		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1, Reason: "Error"}},
+	}}
+	pods, op := newFakePods(p), newFakeOpener()
+	op.script("crasher/c", conn{body: ts(1) + " starting\n" + ts(6) + " boom\n"})
+	s := start(t, pods, op, func(o *Options) { o.Previous = true }, podTarget("crasher", "c"))
+	waitLine(t, s, hasText("boom"))
+	waitState(t, s, "crasher", "c", SourceEnded)
+	if o := op.callsFor("crasher", "c")[0]; o.Previous {
+		t.Fatal("asked the instance before the terminated one")
+	}
+}
+
+// The kubelet answers 200 with an error text while the previous instance's
+// log file is gone: retried, never shown as a log line.
+func TestStreamPreviousLogGoneRetries(t *testing.T) {
+	pods, op := newFakePods(pod("crasher", nil, "c")), newFakeOpener()
+	gone := conn{body: "unable to retrieve container logs for containerd://0123abcd\n"}
+	op.script("crasher/c", gone, gone, conn{body: ts(1) + " starting\n" + ts(6) + " boom\n"})
+	s := start(t, pods, op, func(o *Options) { o.Previous = true }, podTarget("crasher", "c"))
+	waitLine(t, s, hasText("boom"))
+	waitState(t, s, "crasher", "c", SourceEnded)
+	lines, _, _ := s.Since(0)
+	for _, l := range lines {
+		if strings.Contains(l.Text, "unable to retrieve") {
+			t.Fatalf("kubelet error shown as a log line: %q", l.Text)
+		}
+	}
+	if n := len(op.callsFor("crasher", "c")); n != 3 {
+		t.Fatalf("calls = %d, want 3", n)
+	}
+}
+
 func TestStreamWaitingThenStarts(t *testing.T) {
 	pods, op := newFakePods(pod("web", nil, "app")), newFakeOpener()
 	waiting := apierrors.NewBadRequest(`container "app" in pod "web" is waiting to start: ContainerCreating`)
@@ -682,8 +720,16 @@ func TestCloseAndNotify(t *testing.T) {
 	waitLine(t, s, hasText("a"))
 	s.Close()
 	s.Close() // idempotent
-	if _, ok := <-s.Notify(); ok {
-		t.Fatal("notify channel not closed")
+	// A notification queued before Close may still be buffered: drain it,
+	// the channel must then be closed.
+	deadline := time.After(5 * time.Second)
+	for closed := false; !closed; {
+		select {
+		case _, ok := <-s.Notify():
+			closed = !ok
+		case <-deadline:
+			t.Fatal("notify channel not closed")
+		}
 	}
 	if lines, _, _ := s.Since(0); len(lines) != 1 {
 		t.Fatalf("buffer after close = %d lines", len(lines))

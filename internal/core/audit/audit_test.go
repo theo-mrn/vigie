@@ -98,14 +98,14 @@ func TestRecordFormatAndPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Mode().Perm() != 0o600 {
+	if posixModes && st.Mode().Perm() != 0o600 {
 		t.Fatalf("file mode %v, want 0600", st.Mode().Perm())
 	}
 	dst, err := os.Stat(filepath.Dir(l.Path()))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dst.Mode().Perm() != 0o700 {
+	if posixModes && dst.Mode().Perm() != 0o700 {
 		t.Fatalf("dir mode %v, want 0700", dst.Mode().Perm())
 	}
 }
@@ -148,7 +148,7 @@ func TestExistingFileIsRestricted(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ := os.Stat(path)
-	if st.Mode().Perm() != 0o600 {
+	if posixModes && st.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", st.Mode().Perm())
 	}
 }
@@ -224,7 +224,7 @@ func TestRotation(t *testing.T) {
 		if st.Size() > 1024 {
 			t.Fatalf("%s is %d bytes, above MaxBytes", p, st.Size())
 		}
-		if st.Mode().Perm() != 0o600 {
+		if posixModes && st.Mode().Perm() != 0o600 {
 			t.Fatalf("%s mode %v", p, st.Mode().Perm())
 		}
 	}

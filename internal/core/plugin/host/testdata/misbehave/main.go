@@ -98,6 +98,11 @@ func envReport() string {
 				v = "set"
 			}
 			fmt.Fprintf(&b, "%s=%s;", k, v)
+		} else if k == "HOME" {
+			// Windows has no HOME: the home comes from USERPROFILE.
+			if _, err := os.UserHomeDir(); err == nil {
+				b.WriteString("HOME=set;")
+			}
 		}
 	}
 	fmt.Fprintf(&b, "cwd=%s", filepath.Base(wd))

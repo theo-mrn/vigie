@@ -460,6 +460,26 @@ func TestPods(t *testing.T) {
 				msg: "app: last exit: Error (exit 1) · 2 restarts"}},
 		},
 		{
+			// Recent kubelets (seen on Kubernetes 1.37) keep the container
+			// terminated during the back-off instead of waiting.
+			name: "crash loop reported terminated during the back-off is CrashLoopBackOff",
+			in: running("web", notReady(10*time.Minute), func(p *corev1.Pod) {
+				p.Status.ContainerStatuses[0].State = corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+					Reason: "Error", ExitCode: 1, StartedAt: at(40 * time.Second), FinishedAt: at(35 * time.Second),
+				}}
+			}, lastTerm("Error", 1, 2*time.Minute, 5)),
+			want: []want{{ref: "pods/default/web", sev: problems.Critical, status: "CrashLoopBackOff",
+				msg: "last exit: Error (exit 1) · 5 restarts"}},
+		},
+		{
+			name: "a terminated container that never restarted is not a crash loop yet",
+			in: running("web", func(p *corev1.Pod) {
+				p.Status.ContainerStatuses[0].State = corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+					Reason: "Error", ExitCode: 1, FinishedAt: at(5 * time.Second),
+				}}
+			}),
+		},
+		{
 			name: "ImagePullBackOff is critical with the kubelet message",
 			in: running("web", phase(corev1.PodPending), created(30*time.Second),
 				waiting("ImagePullBackOff", "Back-off pulling image \"nginx:nope\"")),

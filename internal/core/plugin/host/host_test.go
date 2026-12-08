@@ -40,7 +40,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	misbehaveBin = filepath.Join(dir, "misbehave")
+	misbehaveBin = filepath.Join(dir, "misbehave"+exeSuffix)
 	out, err := exec.Command("go", "build", "-o", misbehaveBin, "./testdata/misbehave").CombinedOutput()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "build misbehave: %v\n%s", err, out)

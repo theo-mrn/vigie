@@ -1,0 +1,4 @@
+# Keep LF everywhere: golden files, specs and generated schemas are compared
+# byte for byte, and Windows checkouts would otherwise get CRLF.
+* text=auto eol=lf
+*.png binary

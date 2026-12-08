@@ -62,7 +62,7 @@ func buildExamples(t *testing.T, names ...string) string {
 				errs[i] = err
 				return
 			}
-			cmd := exec.Command("go", "build", "-o", filepath.Join(dst, "bin", n), ".")
+			cmd := exec.Command("go", "build", "-o", filepath.Join(dst, "bin", n+exeSuffix), ".")
 			cmd.Dir = filepath.Join(root, n)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("build %s: %v\n%s", n, err, out)
@@ -192,13 +192,15 @@ func TestPluginExitCriterion(t *testing.T) {
 
 	// Discovered, waiting for consent: nothing registered.
 	states := map[string]PluginState{}
+	details := map[string]string{}
 	for _, p := range e.Plugins() {
 		states[p.Name] = p.State
+		details[p.Name] = p.StateDetail
 	}
 	want := map[string]PluginState{"argo-sync": PluginNeedsGrant, "company-policy": PluginNeedsGrant, "ops-actions": PluginNeedsGrant, pluginbuiltin.PodsName: PluginStopped}
 	for n, s := range want {
 		if states[n] != s {
-			t.Fatalf("plugin states = %v", states)
+			t.Fatalf("plugin states = %v (details %q)", states, details)
 		}
 	}
 	deploy := resource.Kind{GVR: schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}, Namespaced: true}

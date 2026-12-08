@@ -36,8 +36,8 @@ func TestClusterViewRenders(t *testing.T) {
 		h := newHarnessSized(t, deterministic(), Options{Namespace: "payments"}, size.w, size.h)
 		h.openCluster()
 		h.waitFor("Cluster · 3 nodes", "collecting since", "CPU", "Memory", "Disk", "Nodes (3)", "kind-worker2")
-		checkWidths(t, h.m.Render(), size.w)
-		frame := ansi.Strip(h.m.Render())
+		checkWidths(t, h.m.LastFrame(), size.w)
+		frame := ansi.Strip(h.m.LastFrame())
 		if size.h >= 30 && !strings.Contains(frame, "data-postgres-0") {
 			t.Errorf("%dx%d: the fullest volume is not listed:\n%s", size.w, size.h, frame)
 		}
@@ -51,7 +51,7 @@ func TestClusterViewContent(t *testing.T) {
 		"control-plane", "88%", "Volumes (4)", "fullest first", "9.3 / 10Gi", "CPU 1h")
 	// Side by side from 120 columns: both chart titles on one line.
 	if !lineWith(h, "CPU ", "Memory ") {
-		t.Fatalf("charts not side by side:\n%s", ansi.Strip(h.m.Render()))
+		t.Fatalf("charts not side by side:\n%s", ansi.Strip(h.m.LastFrame()))
 	}
 }
 
@@ -60,10 +60,10 @@ func TestClusterViewStacksOnNarrowScreens(t *testing.T) {
 	h.openCluster()
 	h.waitFor("Memory", "Nodes (3)")
 	if lineWith(h, "CPU ", "Memory ") {
-		t.Fatalf("charts side by side on 100 columns:\n%s", ansi.Strip(h.m.Render()))
+		t.Fatalf("charts side by side on 100 columns:\n%s", ansi.Strip(h.m.LastFrame()))
 	}
 	// One time axis for the two stacked charts.
-	if n := strings.Count(ansi.Strip(h.m.Render()), "1h ago"); n != 1 {
+	if n := strings.Count(ansi.Strip(h.m.LastFrame()), "1h ago"); n != 1 {
 		t.Fatalf("%d time axes", n)
 	}
 }
@@ -105,8 +105,8 @@ func TestClusterViewSourceStates(t *testing.T) {
 	h := newHarnessSized(t, f, Options{Namespace: "payments"}, 150, 40)
 	h.openCluster()
 	h.waitFor("metrics-server is not installed", "disk usage needs the nodes/proxy permission", "Nodes (3)")
-	checkWidths(t, h.m.Render(), 150)
-	if strings.Contains(ansi.Strip(h.m.Render()), "1h ago") {
+	checkWidths(t, h.m.LastFrame(), 150)
+	if strings.Contains(ansi.Strip(h.m.LastFrame()), "1h ago") {
 		t.Fatal("an empty chart is drawn without metrics")
 	}
 
@@ -131,7 +131,7 @@ func TestClusterViewASCII(t *testing.T) {
 	h := newHarnessSized(t, deterministic(), Options{Namespace: "payments", Icons: "ascii"}, 150, 40)
 	h.openCluster()
 	h.waitFor("collecting since", "Volumes (4)")
-	frame := h.m.Render()
+	frame := h.m.LastFrame()
 	checkWidths(t, frame, 150)
 	// The view's lines, above the problems drawer (whose hint keeps a
 	// Unicode dot in ASCII mode, outside this view).
@@ -152,7 +152,7 @@ func TestClusterViewThemes(t *testing.T) {
 		h := newHarnessSized(t, deterministic(), Options{Namespace: "payments", Theme: th}, 150, 40)
 		h.openCluster()
 		h.waitFor("collecting since", "Volumes (4)")
-		checkWidths(t, h.m.Render(), 150)
+		checkWidths(t, h.m.LastFrame(), 150)
 	}
 }
 
@@ -179,7 +179,7 @@ func TestClusterViewReadsOnlyOnScreen(t *testing.T) {
 
 // lineWith reports whether one line of the frame holds every string.
 func lineWith(h *harness, subs ...string) bool {
-	for _, l := range strings.Split(ansi.Strip(h.m.Render()), "\n") {
+	for _, l := range strings.Split(ansi.Strip(h.m.LastFrame()), "\n") {
 		ok := true
 		for _, s := range subs {
 			ok = ok && strings.Contains(l, s)

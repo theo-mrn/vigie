@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"sort"
 	"sync"
@@ -71,7 +72,13 @@ func (s *Store) AddManifest(t testing.TB, m *manifest.Manifest, dir string) *sto
 		ins.Entrypoint = filepath.Join(dir, ep)
 	}
 	if ins.Entrypoint != "" {
-		if _, err := os.Stat(ins.Entrypoint); err != nil {
+		_, err := os.Stat(ins.Entrypoint)
+		if err != nil && goruntime.GOOS == "windows" && filepath.Ext(ins.Entrypoint) == "" {
+			if _, err2 := os.Stat(ins.Entrypoint + ".exe"); err2 == nil {
+				ins.Entrypoint, err = ins.Entrypoint+".exe", nil
+			}
+		}
+		if err != nil {
 			ins.Status, ins.Detail = store.StatusMissingBinary, "missing executable"
 		}
 	}
