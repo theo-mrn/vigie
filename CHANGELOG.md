@@ -35,6 +35,9 @@ Première version publique.
 
 ### Corrigé
 
+- Problèmes : un pod en boucle de crash est signalé critique (`CrashLoopBackOff`) aussi quand le kubelet laisse le conteneur terminé pendant le back-off (Kubernetes récents).
+- Logs `--previous` : lisent l'instance qui vient de crasher pendant le back-off, et réessaient quand le kubelet n'a pas encore le fichier.
+- Métriques : la première liste après la découverte de l'API metrics démarre bien la collecte.
 - Windows : le journal d'audit peut être tourné par un autre processus Vigie ; les entrypoints de plugins `bin/x` trouvent `bin/x.exe`.
 
 [Unreleased]: https://github.com/theo-mrn/vigie/compare/v0.1.0...HEAD
