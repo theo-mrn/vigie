@@ -353,6 +353,12 @@ func (s *fsStore) entrypoint(m *manifest.Manifest, dir string) (string, error) {
 	}
 	p := filepath.Join(dir, clean)
 	fi, err := os.Lstat(p)
+	if err != nil && s.goos == "windows" && filepath.Ext(p) == "" {
+		// Windows executables carry .exe; manifests usually name ./bin/x.
+		if fi2, err2 := os.Lstat(p + ".exe"); err2 == nil {
+			p, fi, err = p+".exe", fi2, nil
+		}
+	}
 	if err != nil {
 		return "", &entrypointError{missing: true, msg: fmt.Sprintf("entrypoint %s not found for %s/%s (not built?)", rel, s.goos, s.goarch)}
 	}
