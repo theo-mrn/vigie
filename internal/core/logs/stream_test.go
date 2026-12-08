@@ -516,6 +516,26 @@ func TestStreamPreviousEnds(t *testing.T) {
 	}
 }
 
+// The kubelet answers 200 with an error text while the previous instance's
+// log file is gone: retried, never shown as a log line.
+func TestStreamPreviousLogGoneRetries(t *testing.T) {
+	pods, op := newFakePods(pod("crasher", nil, "c")), newFakeOpener()
+	gone := conn{body: "unable to retrieve container logs for containerd://0123abcd\n"}
+	op.script("crasher/c", gone, gone, conn{body: ts(1) + " starting\n" + ts(6) + " boom\n"})
+	s := start(t, pods, op, func(o *Options) { o.Previous = true }, podTarget("crasher", "c"))
+	waitLine(t, s, hasText("boom"))
+	waitState(t, s, "crasher", "c", SourceEnded)
+	lines, _, _ := s.Since(0)
+	for _, l := range lines {
+		if strings.Contains(l.Text, "unable to retrieve") {
+			t.Fatalf("kubelet error shown as a log line: %q", l.Text)
+		}
+	}
+	if n := len(op.callsFor("crasher", "c")); n != 3 {
+		t.Fatalf("calls = %d, want 3", n)
+	}
+}
+
 func TestStreamWaitingThenStarts(t *testing.T) {
 	pods, op := newFakePods(pod("web", nil, "app")), newFakeOpener()
 	waiting := apierrors.NewBadRequest(`container "app" in pod "web" is waiting to start: ContainerCreating`)

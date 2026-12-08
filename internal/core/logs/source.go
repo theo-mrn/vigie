@@ -88,6 +88,13 @@ func containerDone(pod *corev1.Pod, container string) bool {
 	return false
 }
 
+// kubeletNoLogPrefix starts the body the kubelet sends (with status 200)
+// instead of a log when the container's log file no longer exists.
+const kubeletNoLogPrefix = "unable to retrieve container logs for "
+
+// errLogGone: the kubelet has no log file for the container (yet).
+var errLogGone = errors.New("container log not available")
+
 // stream runs one (pod, container) source until it ends or ctx is done:
 // connect, read lines, reconnect after EOF (container restart, API server
 // timeout) from the last line time so that no line is duplicated.
@@ -145,6 +152,24 @@ func (s *Streamer) stream(ctx context.Context, r *run, first *corev1.PodLogOptio
 			failures, delay = 0, bo.Initial
 		}
 		if s.opts.Previous {
+			if errors.Is(readErr, errLogGone) {
+				// The kubelet dropped the previous instance's file (it
+				// does while the container restarts): retry, bounded.
+				failures++
+				if failures >= bo.Attempts {
+					s.fail(r, fmt.Errorf("giving up after %d attempts: %w", failures, readErr))
+					return
+				}
+				if failures == 1 {
+					s.systemf(r.key, r.idx, "%s/%s: previous log not available yet, retrying…", r.key.pod, r.key.container)
+				}
+				s.setState(r.idx, r.id, SourceConnecting, readErr.Error())
+				if !s.wait(ctx, r, delay) {
+					return
+				}
+				delay = min(delay*2, bo.Max)
+				continue
+			}
 			s.setState(r.idx, r.id, SourceEnded, "")
 			return // the previous instance's log is finite
 		}
@@ -227,6 +252,11 @@ func (s *Streamer) consume(ctx context.Context, r *run, rc io.ReadCloser, last *
 			return n, fmt.Errorf("read: %w", err)
 		}
 		t, text := SplitTimestamp(raw)
+		if n == 0 && t.IsZero() && strings.HasPrefix(string(text), kubeletNoLogPrefix) {
+			// Not a log line: the kubelet answers 200 with this text when
+			// the container's log file is gone.
+			return 0, fmt.Errorf("%w: %s", errLogGone, strings.TrimSpace(string(text)))
+		}
 		if !t.IsZero() {
 			if !cutoff.IsZero() && !t.After(cutoff) {
 				continue
