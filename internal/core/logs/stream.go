@@ -335,7 +335,7 @@ func containerNames(pod *corev1.Pod, only string) (names []string, found bool) {
 // requested tail/since for pods that existed when the stream started, every
 // line since creation for pods created later.
 func (s *Streamer) firstOptions(pod *corev1.Pod, container string) *corev1.PodLogOptions {
-	o := &corev1.PodLogOptions{Container: container, Follow: true, Timestamps: true, Previous: s.opts.Previous}
+	o := &corev1.PodLogOptions{Container: container, Follow: true, Timestamps: true, Previous: s.opts.Previous && !currentTerminated(pod, container)}
 	created := pod.CreationTimestamp.Time
 	if !s.opts.Previous && !created.IsZero() && !created.Before(s.started.Truncate(time.Second)) {
 		o.SinceTime = &metav1.Time{Time: created}
@@ -604,4 +604,22 @@ func (s *Streamer) startRun(f *follower, key srcKey, w want) {
 		defer cancel()
 		s.stream(ctx, r, first)
 	}()
+}
+
+// currentTerminated reports whether the current instance of a container has
+// already exited. During a crash loop's back-off recent kubelets keep it
+// terminated until the restart: the crashed instance a "previous" request
+// wants is then the current one, and the one before may already be gone.
+func currentTerminated(pod *corev1.Pod, container string) bool {
+	if pod == nil {
+		return false
+	}
+	for _, list := range [][]corev1.ContainerStatus{pod.Status.ContainerStatuses, pod.Status.InitContainerStatuses} {
+		for i := range list {
+			if list[i].Name == container {
+				return list[i].State.Terminated != nil
+			}
+		}
+	}
+	return false
 }
