@@ -178,8 +178,10 @@ homebrew_casks:
     description: Fast, security-first Kubernetes terminal client
     license: Apache-2.0
     binaries: [vigie]
-    # Prereleases are not published to the tap.
-    skip_upload: auto
+    # Not published until the tap exists with a valid HOMEBREW_TAP_TOKEN
+    # (v0.1.0 failed on it, which skipped SLSA provenance). Back to "auto"
+    # (prereleases are not published) once the token is set.
+    skip_upload: true
     generate_completions_from_executable:
       executable: vigie
       args: [completion]
