@@ -168,6 +168,10 @@ func (s *Streamer) stream(ctx context.Context, r *run, first *corev1.PodLogOptio
 					return
 				}
 				delay = min(delay*2, bo.Max)
+				// The container may have restarted or stopped meanwhile.
+				if p := r.pod.Load(); p != nil {
+					opts = s.firstOptions(p, r.key.container)
+				}
 				continue
 			}
 			s.setState(r.idx, r.id, SourceEnded, "")
