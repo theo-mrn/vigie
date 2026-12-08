@@ -264,7 +264,7 @@ func TestStateRoundTrip(t *testing.T) {
 		t.Fatalf("history %v", st.History)
 	}
 	fi, err := os.Stat(state.Path(dir))
-	if err != nil || fi.Mode().Perm() != 0o600 {
+	if err != nil || (posixModes && fi.Mode().Perm() != 0o600) {
 		t.Fatalf("state file mode: %v %v", fi.Mode(), err)
 	}
 	// A new session restores the kind, the wide mode and the history.
