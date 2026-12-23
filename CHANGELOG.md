@@ -4,6 +4,14 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 
 ## [Unreleased]
 
+### Corrigé
+
+- Plugins, sous Windows : l'écriture de `plugins.lock` n'échoue plus (« Access is denied ») quand un autre Vigie lit le fichier au même moment.
+
+### Sécurité
+
+- Go 1.26.12 et `golang.org/x/net` v0.64.0 : corrige GO-2026-7052, GO-2026-7051, GO-2026-7049, GO-2026-7039 et GO-2026-7037.
+
 ### Retiré
 
 - **Barre latérale** : la liste prend toute la largeur, la navigation passe par `:` et `Ctrl+K`. Les touches `b` et `B` sont libres ; retirez `sidebar` et `sidebarToggle` de `keymap` si vous les aviez changées.

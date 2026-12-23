@@ -106,6 +106,27 @@ func TestCorruptLockFailsClosed(t *testing.T) {
 	}
 }
 
+func TestRetryBusy(t *testing.T) {
+	errBusy, errOther := errors.New("busy"), errors.New("other")
+	busy := func(err error) bool { return errors.Is(err, errBusy) }
+	run := func(errs ...error) (calls int, err error) {
+		err = retryBusy(func() error {
+			calls++
+			return errs[min(calls, len(errs))-1]
+		}, busy)
+		return calls, err
+	}
+	if n, err := run(errBusy, errBusy, nil); n != 3 || err != nil {
+		t.Errorf("busy twice: %d calls, %v", n, err)
+	}
+	if n, err := run(errOther, nil); n != 1 || !errors.Is(err, errOther) {
+		t.Errorf("another error: %d calls, %v", n, err)
+	}
+	if n, err := run(errBusy); n < 2 || !errors.Is(err, errBusy) {
+		t.Errorf("always busy: %d calls, %v", n, err)
+	}
+}
+
 func TestLockConcurrentProcesses(t *testing.T) {
 	e := newEnv(t)
 	const n = 6
