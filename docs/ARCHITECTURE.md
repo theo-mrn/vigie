@@ -853,7 +853,7 @@ Même si les plugins arrivent en phase 6, ces contraintes s'appliquent **dès le
 ### Phase 4 — Sécurité
 - [x] Moteur de règles posture + règles PSS de base + vue « Security overview ».
 - [x] Tiroir « Problèmes » en bas de chaque écran (ce qui est en échec, tous types confondus), vue `:problems`, compteur dans l'en-tête, `vigie problems` (ADR 0008).
-- [x] Interface à plat (fonds en couches, thème « graphite »), barre latérale de navigation avec compteurs gratuits (ADR 0009).
+- [x] Interface à plat (fonds en couches, thème « graphite ») (ADR 0009).
 - [x] Monitoring du cluster : vue `:cluster` (évolution CPU, mémoire et disque du cluster et des nœuds, PVC les plus pleins), historique en mémoire depuis le lancement, saturations signalées dans les problèmes (ADR 0010).
 - [x] RBAC : matrice « mes droits », who-can, vue d'un sujet, permissions dangereuses.
 - [x] Images : intégration Trivy CLI / Trivy Operator, cache par digest.

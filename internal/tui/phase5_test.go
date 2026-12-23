@@ -13,7 +13,6 @@ import (
 
 	"github.com/theo-mrn/vigie/internal/core/engine/enginetest"
 	"github.com/theo-mrn/vigie/internal/tui/state"
-	"github.com/theo-mrn/vigie/internal/tui/views"
 )
 
 // ---- resizable panels ------------------------------------------------------
@@ -32,7 +31,7 @@ func TestSplitDragPersists(t *testing.T) {
 	dir := t.TempDir()
 	h := newHarness(t, enginetest.New(enginetest.Deterministic(fixedNow())...), Options{Namespace: "payments", StateDir: dir})
 	h.waitFor("Pods (6)", "Usage")
-	border := views.SidebarW + 66 - 1 // default list width 66, after the sidebar
+	border := 66 - 1 // default list width 66
 	h.tm.Send(tea.MouseClickMsg{X: border, Y: 10, Button: tea.MouseLeft})
 	h.waitFor("↔ 55%")
 	h.tm.Send(tea.MouseMotionMsg{X: border - 24, Y: 10, Button: tea.MouseLeft})

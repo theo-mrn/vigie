@@ -108,7 +108,6 @@ func NewSecurityOverview(env *Env) *TableView {
 	st := &overviewState{minSev: security.SeverityLow}
 	v := newTableView(env, tableSpec{
 		title:  "Security overview",
-		sideID: "view:" + ViewSecurityOverview,
 		empty:  "No findings at this severity",
 		onTick: true,
 		load:   func(v *TableView) tableData { return loadOverview(v, st) },

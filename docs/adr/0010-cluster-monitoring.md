@@ -27,7 +27,7 @@ ARCHITECTURE.md §1.3 exclut une base de séries temporelles. Ce choix tient : t
    - disque d'un nœud : avertissement dès 85 % (seuil d'éviction du kubelet), critique dès 95 % ;
    - PVC : avertissement dès 90 %, critique dès 97 %.
    Le problème est porté par le nœud ou le PVC : une ligne par objet, la plus grave l'emporte.
-5. **UI : vue « Cluster »** (`:cluster`, première entrée de la section Overview de la barre latérale) :
+5. **UI : vue « Cluster »** (`:cluster`) :
    - deux graphiques en aire, CPU et mémoire, en % de l'allocatable, avec une échelle fixe de 0 à 100 % pour comparer honnêtement. Chaque graphique a sa valeur actuelle en titre (« 34 % · 2.1 / 6 cores ») et son min, sa moyenne et son max sur la fenêtre ;
    - une ligne pour le disque cumulé des nœuds ;
    - une fenêtre de temps de 15 min, 1 h ou 2 h (touche `w`). Les échantillons sont regroupés par colonne (moyenne) pour que le graphique remplisse la largeur ;

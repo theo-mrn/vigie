@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -364,6 +365,79 @@ func (c *Cache) Count(k resource.Kind, ns string) (n int, ok bool) {
 		return 0, false
 	}
 	return len(keys), true
+}
+
+// PeekList returns the cached objects of a kind in a namespace ("" = all)
+// when a synced, non-forbidden informer already serves it. It never starts
+// an informer: ok is false when none runs, so peeking costs no API call.
+func (c *Cache) PeekList(k resource.Kind, ns string) ([]runtime.Object, bool) {
+	if !k.Namespaced {
+		ns = ""
+	}
+	c.mu.Lock()
+	var e *entry
+	for _, scope := range []string{"", ns} {
+		if x, found := c.entries[scopeKey{k.ID(), scope}]; found && !x.forbidden.Load() {
+			select {
+			case <-x.stop:
+			default:
+				e = x
+			}
+		}
+		if e != nil || ns == "" {
+			break
+		}
+	}
+	c.mu.Unlock()
+	if e == nil || !e.informer.HasSynced() {
+		return nil, false
+	}
+	idx := e.informer.GetIndexer()
+	var items []any
+	if !k.Namespaced || ns == "" || e.key.ns != "" {
+		items = idx.List()
+	} else {
+		var err error
+		items, err = idx.ByIndex(toolscache.NamespaceIndex, ns)
+		if err != nil {
+			return nil, false
+		}
+	}
+	out := make([]runtime.Object, 0, len(items))
+	for _, it := range items {
+		if obj, ok := it.(runtime.Object); ok {
+			out = append(out, obj)
+		}
+	}
+	return out, true
+}
+
+// CachedKinds returns the distinct kinds currently served by running, synced,
+// non-forbidden informers, sorted by kind ID. It never starts an informer.
+func (c *Cache) CachedKinds() []resource.Kind {
+	c.mu.Lock()
+	seen := make(map[string]resource.Kind, len(c.entries))
+	for _, e := range c.entries {
+		if e.forbidden.Load() {
+			continue
+		}
+		select {
+		case <-e.stop:
+			continue
+		default:
+		}
+		if !e.informer.HasSynced() {
+			continue
+		}
+		seen[e.kind.ID()] = e.kind
+	}
+	c.mu.Unlock()
+	out := make([]resource.Kind, 0, len(seen))
+	for _, k := range seen {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID() < out[j].ID() })
+	return out
 }
 
 // IsRunning reports whether an informer for (kind, scope) is running; scope

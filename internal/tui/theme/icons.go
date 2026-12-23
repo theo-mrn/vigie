@@ -149,19 +149,10 @@ func utf8Locale() bool {
 	return true // unset locale: modern terminals are UTF-8
 }
 
-// Rail is the thin bar on the edge of a focused flat panel or of the open
-// sidebar entry (| in ASCII).
+// Rail is the thin bar on the edge of a focused flat panel (| in ASCII).
 func (i *Icons) Rail() string {
 	if i.Mode == IconsASCII {
 		return "|"
 	}
 	return "▏"
-}
-
-// RailThick is the open sidebar entry's marker (> in ASCII).
-func (i *Icons) RailThick() string {
-	if i.Mode == IconsASCII {
-		return ">"
-	}
-	return "▍"
 }

@@ -75,10 +75,10 @@ Sous-commandes : `vigie version [--json]`, `vigie config init|path|validate|view
   ⏎  containers   l  logs   d  delete   e  edit   ^K  palette   ?  help       ← actions possibles
 ```
 
-L'interface est « à plat » : pas de cadres, des zones séparées par des fonds teintés. La zone principale est sur le fond de base ; l'en-tête, la barre latérale, le tiroir et les barres du bas sont un ton plus sombres ; le panneau de détail un ton plus clair. Le panneau qui a le clavier porte un trait bleu sur son bord gauche. Le thème `high-contrast` et les terminaux à 16 couleurs gardent des cadres.
+L'interface est « à plat » : pas de cadres, des zones séparées par des fonds teintés. La zone principale est sur le fond de base ; l'en-tête, le tiroir et les barres du bas sont un ton plus sombres ; le panneau de détail un ton plus clair. Le panneau qui a le clavier porte un trait bleu sur son bord gauche. Le thème `high-contrast` et les terminaux à 16 couleurs gardent des cadres.
 
 - **En-tête** : contexte, cluster (s'il diffère du contexte), namespace, fil d'Ariane de la pile de vues, compteur de problèmes. Badges `READ-ONLY` (lecture seule) et `PROD` (contexte protégé, tout l'en-tête passe en rouge).
-- **Barre latérale** (à partir de 110 colonnes) : les types de ressources par section (Workloads, Network, Config, Storage, GitOps, Cluster), avec leur nombre quand Vigie les surveille déjà et le symbole du problème le plus grave. Le type ouvert est marqué. `b` y place le clavier (`↑` `↓`, `Entrée` ouvre, `Échap` revient), un clic ouvre une entrée, `B` la masque ou la réaffiche. Les compteurs ne déclenchent aucune requête : un type jamais ouvert n'a pas de nombre.
+- **Navigation** : pas de menu, tout passe par le clavier. `:` suivi d'un type (`:deploy`, `:svc`, `:nodes`) ou d'une vue (`:cluster`, `:problems`) l'ouvre, `Ctrl+K` cherche dans tout.
 - **Liste** au centre, **panneau de détail** à droite (replié automatiquement sous 100 colonnes).
 - **Ligne sécurité** : résumé des findings de la sélection, ou du namespace.
 - **Barre d'aide** : les raccourcis qui s'appliquent à la sélection. `?` affiche l'aide complète.
@@ -127,7 +127,7 @@ vigie problems -A --fail-on critical      # code de sortie 1 s'il y a un problè
 
 ## Monitoring du cluster
 
-`:cluster`, ou l'entrée **Cluster** en tête de la section Overview de la barre latérale, montre l'évolution des ressources du cluster :
+`:cluster` montre l'évolution des ressources du cluster :
 
 - deux graphiques, **CPU** et **mémoire**, en pourcentage de l'allocatable des nœuds, avec la valeur actuelle et le min, la moyenne et le max sur la fenêtre. `w` change la fenêtre : 15 min, 1 h ou 2 h ;
 - le **disque** cumulé des nœuds ;
@@ -364,8 +364,6 @@ Valeurs par défaut ; chaque nom (première colonne) se reconfigure dans `config
 | `namespace` | `n` | changer de namespace |
 | `context` | `c` | changer de contexte |
 | `problems` | `P` | tiroir des problèmes : focus, puis masquer |
-| `sidebar` | `b` | barre latérale : y placer le clavier |
-| `sidebarToggle` | `B` | masquer / afficher la barre latérale |
 | `wide` | `w` | colonnes wide (vue Cluster : fenêtre de temps 15 min, 1 h, 2 h) |
 | `mark` | `Space` | marquer une ligne |
 | `clearMarks` | `Ctrl+Space` | effacer les marques |

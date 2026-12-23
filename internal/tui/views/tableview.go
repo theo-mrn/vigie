@@ -35,8 +35,6 @@ type tableData struct {
 // the port-forwards, audit, security overview and who-can views.
 type tableSpec struct {
 	title string
-	// sideID is the sidebar entry of the view ("" for none).
-	sideID string
 	// badge is shown after the title, faint (origin of a contributed view).
 	badge string
 	empty string

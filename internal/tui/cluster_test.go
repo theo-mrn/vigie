@@ -18,7 +18,7 @@ func (h *harness) openCluster() {
 	h.t.Helper()
 	h.waitFor("Pods (")
 	h.command("cluster")
-	h.waitFor("Nodes (") // the nodes panel (the sidebar entry has no parenthesis)
+	h.waitFor("Nodes (") // the nodes panel
 }
 
 // checkWidths fails when a line of the frame is not exactly w cells wide.

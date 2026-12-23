@@ -14,7 +14,7 @@ import (
 // commands); the logs view has its own keys and may reuse global ones on
 // purpose (n = next match there, namespace elsewhere).
 var (
-	globalScope = []string{Palette, Command, Help, Quit, Namespace, Context, Wide, Problems, Sidebar, SidebarHide}
+	globalScope = []string{Palette, Command, Help, Quit, Namespace, Context, Wide, Problems}
 	listScope   = []string{
 		Filter, Up, Down, Top, Bottom, PageDown, PageUp, Enter, Back, NextPanel, Collapse, Fullscreen,
 		YAML, Logs, Security, Mark, ClearMarks, SortNext, SortPrev, SortReverse, PrevTab, NextTab,

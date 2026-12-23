@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	testW = 144 // a 120-column main area beside the sidebar
+	testW = 120
 	testH = 30
 )
 

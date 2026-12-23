@@ -20,7 +20,8 @@ La première interface reprenait la structure de k9s : des cadres autour de chaq
    - `Theme.Paint` pose une couche sous un bloc déjà stylé. Elle rétablit la couche (fond et couleur du texte) après chaque reset SGR, donc les styles internes gardent leurs couleurs et leurs propres fonds (la sélection) ;
    - le texte non stylé prend la couleur du thème, pas celle du terminal.
 4. **Accessibilité d'abord** : le thème `high-contrast` et les profils à 16 couleurs ou moins ne sont pas `Flat` et gardent les cadres. En mode ASCII, les traits de focus deviennent `|` et `>`.
-5. **Barre latérale** (`views.Sidebar`, dès 110 colonnes) :
+5. **Barre latérale** (`views.Sidebar`, dès 110 colonnes).
+   *Amendement (2026-12-22)* : retirée, sans remplacement. La zone principale prend toute la largeur et la navigation se fait au clavier (`:` et `Ctrl+K`). Les touches `b` et `B` sont libérées. La décision d'origine était :
    - les types par section, plus Problems et Security en tête ;
    - pour chaque type, son nombre via `Engine.Count`. `Cache.Count` lit un informer déjà synchronisé et n'en démarre jamais : les compteurs ne coûtent aucun appel API. Un type jamais ouvert n'a pas de nombre ;
    - le symbole du problème le plus grave du type, tiré du rapport de problèmes déjà calculé ;
