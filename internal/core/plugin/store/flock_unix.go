@@ -32,3 +32,6 @@ func syncDir(dir string) {
 	_ = d.Sync()
 	_ = d.Close()
 }
+
+// fileBusy is always false: a file can be replaced while it is read.
+func fileBusy(error) bool { return false }

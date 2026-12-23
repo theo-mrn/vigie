@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -42,7 +43,7 @@ func (e *LockError) Unwrap() error { return e.Err }
 // readLock reads the lock file; a missing file is an empty lock.
 func readLock(path string) (Lock, error) {
 	l := Lock{Version: LockVersion, Plugins: map[string]LockEntry{}}
-	data, err := os.ReadFile(path)
+	data, err := readFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return l, nil
 	}
@@ -143,6 +144,32 @@ func sortedUnique(in []string) []string {
 	return slices.Compact(out)
 }
 
+// busyTimeout bounds how long retryBusy insists.
+const busyTimeout = time.Second
+
+// retryBusy runs op until it succeeds, fails for another reason than busy, or
+// busyTimeout has passed. Windows refuses to replace a file that another
+// process is reading, and to open one that is being replaced; both last a
+// few milliseconds.
+func retryBusy(op func() error, busy func(error) bool) error {
+	deadline := time.Now().Add(busyTimeout)
+	for wait := time.Millisecond; ; wait = min(2*wait, 50*time.Millisecond) {
+		err := op()
+		if err == nil || !busy(err) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(wait)
+	}
+}
+
+func readFile(path string) (data []byte, err error) {
+	err = retryBusy(func() error {
+		data, err = os.ReadFile(path)
+		return err
+	}, fileBusy)
+	return data, err
+}
+
 // writeFileAtomic writes data to path through a temporary file in the same
 // directory (mode 0600, directory created 0700), fsynced then renamed.
 func writeFileAtomic(path string, data []byte) error {
@@ -174,7 +201,7 @@ func writeFileAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(name, path); err != nil {
+	if err := retryBusy(func() error { return os.Rename(name, path) }, fileBusy); err != nil {
 		return err
 	}
 	ok = true

@@ -25,3 +25,9 @@ func unlock(f *os.File) error {
 }
 
 func syncDir(string) {}
+
+// fileBusy reports whether err comes from another process having the file
+// open. Windows does not tell it apart from a missing permission.
+func fileBusy(err error) bool {
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)
+}
