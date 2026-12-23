@@ -30,10 +30,11 @@ func (m *Model) View() string {
 		if m.Filtering() && len(m.rows) > 0 {
 			msg = "No match for “" + m.filter + "”"
 		}
+		text := strings.Split(msg, "\n")
 		for i := 0; i < rowsH; i++ {
 			b.WriteByte('\n')
-			if i == rowsH/3 {
-				b.WriteString(m.th.S.Muted.Render(textutil.Center(msg, m.width)))
+			if j := i - rowsH/3; j >= 0 && j < len(text) {
+				b.WriteString(m.th.S.Muted.Render(textutil.Center(text[j], m.width)))
 				continue
 			}
 			b.WriteString(strings.Repeat(" ", m.width))

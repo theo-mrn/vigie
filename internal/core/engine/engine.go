@@ -156,10 +156,9 @@ type Engine interface {
 	// claims, recent warning events and unhealthy well-known custom
 	// resources. Worst first.
 	Problems(namespace string) ProblemReport
-	// Count is the number of objects of a kind in a namespace, when the
-	// cache already holds them: it never starts watching a kind (the
-	// sidebar shows counts it gets for free).
-	Count(k resource.Kind, namespace string) (n int, ok bool)
+	// CountByNamespace counts the objects of a kind by namespace, when the cache
+	// already holds them all: it never starts watching a kind.
+	CountByNamespace(k resource.Kind) (counts map[string]int, ok bool)
 	// MyPermissions returns what the current user may do in a namespace
 	// (SelfSubjectRulesReview; network).
 	MyPermissions(ctx context.Context, namespace string) (rbac.Matrix, error)

@@ -56,17 +56,14 @@ type Model struct {
 	// drawerTop is its first line on screen (mouse), drawerH its height.
 	drawer             *views.ProblemsDrawer
 	drawerTop, drawerH int
-	// side is the navigation column; sideW its width in the last frame.
-	side     *views.Sidebar
-	sideW    int
-	viewDefs *views.ViewRegistry
-	palettes *palette.Registry
-	history  *palette.History
-	pal      *palette.Model
-	palRect  rect
-	help     bool
-	modal    modal.Modal
-	toasts   toast.Stack
+	viewDefs           *views.ViewRegistry
+	palettes           *palette.Registry
+	history            *palette.History
+	pal                *palette.Model
+	palRect            rect
+	help               bool
+	modal              modal.Modal
+	toasts             toast.Stack
 
 	themeName string // requested: a name or "auto"
 	profile   colorprofile.Profile
@@ -160,7 +157,6 @@ func newModel(ctx context.Context, eng engine.Engine, opts Options, now func() t
 		m.stack = []views.View{m.startView(s.Context)}
 	}
 	m.drawer = views.NewProblemsDrawer(m.env)
-	m.side = views.NewSidebar(m.env)
 	m.saved = m.persistKey() // nothing to write until something changes
 	m.uiEvents = eng.UIEvents()
 	m.segments = eng.StatusSegments()
@@ -543,20 +539,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
-	sideFocused := m.side.Focused() && m.noSession == nil && m.sideW > 0
-	if sideFocused {
-		if key.Matches(msg, km.Sidebar) {
-			m.side.Blur()
-			return nil
-		}
-		if ok, cmd := m.side.HandleKey(msg); ok {
-			return cmd
-		}
-	}
 	drawerFocused := m.drawer.Focused() && m.noSession == nil
-	if sideFocused {
-		drawerFocused = true // neither reaches the view
-	} else if drawerFocused {
+	if drawerFocused {
 		if key.Matches(msg, km.Problems) {
 			return m.drawer.Toggle()
 		}
@@ -573,18 +557,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	switch {
 	case key.Matches(msg, km.Problems) && m.noSession == nil:
-		m.side.Blur()
 		return m.drawer.Toggle()
-	case key.Matches(msg, km.Sidebar) && m.noSession == nil && len(m.stack) > 0:
-		if m.width < views.SidebarMinScreen {
-			return m.toast(toast.Info, fmt.Sprintf("The sidebar needs %d columns", views.SidebarMinScreen))
-		}
-		m.drawer.Blur()
-		m.side.Focus(views.ActiveID(m.stack))
-		return nil
-	case key.Matches(msg, km.SidebarToggle):
-		m.side.ToggleHidden()
-		return nil
 	case key.Matches(msg, km.Palette):
 		m.openPalette("", false)
 		return nil
@@ -658,7 +631,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	if m.env.Layout.Dragging {
 		// A split drag follows the mouse anywhere, and ends on release
 		// even outside the body.
-		return m.updateTop(views.ShiftMouse(msg, m.sideW, headerH))
+		return m.updateTop(views.ShiftMouse(msg, 0, headerH))
 	}
 	if click && mouse.Y == m.height-footerH {
 		return m.segmentClick(mouse.X)
@@ -666,24 +639,14 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 	if mouse.Y < headerH || mouse.Y >= m.height-footerH {
 		return nil
 	}
-	if mouse.X < m.sideW {
-		if click {
-			m.drawer.Blur()
-			return m.side.Click(mouse.Y - headerH)
-		}
-		return nil
-	}
-	if click {
-		m.side.Blur()
-	}
 	if m.drawerH > 0 && mouse.Y >= m.drawerTop {
-		m.drawer.HandleMouse(views.ShiftMouse(msg, m.sideW, 0), mouse.Y-m.drawerTop)
+		m.drawer.HandleMouse(msg, mouse.Y-m.drawerTop)
 		return nil
 	}
 	if click {
 		m.drawer.Blur()
 	}
-	return m.updateTop(views.ShiftMouse(msg, m.sideW, headerH))
+	return m.updateTop(views.ShiftMouse(msg, 0, headerH))
 }
 
 // ---- commands ---------------------------------------------------------------
@@ -820,7 +783,6 @@ func (m *Model) contextSwitched(msg switchedMsg) tea.Cmd {
 		root = views.NewProblemsView(m.env)
 	}
 	m.drawer.Refresh()
-	m.side.Rebuild()
 	cmds := []tea.Cmd{m.replaceStack(root), cancelled}
 	if msg.info.Protected {
 		cmds = append(cmds, m.toast(toast.Warn, msg.info.Context+" is a protected context: writes require retyping the resource name"))

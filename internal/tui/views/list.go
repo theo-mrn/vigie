@@ -1,7 +1,10 @@
 package views
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -332,6 +335,9 @@ func (v *ListView) reload() tea.Cmd {
 	if ds, ok := v.src.(decoratedSource); ok {
 		v.table.SetEmptyText(ds.emptyText(v.env))
 	}
+	if text := v.elsewhere(snap); text != "" {
+		v.table.SetEmptyText(text)
+	}
 	v.table.SetData(snap.Columns, snap.Rows)
 	if snap.Synced && !snap.Forbidden && snap.Err == nil {
 		v.loaded = true
@@ -342,6 +348,29 @@ func (v *ListView) reload() tea.Cmd {
 		return tea.Batch(cmd, msgs.Cmd(msgs.Spin{}))
 	}
 	return cmd
+}
+
+// elsewhere is the text of an empty list, with the namespaces that do have
+// objects of the kind ("" when the list is not empty, or not a plain one).
+func (v *ListView) elsewhere(snap engine.Snapshot) string {
+	q, ok := v.Query()
+	if !ok || !snap.Synced || len(snap.Rows) > 0 || !q.Kind.Namespaced || q.Namespace == engine.AllNamespaces ||
+		q.LabelSelector != "" || q.OwnerUID != "" || q.NodeName != "" {
+		return ""
+	}
+	text := "No " + strings.ToLower(v.title) + " in " + q.Namespace
+	counts, _ := v.env.Engine.CountByNamespace(q.Kind)
+	names := slices.SortedFunc(maps.Keys(counts), func(a, b string) int {
+		return cmp.Or(cmp.Compare(counts[b], counts[a]), cmp.Compare(a, b))
+	})
+	if len(names) == 0 {
+		return text
+	}
+	more := ""
+	if n := len(names) - 3; n > 0 {
+		names, more = names[:3], fmt.Sprintf(" +%d", n)
+	}
+	return text + "\nFound in " + strings.Join(names, ", ") + more + " (" + v.env.Keys.Namespace.Help().Key + " to switch)"
 }
 
 // syncPanel points the detail panel at the selected row.

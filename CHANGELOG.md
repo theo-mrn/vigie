@@ -4,6 +4,10 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 
 ## [Unreleased]
 
+### Retiré
+
+- **Barre latérale** : la liste prend toute la largeur, la navigation passe par `:` et `Ctrl+K`. Les touches `b` et `B` sont libres ; retirez `sidebar` et `sidebarToggle` de `keymap` si vous les aviez changées.
+
 ## [0.1.1] - 2026-12-08
 
 ### Corrigé

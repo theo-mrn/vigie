@@ -58,38 +58,18 @@ func (m *Model) Render() string {
 
 	bodyH := h - headerH - footerH
 	var body string
-	m.sideW = 0
-	if t := m.top(); t != nil && m.noSession == nil {
-		m.sideW = m.side.Width(w)
-	}
-	if m.sideW == 0 {
-		m.side.Blur()
-	}
-	m.env.Blurred = m.drawer.Focused() || m.side.Focused()
+	m.env.Blurred = m.drawer.Focused()
 	if t := m.top(); t != nil {
-		// The sidebar on the left; the problems drawer at the bottom of the
-		// main area, under the view.
-		mw := w - m.sideW
+		// The problems drawer at the bottom, under the view.
 		m.drawerH = 0
 		if !views.IsProblemsView(t) { // the full view already lists them
 			m.drawerH = m.drawer.Height(bodyH)
 		}
 		viewH := bodyH - m.drawerH
 		m.drawerTop = headerH + viewH
-		main := textutil.Fit(t.View(mw, viewH), mw, viewH)
+		body = textutil.Fit(t.View(w, viewH), w, viewH)
 		if m.drawerH > 0 {
-			main += "\n" + textutil.Fit(m.drawer.View(mw, m.drawerH), mw, m.drawerH)
-		}
-		body = main
-		if m.sideW > 0 {
-			side := strings.Split(m.side.View(m.sideW, bodyH, views.ActiveID(m.stack)), "\n")
-			lines := strings.Split(main, "\n")
-			for i := range lines {
-				if i < len(side) {
-					lines[i] = side[i] + lines[i]
-				}
-			}
-			body = strings.Join(lines, "\n")
+			body += "\n" + textutil.Fit(m.drawer.View(w, m.drawerH), w, m.drawerH)
 		}
 	} else {
 		m.drawerH = 0
@@ -271,8 +251,6 @@ func (m *Model) helpBar(w int) string {
 		}
 	case m.help:
 		bs = []key.Binding{key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "close help"))}
-	case m.side.Focused():
-		bs = append(m.side.KeyHelp(), km.Palette, km.Help)
 	case m.drawer.Focused():
 		bs = append(m.drawer.KeyHelp(), km.Palette, km.Help)
 	default:

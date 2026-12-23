@@ -8,6 +8,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -128,11 +129,21 @@ func typedList[T any, PT interface {
 	return out
 }
 
-// Count implements Engine: a cached count, or ok=false.
-func (e *engine) Count(k resource.Kind, namespace string) (int, bool) {
+// CountByNamespace implements Engine.
+func (e *engine) CountByNamespace(k resource.Kind) (map[string]int, bool) {
 	st, _ := e.current()
 	if st == nil || k.GVR.Resource == "" {
-		return 0, false
+		return nil, false
 	}
-	return st.sess.Cache().Count(st.kind(k), namespace)
+	objs, ok := st.sess.Cache().PeekList(st.kind(k), AllNamespaces)
+	if !ok {
+		return nil, false
+	}
+	counts := map[string]int{}
+	for _, o := range objs {
+		if m, err := meta.Accessor(o); err == nil {
+			counts[m.GetNamespace()]++
+		}
+	}
+	return counts, true
 }

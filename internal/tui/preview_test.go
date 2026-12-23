@@ -194,7 +194,7 @@ func TestSiteFrames(t *testing.T) {
 	s := &siteShots{t: t, dir: dir, sizes: map[string][2]int{}, film: map[string][]string{}}
 	crasher := "api-cd4dcnnpd-g5rpv"
 
-	// hero-pods: the pods screen, sidebar and problems drawer. The drawer
+	// hero-pods: the pods screen and problems drawer. The drawer
 	// gets its three rows from 27 lines up (a quarter of the body).
 	{
 		sh := newSite(t, 132, 27, "", Options{})
@@ -226,10 +226,8 @@ func TestSiteFrames(t *testing.T) {
 		sh.waitFor("Pods (")
 		sh.command("problems")
 		sh.waitFor("BackoffLimitExceeded", "Volume 93%")
-		sh.key("z") // details folded and sidebar hidden: the list takes the width
-		sh.key("B")
+		sh.key("z") // details folded: the list takes the width
 		sh.waitFor("REASON")
-		sh.waitGone("OVERVIEW")
 		s.shot("problems-full", sh)
 	}
 
@@ -335,7 +333,6 @@ func TestSiteFrames(t *testing.T) {
 		sh := newSite(t, 122, 30, "", Options{})
 		sh.waitFor("Pods (9)")
 		sh.hideDrawer()
-		sh.key("B") // sidebar hidden: charts side by side, room for the table
 		sh.command("cluster")
 		sh.waitFor("collecting since")
 		sh.key("tab")

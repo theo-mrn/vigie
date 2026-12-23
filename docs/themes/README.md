@@ -63,7 +63,7 @@ word.
 | `surface` | background of dialogs, palette and toasts |
 | `surfaceFg` | text on surfaces |
 | `canvas` | background of the main area (flat themes; `none` keeps the terminal's) |
-| `sunken` | background of the header, sidebar and bottom bars |
+| `sunken` | background of the header and bottom bars |
 | `raised` | background of secondary panels: details |
 | `keycap` | background of keys in the help bar |
 | `match` | fuzzy-match highlights |

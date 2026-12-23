@@ -234,9 +234,15 @@ func TestSubscriptionSurvivesRestartAndCoalesces(t *testing.T) {
 		t.Fatal("channel holds more than one notification")
 	}
 	// Other namespaces do not wake this subscriber.
-	drain(ch)
-	time.Sleep(20 * time.Millisecond)
-	drain(ch)
+	// client-go polls HasSynced every 100ms, so the sync notification of the
+	// restarted informer may still be on its way: let it through first.
+	for quiet := false; !quiet; {
+		select {
+		case <-ch:
+		case <-time.After(250 * time.Millisecond):
+			quiet = true
+		}
+	}
 	if _, err := kube.CoreV1().ConfigMaps("b").Create(t.Context(), &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "b", Name: "x"}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -347,5 +353,30 @@ func TestCountNeverStartsAnInformer(t *testing.T) {
 	}
 	if _, ok := c.Count(resource.Nodes, ""); ok || c.IsRunning(resource.Nodes, "") {
 		t.Fatal("count of an unwatched kind")
+	}
+}
+
+func TestPeekListAndCachedKinds(t *testing.T) {
+	kube := fake.NewClientset(pod("a", "p1", nil), pod("a", "p2", nil), pod("b", "p3", nil))
+	c := newTestCache(t, kube, Options{})
+	if objs, ok := c.PeekList(resource.Pods, "a"); ok || len(objs) != 0 {
+		t.Fatal("PeekList before sync must return false")
+	}
+	if got := c.CachedKinds(); len(got) != 0 {
+		t.Fatalf("CachedKinds before sync = %v", got)
+	}
+	if c.Running() != 0 {
+		t.Fatalf("PeekList/CachedKinds started an informer: %d running", c.Running())
+	}
+	waitFor(t, "sync", func() bool { return c.HasSynced(resource.Pods, "") })
+	for ns, want := range map[string]int{"": 3, "a": 2, "b": 1, "zz": 0} {
+		objs, ok := c.PeekList(resource.Pods, ns)
+		if !ok || len(objs) != want {
+			t.Errorf("PeekList(pods, %q) = %d, %v; want %d", ns, len(objs), ok, want)
+		}
+	}
+	kinds := c.CachedKinds()
+	if len(kinds) != 1 || kinds[0].ID() != resource.Pods.ID() {
+		t.Fatalf("CachedKinds = %v, want [pods]", kinds)
 	}
 }

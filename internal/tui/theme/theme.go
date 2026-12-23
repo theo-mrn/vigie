@@ -59,7 +59,7 @@ type palette struct {
 	headerBg, headerFg, prodBg, prodFg            spec
 	surface, surfaceFg, match                     spec
 	// canvas, sunken and raised are the background layers of a flat
-	// screen: the main area, the chrome around it (header, sidebar, bars)
+	// screen: the main area, the chrome around it (header, bars)
 	// and the secondary panels (details). keycap is behind help keys.
 	canvas, sunken, raised, keycap          spec
 	yKey, yString, yNumber, yBool, yComment spec
@@ -204,8 +204,6 @@ type Styles struct {
 
 	// Pill is the logo; TabPill the active tab (TabActive in low color).
 	Pill, TabPill lipgloss.Style
-	// Side* style the sidebar: section titles, items, the open item.
-	SideSection, SideItem, SideActive, SideCount lipgloss.Style
 	// Rail is the focus bar on the left edge of the focused flat panel.
 	Rail lipgloss.Style
 
@@ -370,10 +368,6 @@ func (t *Theme) build(p palette) {
 	}
 	s.Pill = n().Background(c(p.accent)).Foreground(c(p.headerBg)).Bold(true)
 	s.TabPill = n().Background(c(p.selBg)).Foreground(c(p.selFg)).Bold(true)
-	s.SideSection = n().Foreground(c(p.faint)).Bold(true)
-	s.SideItem = n().Foreground(c(p.muted))
-	s.SideActive = n().Foreground(c(p.fg)).Background(c(p.selBgDim)).Bold(true)
-	s.SideCount = n().Foreground(c(p.faint))
 	s.Rail = n().Foreground(c(p.accent))
 
 	s.Surface = n().Background(c(p.surface)).Foreground(c(p.surfaceFg))
@@ -428,7 +422,6 @@ func (t *Theme) build(p palette) {
 		s.TabPill = s.TabActive
 		s.KeyCap = n().Bold(true)
 		s.Pill = n().Reverse(true).Bold(true)
-		s.SideActive = n().Reverse(true)
 		s.Muted = s.Muted.Faint(t.Profile <= colorprofile.ASCII)
 	}
 }

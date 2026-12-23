@@ -158,25 +158,21 @@ func lastWarning(events []render.Row) string {
 	return strings.TrimSpace(best.Cells[2].Text + ": " + best.Cells[4].Text)
 }
 
-// Count implements engine.Engine: the fake cache holds every kind it has
-// data for (unsynced, forbidden or failing lists have no count).
-func (f *Fake) Count(k resource.Kind, namespace string) (int, bool) {
+// CountByNamespace implements engine.Engine.
+func (f *Fake) CountByNamespace(k resource.Kind) (map[string]int, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	ds := f.dataLocked()
 	if ds == nil {
-		return 0, false
+		return nil, false
 	}
 	l := ds.Lists[k.ID()]
 	if l == nil || l.Forbidden || l.Err != nil || l.Unsynced {
-		return 0, false
+		return nil, false
 	}
-	n := 0
+	counts := map[string]int{}
 	for _, o := range l.Objects {
-		if k.Namespaced && namespace != engine.AllNamespaces && o.Row.Namespace != namespace {
-			continue
-		}
-		n++
+		counts[o.Row.Namespace]++
 	}
-	return n, true
+	return counts, true
 }

@@ -74,7 +74,7 @@ var roles = []role{
 	{"surface", "background of dialogs, palette and toasts", func(p *palette) *spec { return &p.surface }},
 	{"surfaceFg", "text on surfaces", func(p *palette) *spec { return &p.surfaceFg }},
 	{"canvas", "background of the main area (flat themes; none keeps the terminal's)", func(p *palette) *spec { return &p.canvas }},
-	{"sunken", "background of the header, sidebar and bottom bars", func(p *palette) *spec { return &p.sunken }},
+	{"sunken", "background of the header and bottom bars", func(p *palette) *spec { return &p.sunken }},
 	{"raised", "background of secondary panels: details, dialogs", func(p *palette) *spec { return &p.raised }},
 	{"keycap", "background of keys in the help bar", func(p *palette) *spec { return &p.keycap }},
 	{"match", "fuzzy-match highlights", func(p *palette) *spec { return &p.match }},
