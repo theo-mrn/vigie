@@ -27,7 +27,7 @@ var templates embed.FS
 
 // GoVersion is the go directive of generated modules: the one of the
 // Vigie module, which the SDK requires.
-const GoVersion = "1.26.11"
+const GoVersion = "1.26.12"
 
 // Options configures Generate.
 type Options struct {
