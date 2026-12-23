@@ -4,6 +4,10 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 
 ## [Unreleased]
 
+### Corrigé
+
+- Plugins, sous Windows : l'écriture de `plugins.lock` n'échoue plus (« Access is denied ») quand un autre Vigie lit le fichier au même moment.
+
 ## [0.1.1] - 2026-12-08
 
 ### Corrigé
