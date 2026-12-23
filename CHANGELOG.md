@@ -8,6 +8,10 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 
 - Plugins, sous Windows : l'écriture de `plugins.lock` n'échoue plus (« Access is denied ») quand un autre Vigie lit le fichier au même moment.
 
+### Sécurité
+
+- Go 1.26.12 et `golang.org/x/net` v0.64.0 : corrige GO-2026-7052, GO-2026-7051, GO-2026-7049, GO-2026-7039 et GO-2026-7037.
+
 ## [0.1.1] - 2026-12-08
 
 ### Corrigé
