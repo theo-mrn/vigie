@@ -220,6 +220,8 @@ Toutes les écritures (les vôtres comme celles des plugins) passent par **un se
 | Scale | `S` | Deployments, StatefulSets, ReplicaSets |
 | Rollout restart | `r` | Deployments, StatefulSets, DaemonSets |
 | Port-forward | `p` | pods (liste et arrêt : `:pf`, puis `x`) |
+| Rollback | `u` | Deployments, StatefulSets, DaemonSets : choix de la révision, diff avant confirmation |
+| Pause / Resume rollout | `p` / `R` | Deployments |
 | Trigger now | `t` | CronJobs (crée un Job) |
 | Cordon / Uncordon / Drain | `C` / `U` / `D` | Nodes |
 | Copy name / Copy YAML | palette / `Y` | toute ressource |

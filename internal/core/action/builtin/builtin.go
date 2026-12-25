@@ -60,6 +60,9 @@ const (
 	IDEdit          = "resource.edit"
 	IDEditApply     = InternalPrefix + "resource.edit-apply"
 	IDShell         = "pod.shell"
+	IDRollback      = "workload.rollback"
+	IDPause         = "workload.pause"
+	IDResume        = "workload.resume"
 	IDPortForward   = "pod.port-forward"
 	IDCopyName      = "resource.copy-name"
 	IDCopyYAML      = "resource.copy-yaml"
@@ -159,6 +162,9 @@ func Register(reg action.Registry, d Deps) error {
 		&deleteForceAction{env: e},
 		&scaleAction{env: e},
 		&restartAction{env: e},
+		&rollbackAction{env: e},
+		&pauseAction{env: e, pause: true},
+		&pauseAction{env: e, pause: false},
 		&cordonAction{env: e, cordon: true},
 		&cordonAction{env: e, cordon: false},
 		&drainAction{env: e},

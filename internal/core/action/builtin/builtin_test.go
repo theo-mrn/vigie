@@ -27,9 +27,12 @@ func TestRegisterAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		IDDelete: "d", IDDeleteForce: "", IDScale: "S", IDRestart: "r", IDCordon: "C", IDUncordon: "U",
-		IDDrain: "D", IDEdit: "e", IDEditApply: "", IDShell: "s", IDPortForward: "p", IDCopyName: "",
-		IDCopyYAML: "Y", IDCopySecret: "", IDTriggerCron: "t", "cmd.stern": "",
+		IDDelete: "d", IDDeleteForce: "", IDScale: "S", IDRestart: "r",
+		IDRollback: "u", IDPause: "p", IDResume: "R",
+		IDCordon: "C", IDUncordon: "U", IDDrain: "D",
+		IDEdit: "e", IDEditApply: "", IDShell: "s",
+		IDPortForward: "p", IDCopyName: "", IDCopyYAML: "Y", IDCopySecret: "",
+		IDTriggerCron: "t", "cmd.stern": "",
 	}
 	for id, key := range want {
 		a, ok := reg.Get(id)
