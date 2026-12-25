@@ -253,17 +253,20 @@ type ProblemReport struct {
 	Unreadable []string
 }
 
-// PortForward is a running (or failed) port-forward.
+// PortForward is a running (or failed/reconnecting) port-forward.
 type PortForward struct {
-	ID         string
-	Context    string
-	Target     resource.Ref // pod or service
-	Address    string       // local listen address (127.0.0.1)
-	LocalPort  int
-	RemotePort int
-	Started    time.Time
-	Active     bool
-	Err        string
+	ID           string
+	Context      string
+	Profile      string
+	Target       resource.Ref // pod or service
+	Address      string       // local listen address (127.0.0.1)
+	LocalPort    int
+	RemotePort   int
+	Started      time.Time
+	Active       bool
+	Reconnecting bool
+	Reconnects   int
+	Err          string
 }
 
 // ContextInfo is a kubeconfig context as shown by the UI.

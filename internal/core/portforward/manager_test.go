@@ -1,11 +1,13 @@
 package portforward
 
 import (
+	"context"
 	"errors"
 	"net"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -225,4 +227,121 @@ func TestCloseStopsEverything(t *testing.T) {
 	}
 	var zero Manager // the zero value works too
 	zero.Close()
+}
+
+func TestAutoReconnectAndStopProfile(t *testing.T) {
+	var attempts atomic.Int32
+	var mu sync.Mutex
+	var first *fakeForwarder
+	var gotLocal []int
+	m := NewManager(Options{
+		NewForwarder: func(r Request, stop <-chan struct{}, ready chan struct{}) (Forwarder, error) {
+			mu.Lock()
+			gotLocal = append(gotLocal, r.LocalPort)
+			mu.Unlock()
+			n := attempts.Add(1)
+			f := &fakeForwarder{req: r, stop: stop, ready: ready, fail: make(chan error, 1)}
+			if n == 1 {
+				mu.Lock()
+				first = f
+				mu.Unlock()
+			}
+			return f, nil
+		},
+		ReadyTimeout: 2 * time.Second,
+		BackoffMin:   10 * time.Millisecond,
+		BackoffMax:   30 * time.Millisecond,
+	})
+	defer m.Close()
+
+	r := req()
+	r.LocalPort = 0
+	r.AutoReconnect = true
+	r.Profile = "dev-stack"
+	r.Resolve = func(context.Context) (Resolved, error) {
+		return Resolved{Namespace: "payments", Pod: "api-v2", RemotePort: 8080}, nil
+	}
+	info, err := m.Start(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.LocalPort == 0 || info.Profile != "dev-stack" {
+		t.Fatalf("info = %+v", info)
+	}
+	// Disconnect first tunnel; manager must reconnect on same local port with new pod.
+	mu.Lock()
+	ff := first
+	mu.Unlock()
+	ff.fail <- errors.New("pod deleted")
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		list := m.List()
+		if len(list) == 1 && list[0].Active && list[0].Reconnects == 1 && list[0].Pod == "api-v2" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for reconnect: %+v", list)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	if len(gotLocal) < 2 || gotLocal[1] != info.LocalPort {
+		mu.Unlock()
+		t.Fatalf("expected reconnect on local port %d, got %v", info.LocalPort, gotLocal)
+	}
+	mu.Unlock()
+	if n := m.StopProfile("dev-stack"); n != 1 {
+		t.Fatalf("StopProfile = %d, want 1", n)
+	}
+	if got := m.List(); len(got) != 0 {
+		t.Fatalf("expected empty list after StopProfile, got %+v", got)
+	}
+}
+
+func TestAutoReconnectStopDuringBackoff(t *testing.T) {
+	var mu sync.Mutex
+	var first *fakeForwarder
+	m := NewManager(Options{
+		NewForwarder: func(r Request, stop <-chan struct{}, ready chan struct{}) (Forwarder, error) {
+			f := &fakeForwarder{req: r, stop: stop, ready: ready, fail: make(chan error, 1)}
+			mu.Lock()
+			first = f
+			mu.Unlock()
+			return f, nil
+		},
+		ReadyTimeout: time.Second,
+		BackoffMin:   5 * time.Second,
+		BackoffMax:   10 * time.Second,
+	})
+	defer m.Close()
+	r := req()
+	r.AutoReconnect = true
+	info, err := m.Start(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	ff := first
+	mu.Unlock()
+	ff.fail <- errors.New("lost")
+	deadline := time.Now().Add(time.Second)
+	for {
+		list := m.List()
+		if len(list) == 1 && list[0].Reconnecting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected reconnecting state, got %+v", list)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	// Local port must stay reserved while reconnecting.
+	r2 := req()
+	r2.LocalPort = info.LocalPort
+	if _, err := m.Start(r2); !errors.Is(err, ErrPortInUse) {
+		t.Fatalf("expected ErrPortInUse during reconnect, got %v", err)
+	}
+	if err := m.Stop(info.ID); err != nil {
+		t.Fatal(err)
+	}
 }

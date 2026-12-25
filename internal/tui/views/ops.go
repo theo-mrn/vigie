@@ -69,6 +69,11 @@ func loadPortForwards(v *TableView) tableData {
 	for _, pf := range pfs {
 		status, h := "active", render.HealthOK
 		switch {
+		case pf.Reconnecting:
+			status, h = fmt.Sprintf("reconnecting (#%d)", pf.Reconnects+1), render.HealthWarn
+			if pf.Err != "" {
+				status += ": " + pf.Err
+			}
 		case pf.Err != "":
 			status, h = "error: "+pf.Err, render.HealthBad
 		case !pf.Active:
@@ -83,6 +88,9 @@ func loadPortForwards(v *TableView) tableData {
 		target := kindShort(pf.Target.Kind) + "/" + pf.Target.Name
 		if pf.Target.Namespace != "" {
 			target = pf.Target.Namespace + "/" + target
+		}
+		if pf.Profile != "" {
+			target += " [" + pf.Profile + "]"
 		}
 		age := render.Cell{Text: render.FormatAge(pf.Started, now), Time: pf.Started}
 		rows = append(rows, rowOf(pf.ID, "", target, h,

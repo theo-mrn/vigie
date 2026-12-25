@@ -85,9 +85,9 @@ func (e *engine) PortForwards() []PortForward {
 	out := make([]PortForward, 0, len(infos))
 	for _, i := range infos {
 		out = append(out, PortForward{
-			ID: i.ID, Context: i.Context, Target: i.Target, Address: i.Address,
+			ID: i.ID, Context: i.Context, Profile: i.Profile, Target: i.Target, Address: i.Address,
 			LocalPort: i.LocalPort, RemotePort: i.RemotePort, Started: i.Started,
-			Active: i.Active, Err: i.Err,
+			Active: i.Active, Reconnecting: i.Reconnecting, Reconnects: i.Reconnects, Err: i.Err,
 		})
 	}
 	return out
