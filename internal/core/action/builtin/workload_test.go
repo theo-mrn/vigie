@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -9,8 +10,10 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	k8stesting "k8s.io/client-go/testing"
 
@@ -100,6 +103,43 @@ func TestScaleForbidden(t *testing.T) {
 	forbid(f.c.Kube, "update", "deployments", "")
 	_, err := f.run(IDScale, target(f.kind(resource.Deployments), map[string]string{"replicas": "4"}, ref("payments", "api")))
 	wantErrContains(t, err, "forbidden: you cannot scale deployments in payments")
+}
+
+// A status update between the read and the write is not a reason to give up;
+// someone else changing the count is.
+func TestScaleConflict(t *testing.T) {
+	for name, tt := range map[string]struct {
+		other   int32 // count found after the conflict
+		updates int
+		err     string
+	}{
+		"status only":   {other: 3, updates: 1},
+		"count changed": {other: 7, err: "was modified meanwhile"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, []runtime.Object{deployment("payments", "api", 3)}, nil)
+			replicas, updates := int32(3), []int32{}
+			scaleReactors(f, &replicas, &updates)
+			conflicts := 0
+			f.c.Kube.PrependReactor("update", "deployments", func(a k8stesting.Action) (bool, runtime.Object, error) {
+				if a.GetSubresource() != "scale" || conflicts > 0 {
+					return false, nil, nil
+				}
+				conflicts++
+				replicas = tt.other
+				return true, nil, apierrors.NewConflict(schema.GroupResource{Group: "apps", Resource: "deployments"}, "api", errors.New("modified"))
+			})
+			_, err := f.run(IDScale, target(f.kind(resource.Deployments), map[string]string{"replicas": "5"}, ref("payments", "api")))
+			if tt.err != "" {
+				wantErrContains(t, err, tt.err)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if conflicts != 1 || len(updates) != tt.updates {
+				t.Fatalf("conflicts = %d, updates = %v", conflicts, updates)
+			}
+		})
+	}
 }
 
 func TestScaleApplies(t *testing.T) {

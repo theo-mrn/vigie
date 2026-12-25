@@ -10,6 +10,7 @@ import (
 	"time"
 
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -101,14 +102,33 @@ func (a *scaleAction) Run(ctx context.Context, t action.Target) (action.Result, 
 	if p.from == p.to {
 		return action.Result{Message: fmt.Sprintf("%s %s already has %s", kindLabel(t.Kind), refLabel(r), plural(int(p.to), "replica"))}, nil
 	}
-	sc := p.scale.DeepCopy()
-	sc.Spec.Replicas = p.to // sc keeps its resourceVersion: optimistic concurrency
 	rctx, cancel := withTimeout(ctx)
 	defer cancel()
-	if err := updateScale(rctx, sess, t.Kind, r, sc); err != nil {
+	if err := applyScale(rctx, sess, t.Kind, r, p); err != nil {
 		return action.Result{}, friendly(err, op{verb: "scale", resource: t.Kind.GVR.Resource, namespace: r.Namespace, name: r.Name})
 	}
 	return action.Result{Message: fmt.Sprintf("Scaled %s %s: %d → %d replicas", kindLabel(t.Kind), refLabel(r), p.from, p.to)}, nil
+}
+
+// applyScale writes the new count with optimistic concurrency. During a
+// rollout the controller keeps updating the status, which also conflicts: such
+// a conflict is retried as long as the count is still the one p started from.
+func applyScale(ctx context.Context, sess *cluster.Session, k resource.Kind, r resource.Ref, p scalePlan) error {
+	const attempts = 5
+	sc := p.scale
+	for i := 1; ; i++ {
+		next := sc.DeepCopy()
+		next.Spec.Replicas = p.to
+		err := updateScale(ctx, sess, k, r, next)
+		if !apierrors.IsConflict(err) || i == attempts {
+			return err
+		}
+		fresh, getErr := getScale(ctx, sess, k, r)
+		if getErr != nil || fresh.UID != sc.UID || fresh.Spec.Replicas != p.from {
+			return err
+		}
+		sc = fresh
+	}
 }
 
 // parseReplicas parses "5", "+2", "-1" or "current".
