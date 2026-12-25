@@ -167,11 +167,13 @@ func (p *DetailPanel) Update(msg tea.Msg) tea.Cmd {
 // HandleKey handles a key when the panel has focus.
 func (p *DetailPanel) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	km := p.env.Keys
-	switch {
-	case key.Matches(msg, km.NextTab), msg.String() == "right":
-		return true, p.StepTab(1)
-	case key.Matches(msg, km.PrevTab), msg.String() == "left":
-		return true, p.StepTab(-1)
+	if !p.Capturing() {
+		switch {
+		case key.Matches(msg, km.NextTab), msg.String() == "right":
+			return true, p.StepTab(1)
+		case key.Matches(msg, km.PrevTab), msg.String() == "left":
+			return true, p.StepTab(-1)
+		}
 	}
 	if in := p.inst(p.active); in != nil {
 		return in.HandleKey(msg)
@@ -248,44 +250,37 @@ func (p *DetailPanel) View(w, h int, focused bool, grip panel.Grip) string {
 	if th.Flat {
 		sep, sepW, active = " ", 1, s.TabPill
 	}
-	full := 0
+	widths := make([]int, len(ts))
+	idx := 0
 	for i, t := range ts {
-		full += tabLabelWidth(th, t, t.ID() == p.active)
-		if i > 0 {
-			full += sepW
+		widths[i] = tabLabelWidth(th, t, t.ID() == p.active)
+		if t.ID() == p.active {
+			idx = i
 		}
 	}
-	maxBar := w - 6
-	if full <= maxBar {
-		for i, t := range ts {
-			if i > 0 {
-				bar.WriteString(sep)
-				x += sepW
-			}
-			st := s.TabInactive
-			if t.ID() == p.active {
-				st = active
-			}
-			bar.WriteString(tabLabel(th, t, st, t.ID() == p.active))
-			tw := tabLabelWidth(th, t, t.ID() == p.active)
-			p.spans = append(p.spans, tabSpan{x0: x, x1: x + tw, id: t.ID()})
-			x += tw
+	lo, hi := tabWindow(widths, sepW, idx, w-6)
+	if lo > 0 { // an arrow stands for the tabs hidden on its side
+		bar.WriteString(s.Faint.Render("‹ "))
+		p.spans = append(p.spans, tabSpan{x0: x, x1: x + tabArrowW, id: ts[lo-1].ID()})
+		x += tabArrowW
+	}
+	for i := lo; i < hi; i++ {
+		t := ts[i]
+		if i > lo {
+			bar.WriteString(sep)
+			x += sepW
 		}
-	} else {
-		// Not enough room: the active tab between arrows.
-		idx := 0
-		for i, t := range ts {
-			if t.ID() == p.active {
-				idx = i
-			}
+		st := s.TabInactive
+		if i == idx {
+			st = active
 		}
-		if len(ts) > 0 {
-			bar.WriteString(s.Faint.Render("‹ ") + tabLabel(th, ts[idx], active, true) + s.Faint.Render(" ›"))
-			prev, next := ts[(idx-1+len(ts))%len(ts)].ID(), ts[(idx+1)%len(ts)].ID()
-			p.spans = append(p.spans, tabSpan{x0: x, x1: x + 2, id: prev})
-			x += 2 + tabLabelWidth(th, ts[idx], true)
-			p.spans = append(p.spans, tabSpan{x0: x, x1: x + 2, id: next})
-		}
+		bar.WriteString(tabLabel(th, t, st, i == idx))
+		p.spans = append(p.spans, tabSpan{x0: x, x1: x + widths[i], id: t.ID()})
+		x += widths[i]
+	}
+	if hi < len(ts) {
+		bar.WriteString(s.Faint.Render(" ›"))
+		p.spans = append(p.spans, tabSpan{x0: x, x1: x + tabArrowW, id: ts[hi].ID()})
 	}
 	right := ""
 	if p.target.Valid {
@@ -305,6 +300,39 @@ func (p *DetailPanel) View(w, h int, focused bool, grip panel.Grip) string {
 		Width: w, Height: h, Title: bar.String(), Right: right, Footer: footer,
 		Focused: focused, Body: body, Grip: grip, Tint: theme.TintRaised,
 	})
+}
+
+// tabArrowW is the width of "‹ " and " ›".
+const tabArrowW = 2
+
+// tabWindow returns the range [lo, hi) of tabs shown in room columns: all of
+// them when they fit, else the first ones, shifted just enough to the right
+// to keep the active tab visible. The active tab is always in the range.
+func tabWindow(widths []int, sepW, active, room int) (lo, hi int) {
+	n := len(widths)
+	if n == 0 {
+		return 0, 0
+	}
+	for lo = 0; ; lo++ {
+		used := widths[lo]
+		if lo > 0 {
+			used += tabArrowW
+		}
+		for hi = lo + 1; hi < n; hi++ {
+			next := used + sepW + widths[hi]
+			need := next
+			if hi < n-1 {
+				need += tabArrowW
+			}
+			if need > room {
+				break
+			}
+			used = next
+		}
+		if active < hi || lo == active {
+			return lo, hi
+		}
+	}
 }
 
 // tabLabel is a tab's title in the tab bar; a contributed tab carries a

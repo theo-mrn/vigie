@@ -111,6 +111,9 @@ type Engine interface {
 	Containers(ref resource.Ref) Snapshot
 	// Events lists the events whose involvedObject is ref, newest first (from cache).
 	Events(ref resource.Ref) Snapshot
+	// Revisions returns the rollout revision history of a Deployment,
+	// StatefulSet, or DaemonSet (from cache).
+	Revisions(ref resource.Ref) RevisionHistory
 
 	// Details returns the structured details of one object (from cache).
 	Details(ref resource.Ref) (render.Details, error)
@@ -217,6 +220,14 @@ type Metrics struct {
 	// 0 when unset.
 	CPURequestMilli, CPULimitMilli int64
 	MemRequestBytes, MemLimitBytes int64
+}
+
+// RevisionHistory is the result of Engine.Revisions.
+type RevisionHistory struct {
+	Synced    bool
+	Forbidden bool
+	Err       error
+	Items     []render.Revision
 }
 
 // SecurityReport is the security overview of a scope.

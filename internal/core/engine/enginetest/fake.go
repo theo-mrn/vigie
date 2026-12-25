@@ -106,6 +106,8 @@ type Dataset struct {
 	// real detector words it (status, message, since), instead of the one
 	// derived from unhealthy rows. Filtered by namespace like the engine.
 	Problems []problems.Problem
+	// RevisionsData holds optional revision histories returned by Revisions.
+	RevisionsData map[resource.Ref][]render.Revision
 }
 
 // NewDataset returns an empty dataset holding the built-in kinds.
@@ -557,6 +559,20 @@ func (f *Fake) Events(ref resource.Ref) engine.Snapshot {
 		snap.Rows = slices.Clone(o.Events)
 	}
 	return snap
+}
+
+// Revisions implements engine.Engine.
+func (f *Fake) Revisions(ref resource.Ref) engine.RevisionHistory {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ds := f.dataLocked()
+	if ds == nil {
+		return engine.RevisionHistory{Err: engine.ErrNoSession}
+	}
+	return engine.RevisionHistory{
+		Synced: true,
+		Items:  slices.Clone(ds.RevisionsData[ref]),
+	}
 }
 
 // Details implements engine.Engine.
