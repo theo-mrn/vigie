@@ -24,6 +24,7 @@ import (
 
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/engine"
+	"github.com/theo-mrn/vigie/internal/core/graph"
 	"github.com/theo-mrn/vigie/internal/core/problems"
 	"github.com/theo-mrn/vigie/internal/core/render"
 	"github.com/theo-mrn/vigie/internal/core/resource"
@@ -108,6 +109,8 @@ type Dataset struct {
 	Problems []problems.Problem
 	// RevisionsData holds optional revision histories returned by Revisions.
 	RevisionsData map[resource.Ref][]render.Revision
+	// UsedByData holds optional reverse references returned by UsedBy.
+	UsedByData map[resource.Ref][]graph.Reference
 }
 
 // NewDataset returns an empty dataset holding the built-in kinds.
@@ -572,6 +575,20 @@ func (f *Fake) Revisions(ref resource.Ref) engine.RevisionHistory {
 	return engine.RevisionHistory{
 		Synced: true,
 		Items:  slices.Clone(ds.RevisionsData[ref]),
+	}
+}
+
+// UsedBy implements engine.Engine.
+func (f *Fake) UsedBy(ref resource.Ref) engine.UsedByResult {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ds := f.dataLocked()
+	if ds == nil {
+		return engine.UsedByResult{Err: engine.ErrNoSession}
+	}
+	return engine.UsedByResult{
+		Synced:     true,
+		References: slices.Clone(ds.UsedByData[ref]),
 	}
 }
 
