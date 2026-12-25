@@ -574,6 +574,11 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, km.Palette):
 		m.openPalette("", false)
 		return nil
+	case key.Matches(msg, km.Find) && m.noSession == nil:
+		if _, ok := m.top().(*views.FindView); !ok {
+			return m.update(msgs.OpenView{ID: views.ViewFind})
+		}
+		return nil
 	case key.Matches(msg, km.Command):
 		m.openPalette("", true)
 		return nil

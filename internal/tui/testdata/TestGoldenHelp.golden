@@ -18,12 +18,12 @@
 ▏    ▏ Global                      Logs                        Security                                                 
 ▏    ▏ ^K          palette         /           search          !           security of sel…                             
 ▏    ▏ :           command         n           next match      i           scan images                                  
-▏    ▏ n           namespace       N           prev match      R           reveal secret k…                             
-▏ +5 ▏ c           context         &           regex filter    x           stop port-forwa…                        nes  
-  Pro▏ P           problems        space       pause                                                               iew  
-     ▏ ?           help            G           follow                                                              NCE  
-  ▌✗ ▏ q           quit            p           previous                                                             3d  
-   ◐ ▏                             t           timestamps                                                          00d  
+▏    ▏ ^F          find            N           prev match      R           reveal secret k…                             
+▏ +5 ▏ n           namespace       &           regex filter    x           stop port-forwa…                        nes  
+  Pro▏ c           context         space       pause                                                               iew  
+     ▏ P           problems        G           follow                                                              NCE  
+  ▌✗ ▏ ?           help            p           previous                                                             3d  
+   ◐ ▏ q           quit            t           timestamps                                                          00d  
    ◐ ▏                             w           wrap                                                                21d  
      ▏                                                                                                                  
  ◈ 5 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem +1 more    

@@ -6,6 +6,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 
 ### Ajouté
 
+- **Recherche** : `:find` / `Ctrl+F` cherche un nom, une image, une IP ou une clé dans tout le cache, sans appel à l'API. Dans les logs, le filtre reste sur `&` seul.
 - **Interventions** : conteneur de debug éphémère et pod de debug sur un nœud, copie de fichiers depuis ou vers un pod, rollback avec diff de révision, pause et reprise d'un rollout. L'aperçu d'un drain signale les PDB bloquants.
 - **Port-forward** : profils nommés par contexte, reconnexion automatique.
 

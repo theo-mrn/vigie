@@ -166,6 +166,7 @@ Si votre RBAC interdit de lister une ressource, la vue le dit clairement (« for
 | Tapez | Pour |
 |---|---|
 | `:po`, `:deploy`, `:svc`, `:ns`… | ouvrir une ressource (alias k9s) |
+| `:find` | recherche dans tout le cache (aussi `Ctrl+F`) |
 | `:security` | vue « Security overview » |
 | `:can` | « My permissions » (ce que vous pouvez faire) |
 | `:who` | « Who can… » |
@@ -184,6 +185,10 @@ Vos propres alias se déclarent dans `config.yaml` (`aliases: { dp: deployments 
 - **Sélection multiple** : `Space` marque une ligne, `Ctrl+Space` efface les marques. Les actions s'appliquent alors aux lignes marquées.
 - `w` affiche les colonnes « wide » (comme `kubectl -o wide`).
 
+### Chercher partout : `:find`
+
+`Ctrl+F` (ou `:find`) cherche dans **tous les types déjà en cache** : un nom, une image (`nginx:1.25`), une IP de pod ou de Service, une clé de ConfigMap ou de Secret, une annotation. `Entrée` ouvre l'objet. Aucune requête n'est faite : un type jamais ouvert n'est pas couvert.
+
 ## Le panneau de détail
 
 Onglets (`[` / `]` ou `Shift+Tab`) : **Details** (champs structurés, liens cliquables vers le namespace, le contrôleur, le nœud, le ServiceAccount), **YAML** (coloré, secrets masqués), **Describe** (comme `kubectl describe`, chargé à la demande), **Events** (events de cet objet, du plus récent au plus ancien), **Logs**, **Security** (findings de l'objet et vulnérabilités de ses images).
@@ -198,7 +203,7 @@ Onglets (`[` / `]` ou `Shift+Tab`) : **Details** (champs structurés, liens cliq
 |---|---|
 | `Space` | pause / reprise (le flux continue d'être lu) |
 | `/` | rechercher, puis `n` / `N` pour la correspondance suivante / précédente |
-| `&` ou `Ctrl+F` | filtre par expression régulière |
+| `&` | filtre par expression régulière |
 | `p` | instance précédente du conteneur (après un crash) |
 | `t` | horodatages |
 | `w` | retour à la ligne |
@@ -367,6 +372,7 @@ Valeurs par défaut ; chaque nom (première colonne) se reconfigure dans `config
 | `yaml` | `y` | onglet YAML |
 | `logs` | `l` | logs |
 | `security` | `!` | onglet Security |
+| `find` | `Ctrl+F` | recherche dans tout le cache |
 | `namespace` | `n` | changer de namespace |
 | `context` | `c` | changer de contexte |
 | `problems` | `P` | tiroir des problèmes : focus, puis masquer |
@@ -378,7 +384,7 @@ Valeurs par défaut ; chaque nom (première colonne) se reconfigure dans `config
 | `help` | `?` | aide complète |
 | `quit` | `q` `Ctrl+C` | quitter (`Ctrl+C` quitte toujours) |
 | `logPause` | `Space` | logs : pause |
-| `logFilter` | `&` `Ctrl+F` | logs : filtre regex |
+| `logFilter` | `&` | logs : filtre regex |
 | `logNext` / `logPrev` | `n` / `N` | logs : correspondance suivante / précédente |
 | `logTimestamps` | `t` | logs : horodatages |
 | `logWrap` | `w` | logs : retour à la ligne |
