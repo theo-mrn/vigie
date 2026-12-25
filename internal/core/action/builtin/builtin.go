@@ -63,6 +63,7 @@ const (
 	IDShell         = "pod.shell"
 	IDPodDebug      = "pod.debug"
 	IDNodeDebug     = "node.debug"
+	IDPodCP         = "pod.cp"
 	IDRollback      = "workload.rollback"
 	IDPause         = "workload.pause"
 	IDResume        = "workload.resume"
@@ -198,6 +199,7 @@ func Register(reg action.Registry, d Deps) error {
 		&editApplyAction{env: e, store: edits},
 		&shellAction{env: e},
 		&podDebugAction{env: e},
+		&podCPAction{env: e},
 		&copyNameAction{},
 		&copyYAMLAction{env: e},
 		&copySecretAction{env: e},

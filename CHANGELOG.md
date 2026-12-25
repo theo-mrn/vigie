@@ -4,6 +4,10 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 
 ## [Unreleased]
 
+### Ajouté
+
+- **Interventions** : conteneur de debug éphémère et pod de debug sur un nœud, copie de fichiers depuis ou vers un pod, rollback avec diff de révision, pause et reprise d'un rollout. L'aperçu d'un drain signale les PDB bloquants.
+
 ### Corrigé
 
 - Plugins, sous Windows : l'écriture de `plugins.lock` n'échoue plus (« Access is denied ») quand un autre Vigie lit le fichier au même moment.

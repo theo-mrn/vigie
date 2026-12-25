@@ -218,6 +218,7 @@ Toutes les écritures (les vôtres comme celles des plugins) passent par **un se
 | Edit | `e` | ouvre l'objet dans `$EDITOR`, montre le diff, applique en server-side apply après confirmation |
 | Shell | `s` | pods (choix du conteneur) |
 | Debug container / Debug node | `x` | pods : conteneur éphémère avec vos outils, utile pour une image distroless ; nodes : pod de debug sur le nœud, supprimé à la sortie |
+| Copy files | palette | pods : copie un fichier ou un dossier depuis ou vers un conteneur (qui doit fournir `tar`) |
 | Scale | `S` | Deployments, StatefulSets, ReplicaSets |
 | Rollout restart | `r` | Deployments, StatefulSets, DaemonSets |
 | Port-forward | `p` | pods (liste et arrêt : `:pf`, puis `x`) |
