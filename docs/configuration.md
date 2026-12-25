@@ -68,6 +68,7 @@ Politique attachée aux contextes du kubeconfig. Chaque clé est un **nom exact*
 | `contexts.<nom>.protected` | non défini (faux) | Contexte protégé : en-tête rouge et badge `PROD`, confirmation en **retapant le nom** de la ressource, **aucune action destructrice en lot**. |
 | `contexts.<nom>.readonly` | non défini (faux) | Aucune action d'écriture sur ce contexte (badge `READ-ONLY`). |
 | `contexts.<nom>.labels` | `{}` | Labels libres. `env: prod` ou `env: production` (insensible à la casse) rend le contexte **protégé**, quoi que dise `protected`. |
+| `contexts.<nom>.portForwardProfiles` | `{}` | Groupes de port-forwards à lancer ensemble (ci-dessous). |
 
 **Motifs glob** : `*` (n'importe quelle suite de caractères, **y compris `/`**, pour les ARN EKS du type `arn:aws:eks:eu-west-1:123456789012:cluster/prod`), `?` (un caractère), `[abc]`, `[a-z]` ; `\` échappe un caractère spécial. Mettez les motifs entre guillemets en YAML.
 
@@ -92,6 +93,19 @@ contexts:
 ```
 
 `--readonly` en ligne de commande s'ajoute à tout cela : il rend **tous** les contextes en lecture seule, sans exception.
+
+### Profils de port-forward
+
+```yaml
+contexts:
+  "kind-*":
+    portForwardProfiles:
+      dev-stack:             # minuscules, chiffres, « - »
+        - { namespace: payments, name: api, localPort: 8080, remotePort: http }
+        - { namespace: payments, kind: pod, name: db-0, localPort: 5432, remotePort: 5432 }
+```
+
+`kind` vaut `service` (défaut) ou `pod`. `remotePort` accepte un numéro ou un nom de port. Un même `localPort` ne peut pas servir deux fois dans un profil. Le profil se lance et s'arrête depuis la palette.
 
 ## `kubeconfig`
 

@@ -90,13 +90,25 @@ func (u UI) IsBuiltinTheme() bool { return isBuiltinTheme(u.Theme) }
 // Refresh returns RefreshMs as a duration.
 func (u UI) Refresh() time.Duration { return time.Duration(u.RefreshMs) * time.Millisecond }
 
+// PortForwardEntry describes one tunnel inside a context port-forward profile.
+// RemotePort is stored as a string so both numeric ports (8080) and named
+// container/service ports ("http") are accepted in YAML.
+type PortForwardEntry struct {
+	Namespace  string `yaml:"namespace"`
+	Kind       string `yaml:"kind"` // service | svc | pod | po (default: service)
+	Name       string `yaml:"name"`
+	LocalPort  int    `yaml:"localPort"`
+	RemotePort string `yaml:"remotePort"`
+}
+
 // ContextConfig is the policy attached to a kubeconfig context name or to a
 // glob pattern ("kind-*"). Nil booleans are unset, so that a more specific
 // entry can override a broader one in either direction.
 type ContextConfig struct {
-	Protected *bool             `yaml:"protected"`
-	ReadOnly  *bool             `yaml:"readonly"`
-	Labels    map[string]string `yaml:"labels"`
+	Protected           *bool                         `yaml:"protected"`
+	ReadOnly            *bool                         `yaml:"readonly"`
+	Labels              map[string]string             `yaml:"labels"`
+	PortForwardProfiles map[string][]PortForwardEntry `yaml:"portForwardProfiles"`
 }
 
 // Kubeconfig configures the discovery of kubeconfig files besides the main

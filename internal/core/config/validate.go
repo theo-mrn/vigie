@@ -122,6 +122,45 @@ func (v *validator) contexts(m map[string]ContextConfig) {
 				v.add(joinField(key, "labels"), "label keys must not be empty")
 			}
 		}
+		v.portForwardProfiles(joinField(key, "portForwardProfiles"), m[name].PortForwardProfiles)
+	}
+}
+
+func (v *validator) portForwardProfiles(prefix string, profiles map[string][]PortForwardEntry) {
+	for _, prof := range sortedKeys(profiles) {
+		pkey := joinMapKey(prefix, prof)
+		if !validID(prof) {
+			v.add(pkey, fmt.Sprintf("invalid profile name %q (use lower-case letters, digits and '-')", prof))
+		}
+		entries := profiles[prof]
+		if len(entries) == 0 {
+			v.add(pkey, "profile must contain at least one entry")
+			continue
+		}
+		seenLocal := map[int]bool{}
+		for i, e := range entries {
+			ekey := joinIndex(pkey, i)
+			if strings.TrimSpace(e.Name) == "" {
+				v.add(joinField(ekey, "name"), "must not be empty")
+			}
+			switch strings.ToLower(strings.TrimSpace(e.Kind)) {
+			case "", "service", "svc", "pod", "po":
+			default:
+				v.add(joinField(ekey, "kind"), fmt.Sprintf("invalid kind %q (want service, svc, pod or po)", e.Kind))
+			}
+			if e.LocalPort < 0 || e.LocalPort > 65535 {
+				v.add(joinField(ekey, "localPort"), fmt.Sprintf("must be between 0 and 65535, got %d", e.LocalPort))
+			} else if e.LocalPort > 0 {
+				if seenLocal[e.LocalPort] {
+					v.add(joinField(ekey, "localPort"), fmt.Sprintf("duplicate local port %d in profile %q", e.LocalPort, prof))
+				}
+				seenLocal[e.LocalPort] = true
+			}
+			rp := strings.TrimSpace(e.RemotePort)
+			if rp == "" || strings.ContainsAny(e.RemotePort, " \t\n\r") {
+				v.add(joinField(ekey, "remotePort"), "must be a non-empty port number or name without whitespace")
+			}
+		}
 	}
 }
 

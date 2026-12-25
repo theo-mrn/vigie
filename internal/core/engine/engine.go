@@ -141,6 +141,12 @@ type Engine interface {
 	PortForwards() []PortForward
 	// StopPortForward stops one port-forward by ID.
 	StopPortForward(id string) error
+	// PortForwardProfiles returns the port-forward profiles configured for the active context.
+	PortForwardProfiles() []PortForwardProfileSpec
+	// StartPortForwardProfile starts every tunnel in the named profile with auto-reconnect.
+	StartPortForwardProfile(ctx context.Context, name string) ([]PortForward, error)
+	// StopPortForwardProfile stops every tunnel belonging to the named profile.
+	StopPortForwardProfile(name string) int
 
 	// SecretValue fetches one Secret value from the API server on explicit
 	// user request (never from cache; never logged) (§7.4).
@@ -251,6 +257,21 @@ type ProblemReport struct {
 	// Unreadable are the kinds RBAC does not let us list in this scope
 	// ("Nodes", "Events"): problems there are unknown, not absent.
 	Unreadable []string
+}
+
+// PortForwardEntrySpec describes one tunnel inside a PortForwardProfileSpec.
+type PortForwardEntrySpec struct {
+	Namespace  string
+	Kind       string // service | pod
+	Name       string
+	LocalPort  int
+	RemotePort string
+}
+
+// PortForwardProfileSpec describes a named bundle of port-forwards for a context.
+type PortForwardProfileSpec struct {
+	Name    string
+	Entries []PortForwardEntrySpec
 }
 
 // PortForward is a running (or failed/reconnecting) port-forward.

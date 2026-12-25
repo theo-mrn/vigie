@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync/atomic"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
@@ -101,13 +102,37 @@ func buildApp(ctx context.Context, o options) (*app, error) {
 		Context:            o.context,
 		Namespace:          o.namespace,
 		ContextPolicy:      a.cfg.ContextPolicy(),
-		ReadOnly:           o.readonly,
-		Actions:            a.actions,
-		Executor:           exec,
-		CacheIdleTTL:       cfg.Cache.IdleTTL,
-		SessionIdleTTL:     cfg.Cache.SessionIdleTTL,
-		LogBufferLines:     cfg.Logs.BufferLines,
-		Metrics:            engine.MetricsOptions{Interval: cfg.UI.MetricsInterval, Background: true},
+		PortForwardProfiles: func(name string) []engine.PortForwardProfileSpec {
+			cs := a.cfg.Get().Context(name)
+			if len(cs.PortForwardProfiles) == 0 {
+				return nil
+			}
+			names := make([]string, 0, len(cs.PortForwardProfiles))
+			for k := range cs.PortForwardProfiles {
+				names = append(names, k)
+			}
+			sort.Strings(names)
+			out := make([]engine.PortForwardProfileSpec, 0, len(names))
+			for _, n := range names {
+				entries := cs.PortForwardProfiles[n]
+				specs := make([]engine.PortForwardEntrySpec, len(entries))
+				for i, en := range entries {
+					specs[i] = engine.PortForwardEntrySpec{
+						Namespace: en.Namespace, Kind: en.Kind, Name: en.Name,
+						LocalPort: en.LocalPort, RemotePort: en.RemotePort,
+					}
+				}
+				out = append(out, engine.PortForwardProfileSpec{Name: n, Entries: specs})
+			}
+			return out
+		},
+		ReadOnly:       o.readonly,
+		Actions:        a.actions,
+		Executor:       exec,
+		CacheIdleTTL:   cfg.Cache.IdleTTL,
+		SessionIdleTTL: cfg.Cache.SessionIdleTTL,
+		LogBufferLines: cfg.Logs.BufferLines,
+		Metrics:        engine.MetricsOptions{Interval: cfg.UI.MetricsInterval, Background: true},
 		Security: engine.SecurityOptions{
 			AllowedRegistries: cfg.Security.AllowedRegistries,
 			ExcludeNamespaces: cfg.Security.ExcludeNamespaces,

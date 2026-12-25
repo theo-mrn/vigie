@@ -14,8 +14,9 @@ type ContextSettings struct {
 	Labels map[string]string
 	// Protected is true when a matching entry sets protected: true or when
 	// the effective labels carry env=prod or env=production (§7.5).
-	Protected bool
-	ReadOnly  bool
+	Protected           bool
+	ReadOnly            bool
+	PortForwardProfiles map[string][]PortForwardEntry
 }
 
 // globSlash stands for '/' while matching, so that '*' also spans the
@@ -62,6 +63,14 @@ func (c *Config) Context(name string) ContextSettings {
 		}
 		if cc.ReadOnly != nil {
 			readOnly = *cc.ReadOnly
+		}
+		if len(cc.PortForwardProfiles) > 0 {
+			if s.PortForwardProfiles == nil {
+				s.PortForwardProfiles = map[string][]PortForwardEntry{}
+			}
+			for prof, entries := range cc.PortForwardProfiles {
+				s.PortForwardProfiles[prof] = slices.Clone(entries)
+			}
 		}
 	}
 	for _, g := range globs {

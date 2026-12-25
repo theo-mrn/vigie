@@ -469,3 +469,49 @@ func TestKubeconfigSection(t *testing.T) {
 		t.Fatalf("bad glob: %v", err)
 	}
 }
+
+func TestPortForwardProfilesConfig(t *testing.T) {
+	raw := `
+contexts:
+  "kind-*":
+    portForwardProfiles:
+      dev-stack:
+        - namespace: pay
+          kind: service
+          name: api
+          localPort: 8080
+          remotePort: http
+        - namespace: pay
+          name: db
+          localPort: 5432
+          remotePort: 5432
+  kind-local:
+    portForwardProfiles:
+      dev-stack:
+        - namespace: pay
+          kind: pod
+          name: api-0
+          localPort: 9090
+          remotePort: 8080
+`
+	cfg, err := Parse([]byte(raw), "config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := cfg.Context("kind-local")
+	if len(cs.PortForwardProfiles["dev-stack"]) != 1 || cs.PortForwardProfiles["dev-stack"][0].LocalPort != 9090 {
+		t.Fatalf("exact match must override glob profile, got %+v", cs.PortForwardProfiles)
+	}
+	// Duplicate localPort rejected.
+	bad := `
+contexts:
+  dev:
+    portForwardProfiles:
+      dup:
+        - { name: a, localPort: 8080, remotePort: 8080 }
+        - { name: b, localPort: 8080, remotePort: 8080 }
+`
+	if _, err := Parse([]byte(bad), "config.yaml"); err == nil || !strings.Contains(err.Error(), "duplicate local port") {
+		t.Fatalf("expected duplicate local port error, got %v", err)
+	}
+}

@@ -53,6 +53,31 @@ func (f *Fake) StopPortForward(id string) error {
 	return fmt.Errorf("stop port-forward %s: not found", id)
 }
 
+// PortForwardProfiles implements engine.Engine.
+func (f *Fake) PortForwardProfiles() []engine.PortForwardProfileSpec { return nil }
+
+// StartPortForwardProfile implements engine.Engine.
+func (f *Fake) StartPortForwardProfile(_ context.Context, name string) ([]engine.PortForward, error) {
+	return nil, fmt.Errorf("port-forward profile %q not found", name)
+}
+
+// StopPortForwardProfile implements engine.Engine.
+func (f *Fake) StopPortForwardProfile(profile string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	out := f.portForwards[:0]
+	for _, pf := range f.portForwards {
+		if pf.Profile == profile {
+			n++
+			continue
+		}
+		out = append(out, pf)
+	}
+	f.portForwards = out
+	return n
+}
+
 // startPortForward records a port-forward started by the pod.port-forward
 // action (params localPort and remotePort, "auto" by default).
 func (f *Fake) startPortForward(target resource.Ref, local, remote string) (engine.PortForward, error) {

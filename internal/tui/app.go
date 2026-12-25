@@ -384,6 +384,19 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.switchNamespace(msg.Namespace)
 	case msgs.SwitchContext:
 		return m.switchContext(msg.Name)
+	case msgs.StartPortForwardProfile:
+		name := msg.Name
+		eng, ctx := m.eng, m.env.Ctx
+		return func() tea.Msg {
+			started, err := eng.StartPortForwardProfile(ctx, name)
+			if err != nil {
+				return msgs.Toast{Level: int(toast.Error), Text: fmt.Sprintf("Profile %s: %d started, error: %v", name, len(started), err)}
+			}
+			return msgs.Toast{Level: int(toast.Success), Text: fmt.Sprintf("Profile %s: started %d port-forward(s)", name, len(started))}
+		}
+	case msgs.StopPortForwardProfile:
+		n := m.eng.StopPortForwardProfile(msg.Name)
+		return m.toast(toast.Info, fmt.Sprintf("Profile %s: stopped %d port-forward(s)", msg.Name, n))
 	case switchedMsg:
 		return m.contextSwitched(msg)
 	case msgs.OpenPalette:

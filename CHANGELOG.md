@@ -7,6 +7,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 ### Ajouté
 
 - **Interventions** : conteneur de debug éphémère et pod de debug sur un nœud, copie de fichiers depuis ou vers un pod, rollback avec diff de révision, pause et reprise d'un rollout. L'aperçu d'un drain signale les PDB bloquants.
+- **Port-forward** : profils nommés par contexte, reconnexion automatique.
 
 ### Corrigé
 

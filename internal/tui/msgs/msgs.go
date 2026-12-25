@@ -71,6 +71,12 @@ type SwitchNamespace struct{ Namespace string }
 // SwitchContext asks for a context switch (async).
 type SwitchContext struct{ Name string }
 
+// StartPortForwardProfile starts every tunnel in the named config profile.
+type StartPortForwardProfile struct{ Name string }
+
+// StopPortForwardProfile stops every tunnel belonging to the named config profile.
+type StopPortForwardProfile struct{ Name string }
+
 // RunAction starts the write path for an action on the current selection
 // (Target.Refs empty) or on an explicit target.
 type RunAction struct {

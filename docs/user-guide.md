@@ -227,6 +227,8 @@ Toutes les écritures (les vôtres comme celles des plugins) passent par **un se
 | Trigger now | `t` | CronJobs (crée un Job) |
 | Cordon / Uncordon / Drain | `C` / `U` / `D` | Nodes |
 | Copy name / Copy YAML | palette / `Y` | toute ressource |
+**Profils de port-forward** : déclarez vos tunnels habituels dans [`portForwardProfiles`](configuration.md#profils-de-port-forward), puis lancez-les ensemble avec « Start port-forward profile: … » dans la palette.
+
 
 **L'aperçu** dit ce qui va se passer, y compris les conséquences : « not managed by a controller: it will NOT be recreated », nombre de pods touchés, diff pour un edit ou un scale. Il précise aussi si l'action sera auditée.
 
