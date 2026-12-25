@@ -42,7 +42,7 @@ func TestConfigReloadReplacesCommands(t *testing.T) {
 	}
 	a := &app{cfg: config.NewLive(cfg), cfgPath: path, actions: action.NewRegistry()}
 	var eng atomic.Pointer[engine.Engine]
-	a.commands = registerBuiltinActions(a.actions, cfg, &eng)
+	a.commands = registerBuiltinActions(a.actions, a.cfg, &eng)
 	if got := commandIDs(a.actions, "cmd.first", "pod.shell"); !got["cmd.first"] || !got["pod.shell"] {
 		t.Fatalf("initial registration: %v", got)
 	}

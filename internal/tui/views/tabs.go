@@ -22,12 +22,13 @@ import (
 
 // Built-in tab IDs.
 const (
-	TabDetails  = "details"
-	TabYAML     = "yaml"
-	TabDescribe = "describe"
-	TabEvents   = "events"
-	TabLogs     = "logs"
-	TabSecurity = "security"
+	TabDetails   = "details"
+	TabYAML      = "yaml"
+	TabDescribe  = "describe"
+	TabEvents    = "events"
+	TabLogs      = "logs"
+	TabRevisions = "revisions"
+	TabSecurity  = "security"
 )
 
 // Target is the object a detail panel shows.
@@ -150,6 +151,9 @@ func DefaultTabs() *TabRegistry {
 	r.Register(simpleTab{id: TabLogs, title: "Logs",
 		applies: func(tg Target) bool { _, ok := logRequest(tg); return ok || !tg.Valid },
 		mk:      func(e *Env) TabInstance { return newLogsTab(e) }})
+	r.Register(simpleTab{id: TabRevisions, title: "Revisions",
+		applies: isRevisionTarget,
+		mk:      func(e *Env) TabInstance { return newRevisionsTab(e) }})
 	r.Register(simpleTab{id: TabSecurity, title: "Security", apiOnly: true, mk: func(e *Env) TabInstance { return newSecurityTab(e) }})
 	r.RegisterProvider(contribTabs)
 	return r

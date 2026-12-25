@@ -217,12 +217,18 @@ Toutes les écritures (les vôtres comme celles des plugins) passent par **un se
 | Delete | `d` | toute ressource supprimable (« Force delete » sans délai de grâce dans la palette, pour les pods) |
 | Edit | `e` | ouvre l'objet dans `$EDITOR`, montre le diff, applique en server-side apply après confirmation |
 | Shell | `s` | pods (choix du conteneur) |
+| Debug container / Debug node | `x` | pods : conteneur éphémère avec vos outils, utile pour une image distroless ; nodes : pod de debug sur le nœud, supprimé à la sortie |
+| Copy files | palette | pods : copie un fichier ou un dossier depuis ou vers un conteneur (qui doit fournir `tar`) |
 | Scale | `S` | Deployments, StatefulSets, ReplicaSets |
 | Rollout restart | `r` | Deployments, StatefulSets, DaemonSets |
-| Port-forward | `p` | pods (liste et arrêt : `:pf`, puis `x`) |
+| Rollback | `u` | Deployments, StatefulSets, DaemonSets : choix de la révision, diff avant confirmation |
+| Pause / Resume rollout | `p` / `R` | Deployments |
+| Port-forward | `p` | pods (liste et arrêt : `:pf`, puis `x`). Le tunnel se rétablit seul si le pod est recréé |
 | Trigger now | `t` | CronJobs (crée un Job) |
 | Cordon / Uncordon / Drain | `C` / `U` / `D` | Nodes |
 | Copy name / Copy YAML | palette / `Y` | toute ressource |
+**Profils de port-forward** : déclarez vos tunnels habituels dans [`portForwardProfiles`](configuration.md#profils-de-port-forward), puis lancez-les ensemble avec « Start port-forward profile: … » dans la palette.
+
 
 **L'aperçu** dit ce qui va se passer, y compris les conséquences : « not managed by a controller: it will NOT be recreated », nombre de pods touchés, diff pour un edit ou un scale. Il précise aussi si l'action sera auditée.
 

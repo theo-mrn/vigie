@@ -8,6 +8,7 @@ Vigie fonctionne sans configuration. Le fichier `config.yaml` sert à protéger 
 - [`contexts`](#contexts)
 - [`cache`](#cache)
 - [`logs`](#logs)
+- [`debug`](#debug)
 - [`security`](#security)
 - [`keys`](#keys)
 - [`aliases`](#aliases)
@@ -67,6 +68,7 @@ Politique attachée aux contextes du kubeconfig. Chaque clé est un **nom exact*
 | `contexts.<nom>.protected` | non défini (faux) | Contexte protégé : en-tête rouge et badge `PROD`, confirmation en **retapant le nom** de la ressource, **aucune action destructrice en lot**. |
 | `contexts.<nom>.readonly` | non défini (faux) | Aucune action d'écriture sur ce contexte (badge `READ-ONLY`). |
 | `contexts.<nom>.labels` | `{}` | Labels libres. `env: prod` ou `env: production` (insensible à la casse) rend le contexte **protégé**, quoi que dise `protected`. |
+| `contexts.<nom>.portForwardProfiles` | `{}` | Groupes de port-forwards à lancer ensemble (ci-dessous). |
 
 **Motifs glob** : `*` (n'importe quelle suite de caractères, **y compris `/`**, pour les ARN EKS du type `arn:aws:eks:eu-west-1:123456789012:cluster/prod`), `?` (un caractère), `[abc]`, `[a-z]` ; `\` échappe un caractère spécial. Mettez les motifs entre guillemets en YAML.
 
@@ -91,6 +93,19 @@ contexts:
 ```
 
 `--readonly` en ligne de commande s'ajoute à tout cela : il rend **tous** les contextes en lecture seule, sans exception.
+
+### Profils de port-forward
+
+```yaml
+contexts:
+  "kind-*":
+    portForwardProfiles:
+      dev-stack:             # minuscules, chiffres, « - »
+        - { namespace: payments, name: api, localPort: 8080, remotePort: http }
+        - { namespace: payments, kind: pod, name: db-0, localPort: 5432, remotePort: 5432 }
+```
+
+`kind` vaut `service` (défaut) ou `pod`. `remotePort` accepte un numéro ou un nom de port. Un même `localPort` ne peut pas servir deux fois dans un profil. Le profil se lance et s'arrête depuis la palette.
 
 ## `kubeconfig`
 
@@ -122,6 +137,19 @@ Les deux doivent être positifs ou nuls.
 | Clé | Défaut | Effet |
 |---|---|---|
 | `logs.bufferLines` | `10000` | Lignes gardées par vue de logs (1 à 1 000 000). Au-delà, les plus anciennes sont oubliées. |
+
+## `debug`
+
+Images et options des actions « Debug container » et « Debug node ».
+
+| Clé | Défaut | Effet |
+|---|---|---|
+| `debug.defaultImage` | `nicolaka/netshoot:latest` | Image du conteneur éphémère. |
+| `debug.nodeImage` | `""` | Image du pod de debug d'un nœud ; vide = `defaultImage`. |
+| `debug.targetProfile` | `general` | Droits du conteneur : `general`, `baseline`, `restricted`, `netadmin`, `sysadmin`, `legacy` (comme `kubectl debug --profile`). |
+| `debug.nodeNamespace` | `default` | Namespace où sont créés les pods de debug des nœuds. |
+
+En équipe, préférez une image de votre registry, épinglée à une version. L'aperçu avertit si l'image sort de `security.allowedRegistries`.
 
 ## `security`
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -85,9 +86,9 @@ func (e *engine) PortForwards() []PortForward {
 	out := make([]PortForward, 0, len(infos))
 	for _, i := range infos {
 		out = append(out, PortForward{
-			ID: i.ID, Context: i.Context, Target: i.Target, Address: i.Address,
+			ID: i.ID, Context: i.Context, Profile: i.Profile, Target: i.Target, Address: i.Address,
 			LocalPort: i.LocalPort, RemotePort: i.RemotePort, Started: i.Started,
-			Active: i.Active, Err: i.Err,
+			Active: i.Active, Reconnecting: i.Reconnecting, Reconnects: i.Reconnects, Err: i.Err,
 		})
 	}
 	return out
@@ -99,6 +100,89 @@ func (e *engine) StopPortForward(id string) error {
 		return fmt.Errorf("stop port-forward: %w", err)
 	}
 	return nil
+}
+
+// PortForwardProfiles returns the configured port-forward profiles of the active context.
+func (e *engine) PortForwardProfiles() []PortForwardProfileSpec {
+	st, _ := e.current()
+	if st == nil || e.opts.PortForwardProfiles == nil {
+		return nil
+	}
+	return e.opts.PortForwardProfiles(st.sess.Context)
+}
+
+// StartPortForwardProfile resolves and starts every tunnel in the named profile.
+func (e *engine) StartPortForwardProfile(ctx context.Context, name string) ([]PortForward, error) {
+	st, _ := e.current()
+	if st == nil {
+		return nil, ErrNoSession
+	}
+	var prof *PortForwardProfileSpec
+	for _, p := range e.PortForwardProfiles() {
+		if p.Name == name {
+			cp := p
+			prof = &cp
+			break
+		}
+	}
+	if prof == nil {
+		return nil, fmt.Errorf("port-forward profile %q not found", name)
+	}
+	sess := st.sess
+	var started []PortForward
+	var errs []error
+	for _, entry := range prof.Entries {
+		ns := entry.Namespace
+		if ns == "" {
+			ns = st.sess.Namespace
+		}
+		if ns == "" {
+			ns = "default"
+		}
+		kindID := resource.Services.ID()
+		switch strings.ToLower(strings.TrimSpace(entry.Kind)) {
+		case "pod", "po":
+			kindID = resource.Pods.ID()
+		}
+		ref := resource.Ref{Kind: kindID, Namespace: ns, Name: entry.Name}
+		remoteParam := entry.RemotePort
+		resolved, err := builtin.ResolvePortForward(ctx, sess, ref, remoteParam)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s/%s: %w", ns, entry.Name, err))
+			continue
+		}
+		req := portforward.Request{
+			Context:       sess.Context,
+			Profile:       name,
+			Target:        ref,
+			Namespace:     resolved.Namespace,
+			Pod:           resolved.Pod,
+			LocalPort:     entry.LocalPort,
+			RemotePort:    resolved.RemotePort,
+			Dial:          resolved.Dial,
+			AutoReconnect: true,
+			Resolve: func(rctx context.Context) (portforward.Resolved, error) {
+				return builtin.ResolvePortForward(rctx, sess, ref, remoteParam)
+			},
+		}
+		info, err := e.acts.manager().Start(req)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s/%s: %w", ns, entry.Name, err))
+			continue
+		}
+		started = append(started, PortForward{
+			ID: info.ID, Context: info.Context, Profile: info.Profile, Target: info.Target,
+			Address: info.Address, LocalPort: info.LocalPort, RemotePort: info.RemotePort,
+			Started: info.Started, Active: info.Active, Reconnecting: info.Reconnecting,
+			Reconnects: info.Reconnects, Err: info.Err,
+		})
+	}
+	return started, errors.Join(errs...)
+}
+
+// StopPortForwardProfile stops every tunnel belonging to profile name.
+func (e *engine) StopPortForwardProfile(name string) int {
+	return e.acts.manager().StopProfile(name)
 }
 
 // SecretValue fetches one Secret value from the API server of the active

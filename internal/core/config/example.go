@@ -25,6 +25,10 @@ contexts: {}
 #    labels: { env: prod }
 #  "kind-*":
 #    labels: { env: dev }
+#    portForwardProfiles:
+#      dev-stack:
+#        - { namespace: payments, kind: service, name: api, localPort: 8080, remotePort: http }
+#        - { namespace: payments, kind: service, name: db, localPort: 5432, remotePort: 5432 }
 
 # Kubeconfig files besides the main one ($KUBECONFIG or ~/.kube/config).
 # Each file found is kept apart; a context whose name is already taken is
@@ -40,6 +44,12 @@ cache:
 
 logs:
   bufferLines: 10000     # lines kept per log view
+
+debug:
+  defaultImage: nicolaka/netshoot:latest # image for pod.debug ephemeral containers
+  nodeImage: ""          # image for node.debug pods (empty = defaultImage)
+  targetProfile: general # general | baseline | restricted | netadmin | sysadmin | legacy
+  nodeNamespace: default # namespace where node.debug pods are created
 
 security:
   allowedRegistries: []  # e.g. [ "ghcr.io/myorg", "registry.internal" ]

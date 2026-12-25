@@ -111,6 +111,9 @@ type Engine interface {
 	Containers(ref resource.Ref) Snapshot
 	// Events lists the events whose involvedObject is ref, newest first (from cache).
 	Events(ref resource.Ref) Snapshot
+	// Revisions returns the rollout revision history of a Deployment,
+	// StatefulSet, or DaemonSet (from cache).
+	Revisions(ref resource.Ref) RevisionHistory
 
 	// Details returns the structured details of one object (from cache).
 	Details(ref resource.Ref) (render.Details, error)
@@ -138,6 +141,12 @@ type Engine interface {
 	PortForwards() []PortForward
 	// StopPortForward stops one port-forward by ID.
 	StopPortForward(id string) error
+	// PortForwardProfiles returns the port-forward profiles configured for the active context.
+	PortForwardProfiles() []PortForwardProfileSpec
+	// StartPortForwardProfile starts every tunnel in the named profile with auto-reconnect.
+	StartPortForwardProfile(ctx context.Context, name string) ([]PortForward, error)
+	// StopPortForwardProfile stops every tunnel belonging to the named profile.
+	StopPortForwardProfile(name string) int
 
 	// SecretValue fetches one Secret value from the API server on explicit
 	// user request (never from cache; never logged) (§7.4).
@@ -219,6 +228,14 @@ type Metrics struct {
 	MemRequestBytes, MemLimitBytes int64
 }
 
+// RevisionHistory is the result of Engine.Revisions.
+type RevisionHistory struct {
+	Synced    bool
+	Forbidden bool
+	Err       error
+	Items     []render.Revision
+}
+
 // SecurityReport is the security overview of a scope.
 type SecurityReport struct {
 	SessionID uint64
@@ -242,17 +259,35 @@ type ProblemReport struct {
 	Unreadable []string
 }
 
-// PortForward is a running (or failed) port-forward.
-type PortForward struct {
-	ID         string
-	Context    string
-	Target     resource.Ref // pod or service
-	Address    string       // local listen address (127.0.0.1)
+// PortForwardEntrySpec describes one tunnel inside a PortForwardProfileSpec.
+type PortForwardEntrySpec struct {
+	Namespace  string
+	Kind       string // service | pod
+	Name       string
 	LocalPort  int
-	RemotePort int
-	Started    time.Time
-	Active     bool
-	Err        string
+	RemotePort string
+}
+
+// PortForwardProfileSpec describes a named bundle of port-forwards for a context.
+type PortForwardProfileSpec struct {
+	Name    string
+	Entries []PortForwardEntrySpec
+}
+
+// PortForward is a running (or failed/reconnecting) port-forward.
+type PortForward struct {
+	ID           string
+	Context      string
+	Profile      string
+	Target       resource.Ref // pod or service
+	Address      string       // local listen address (127.0.0.1)
+	LocalPort    int
+	RemotePort   int
+	Started      time.Time
+	Active       bool
+	Reconnecting bool
+	Reconnects   int
+	Err          string
 }
 
 // ContextInfo is a kubeconfig context as shown by the UI.

@@ -10,6 +10,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -397,7 +398,8 @@ func (a *drainAction) ResolveParams(ctx context.Context, t action.Target) ([]act
 		}
 		if hasLocalStorage(&v.pod) {
 			emptyDir++
-		} else {
+		}
+		if metav1.GetControllerOf(&v.pod) == nil {
 			unmanaged++
 		}
 	}

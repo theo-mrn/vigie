@@ -108,6 +108,7 @@ func DefaultRegistry(views []View, cmds []Command) *Registry {
 	r.Register(NamespacesSource{})
 	r.Register(ContextsSource{})
 	r.Register(CommandsSource{Commands: cmds})
+	r.Register(PortForwardProfilesSource{})
 	r.Register(ContribViewsSource{})
 	r.Register(ContribCommandsSource{})
 	return r
@@ -373,6 +374,47 @@ func (ContribViewsSource) Entries(ctx Context) []Entry {
 			ID: "contrib-view:" + v.ID, Title: v.Title, Category: CatViews,
 			Keywords: kw, Source: v.Source, Msg: msgs.OpenContribView{ID: v.ID, Title: v.Title, Source: v.Source},
 		})
+	}
+	return out
+}
+
+// PortForwardProfilesSource exposes start/stop entries for port-forward
+// profiles configured on the active context.
+type PortForwardProfilesSource struct{}
+
+// ID implements Source.
+func (PortForwardProfilesSource) ID() string { return "pf-profiles" }
+
+// Entries implements Source.
+func (PortForwardProfilesSource) Entries(ctx Context) []Entry {
+	profs := ctx.Engine.PortForwardProfiles()
+	if len(profs) == 0 {
+		return nil
+	}
+	active := map[string]bool{}
+	for _, pf := range ctx.Engine.PortForwards() {
+		if pf.Profile != "" && (pf.Active || pf.Reconnecting) {
+			active[pf.Profile] = true
+		}
+	}
+	out := make([]Entry, 0, len(profs)*2)
+	for _, p := range profs {
+		out = append(out, Entry{
+			ID:       "pf-profile:start:" + p.Name,
+			Title:    "Start port-forward profile: " + p.Name,
+			Category: CatCommands,
+			Keywords: []string{"port-forward", "pf", "profile", "tunnel", p.Name},
+			Msg:      msgs.StartPortForwardProfile{Name: p.Name},
+		})
+		if active[p.Name] {
+			out = append(out, Entry{
+				ID:       "pf-profile:stop:" + p.Name,
+				Title:    "Stop port-forward profile: " + p.Name,
+				Category: CatCommands,
+				Keywords: []string{"port-forward", "pf", "profile", "stop", p.Name},
+				Msg:      msgs.StopPortForwardProfile{Name: p.Name},
+			})
+		}
 	}
 	return out
 }

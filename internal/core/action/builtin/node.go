@@ -14,6 +14,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
@@ -195,14 +196,28 @@ func classify(pods []corev1.Pod, o drainOptions) []podVerdict {
 			v.evict, v.reason = false, "DaemonSet-managed (skipped)"
 		case hasMirrorAnnotation(&p):
 			v.evict, v.reason = false, "static pod (skipped)"
-		case !finished && hasLocalStorage(&p) && !o.deleteEmptyDir:
-			v.evict, v.block, v.reason = false, true, "uses emptyDir local storage (set deleteEmptyDirData=yes; its data is lost)"
-		case !finished && c == nil && !o.force:
-			v.evict, v.block, v.reason = false, true, "not managed by a controller (set force=yes; it will NOT be recreated)"
-		case !finished && c == nil:
-			v.reason = "not managed by a controller: deleted for good"
-		case !finished && hasLocalStorage(&p):
-			v.reason = "emptyDir data is lost"
+		case !finished:
+			var blocks, warns []string
+			if hasLocalStorage(&p) {
+				if !o.deleteEmptyDir {
+					blocks = append(blocks, "uses emptyDir local storage (set deleteEmptyDirData=yes; its data is lost)")
+				} else {
+					warns = append(warns, "emptyDir data is lost")
+				}
+			}
+			if c == nil {
+				if !o.force {
+					blocks = append(blocks, "not managed by a controller (set force=yes; it will NOT be recreated)")
+				} else {
+					warns = append(warns, "not managed by a controller: deleted for good")
+				}
+			}
+			if len(blocks) > 0 {
+				v.evict, v.block = false, true
+				v.reason = strings.Join(append(blocks, warns...), "; ")
+			} else if len(warns) > 0 {
+				v.reason = strings.Join(warns, "; ")
+			}
 		}
 		out = append(out, v)
 	}
@@ -270,6 +285,7 @@ func (a *drainAction) Preview(ctx context.Context, t action.Target) (action.Prev
 		b.WriteString("  1. cordon the node (no new pods are scheduled on it)\n")
 	}
 	var evict, skipped, blocked []string
+	var evictPods []corev1.Pod
 	for _, v := range verdicts {
 		name := v.pod.Namespace + "/" + v.pod.Name
 		switch {
@@ -282,10 +298,25 @@ func (a *drainAction) Preview(ctx context.Context, t action.Target) (action.Prev
 		default:
 			evict = append(evict, name)
 		}
+		if v.evict && v.pod.Status.Phase != corev1.PodSucceeded && v.pod.Status.Phase != corev1.PodFailed {
+			evictPods = append(evictPods, v.pod)
+		}
 	}
 	fmt.Fprintf(&b, "  2. evict %s (PodDisruptionBudgets are honored; give up after %s)\n", plural(len(evict), "pod"), o.timeout)
 	for _, s := range evict {
 		b.WriteString("     • " + s + "\n")
+	}
+	if len(evictPods) > 0 {
+		pdbWarnings, pdbNote := inspectDrainPDBs(ctx, sess, evictPods)
+		if len(pdbWarnings) > 0 {
+			b.WriteString("PDB warnings:\n")
+			for _, s := range pdbWarnings {
+				b.WriteString("     • " + s + "\n")
+			}
+		}
+		if pdbNote != "" {
+			b.WriteString(pdbNote + "\n")
+		}
 	}
 	if len(skipped) > 0 {
 		b.WriteString("Skipped:\n")
@@ -300,6 +331,96 @@ func (a *drainAction) Preview(ctx context.Context, t action.Target) (action.Prev
 		}
 	}
 	return action.Preview{Summary: strings.TrimRight(b.String(), "\n")}, nil
+}
+
+// inspectDrainPDBs lists PDBs matching the evictable non-finished pods and
+// returns concise warnings for blocking or tight budgets plus an optional
+// non-fatal note if PDBs could not be inspected.
+func inspectDrainPDBs(ctx context.Context, sess *cluster.Session, evictPods []corev1.Pod) (warnings []string, note string) {
+	pdbs, unreadable, forbidden := listPDBsForPods(ctx, sess, evictPods)
+	if len(pdbs) > 0 {
+		byNS := make(map[string][]corev1.Pod)
+		for i := range evictPods {
+			p := evictPods[i]
+			byNS[p.Namespace] = append(byNS[p.Namespace], p)
+		}
+		slices.SortFunc(pdbs, func(a, b policyv1.PodDisruptionBudget) int {
+			return strings.Compare(a.Namespace+"/"+a.Name, b.Namespace+"/"+b.Name)
+		})
+		for i := range pdbs {
+			pdb := &pdbs[i]
+			pods := byNS[pdb.Namespace]
+			if len(pods) == 0 || pdb.Spec.Selector == nil {
+				continue
+			}
+			sel, err := metav1.LabelSelectorAsSelector(pdb.Spec.Selector)
+			if err != nil {
+				continue
+			}
+			matched := 0
+			for j := range pods {
+				if sel.Matches(labels.Set(pods[j].Labels)) {
+					matched++
+				}
+			}
+			if matched == 0 {
+				continue
+			}
+			allowed := int(pdb.Status.DisruptionsAllowed)
+			switch {
+			case allowed == 0:
+				warnings = append(warnings, fmt.Sprintf("%s/%s: 0 disruptions allowed (will block eviction of %s)",
+					pdb.Namespace, pdb.Name, plural(matched, "pod")))
+			case matched > allowed:
+				warnings = append(warnings, fmt.Sprintf("%s/%s: %d disruptions allowed for %s on this node (evictions will wait/serialize)",
+					pdb.Namespace, pdb.Name, allowed, plural(matched, "pod")))
+			}
+		}
+	}
+	if unreadable {
+		if forbidden {
+			note = "PDBs: could not be inspected (forbidden)"
+		} else {
+			note = "PDBs: could not be inspected"
+		}
+	}
+	return warnings, note
+}
+
+func listPDBsForPods(ctx context.Context, sess *cluster.Session, evictPods []corev1.Pod) (pdbs []policyv1.PodDisruptionBudget, unreadable, forbidden bool) {
+	rctx, cancel := withTimeout(ctx)
+	list, err := sess.Clientset().PolicyV1().PodDisruptionBudgets(metav1.NamespaceAll).List(rctx, metav1.ListOptions{})
+	cancel()
+	if err == nil {
+		return list.Items, false, false
+	}
+	seen := make(map[string]bool)
+	var namespaces []string
+	for i := range evictPods {
+		ns := evictPods[i].Namespace
+		if !seen[ns] {
+			seen[ns] = true
+			namespaces = append(namespaces, ns)
+		}
+	}
+	slices.Sort(namespaces)
+	for _, ns := range namespaces {
+		nctx, ncancel := withTimeout(ctx)
+		nsList, nsErr := sess.Clientset().PolicyV1().PodDisruptionBudgets(ns).List(nctx, metav1.ListOptions{})
+		ncancel()
+		if nsErr != nil {
+			unreadable = true
+			if apierrors.IsForbidden(nsErr) {
+				forbidden = true
+			}
+			continue
+		}
+		pdbs = append(pdbs, nsList.Items...)
+	}
+	if unreadable && !forbidden && apierrors.IsForbidden(err) {
+		forbidden = true
+	}
+	return pdbs, unreadable, forbidden
 }
 
 func (a *drainAction) Run(ctx context.Context, t action.Target) (action.Result, error) {

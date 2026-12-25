@@ -22,6 +22,40 @@ func TestDefaultKeymapHasNoConflicts(t *testing.T) {
 	if cs := km.Conflicts(builtinActions, []string{"theme.cycle"}); len(cs) > 0 {
 		t.Fatalf("default keymap conflicts: %v", cs)
 	}
+	perKind := map[string][]action.Descriptor{
+		"pods": {
+			{ID: "resource.delete", Title: "Delete", Key: "d"},
+			{ID: "resource.edit", Title: "Edit", Key: "e"},
+			{ID: "resource.copy-yaml", Title: "Copy YAML", Key: "Y"},
+			{ID: "pod.shell", Title: "Shell", Key: "s"},
+			{ID: "pod.port-forward", Title: "Port-forward", Key: "p"},
+			{ID: "pod.debug", Title: "Debug container", Key: "x"},
+		},
+		"deployments.apps": {
+			{ID: "resource.delete", Title: "Delete", Key: "d"},
+			{ID: "resource.edit", Title: "Edit", Key: "e"},
+			{ID: "resource.copy-yaml", Title: "Copy YAML", Key: "Y"},
+			{ID: "workload.scale", Title: "Scale", Key: "S"},
+			{ID: "workload.restart", Title: "Restart", Key: "r"},
+			{ID: "workload.rollback", Title: "Rollback", Key: "u"},
+			{ID: "workload.pause", Title: "Pause rollout", Key: "p"},
+			{ID: "workload.resume", Title: "Resume rollout", Key: "R"},
+		},
+		"nodes": {
+			{ID: "resource.delete", Title: "Delete", Key: "d"},
+			{ID: "resource.edit", Title: "Edit", Key: "e"},
+			{ID: "resource.copy-yaml", Title: "Copy YAML", Key: "Y"},
+			{ID: "node.cordon", Title: "Cordon", Key: "C"},
+			{ID: "node.uncordon", Title: "Uncordon", Key: "U"},
+			{ID: "node.drain", Title: "Drain", Key: "D"},
+			{ID: "node.debug", Title: "Debug node", Key: "x"},
+		},
+	}
+	for kind, acts := range perKind {
+		if cs := km.Conflicts(acts, []string{"theme.cycle"}); len(cs) > 0 {
+			t.Errorf("%s keymap conflicts: %v", kind, cs)
+		}
+	}
 }
 
 func TestConflictsDetected(t *testing.T) {

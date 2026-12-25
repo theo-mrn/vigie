@@ -253,10 +253,17 @@ func (a *portForwardAction) Run(ctx context.Context, t action.Target) (action.Re
 		return action.Result{}, err
 	}
 	sess := fp.sess
+	targetRef := t.Refs[0]
+	remoteParam := t.Params["remotePort"]
+	resolveFn := func(rctx context.Context) (pf.Resolved, error) {
+		return ResolvePortForward(rctx, sess, targetRef, remoteParam)
+	}
 	req := pf.Request{
-		Context: t.Context, Target: t.Refs[0], Namespace: fp.namespace, Pod: fp.pod,
+		Context: t.Context, Target: targetRef, Namespace: fp.namespace, Pod: fp.pod,
 		LocalPort: fp.local, RemotePort: fp.remote,
-		Dial: func() (streamhttp.Dialer, error) { return podDialer(sess, fp.namespace, fp.pod) },
+		Dial:          func() (streamhttp.Dialer, error) { return podDialer(sess, fp.namespace, fp.pod) },
+		AutoReconnect: true,
+		Resolve:       resolveFn,
 	}
 	info, err := a.fwd.Start(req)
 	if err != nil && fp.localAuto && req.LocalPort != 0 && !errors.Is(err, pf.ErrClosed) {
@@ -269,6 +276,39 @@ func (a *portForwardAction) Run(ctx context.Context, t action.Target) (action.Re
 	}
 	return action.Result{Message: fmt.Sprintf("Forwarding %s:%d → %s%s:%d (%s)",
 		info.Address, info.LocalPort, fp.via, fp.pod, fp.remote, info.ID)}, nil
+}
+
+// ResolvePortForward resolves a pod or service target to a ready pod, remote
+// port, and dialer builder. Used for initial start and auto-reconnect.
+func ResolvePortForward(ctx context.Context, sess *cluster.Session, target resource.Ref, remoteParam string) (pf.Resolved, error) {
+	if target.Kind == resource.Services.ID() {
+		fp, err := resolveService(ctx, sess, target, remoteParam)
+		if err != nil {
+			return pf.Resolved{}, err
+		}
+		return pf.Resolved{
+			Namespace:  fp.namespace,
+			Pod:        fp.pod,
+			RemotePort: fp.remote,
+			Dial:       func() (streamhttp.Dialer, error) { return podDialer(sess, fp.namespace, fp.pod) },
+		}, nil
+	}
+	rctx, cancel := withTimeout(ctx)
+	defer cancel()
+	pod, err := sess.Clientset().CoreV1().Pods(target.Namespace).Get(rctx, target.Name, metav1.GetOptions{})
+	if err != nil {
+		return pf.Resolved{}, friendly(err, op{verb: "get", resource: "pods", namespace: target.Namespace, name: target.Name})
+	}
+	remote, err := podPort(pod, "", remoteParam)
+	if err != nil {
+		return pf.Resolved{}, err
+	}
+	return pf.Resolved{
+		Namespace:  pod.Namespace,
+		Pod:        pod.Name,
+		RemotePort: remote,
+		Dial:       func() (streamhttp.Dialer, error) { return podDialer(sess, pod.Namespace, pod.Name) },
+	}, nil
 }
 
 // podDialer builds the dialer of a pod's portforward subresource: SPDY over

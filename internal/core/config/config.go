@@ -56,10 +56,11 @@ type Config struct {
 	UI       UI                       `yaml:"ui"`
 	Contexts map[string]ContextConfig `yaml:"contexts"`
 	// Kubeconfig selects the kubeconfig files besides the main one.
-	Kubeconfig Kubeconfig `yaml:"kubeconfig"`
-	Cache      Cache      `yaml:"cache"`
-	Logs       Logs       `yaml:"logs"`
-	Security   Security   `yaml:"security"`
+	Kubeconfig Kubeconfig  `yaml:"kubeconfig"`
+	Cache      Cache       `yaml:"cache"`
+	Logs       Logs        `yaml:"logs"`
+	Debug      DebugConfig `yaml:"debug"`
+	Security   Security    `yaml:"security"`
 	// Keys maps an action name ("delete") to the keys bound to it.
 	Keys map[string][]string `yaml:"keys"`
 	// Aliases maps a palette alias ("dp") to a kind ("deployments").
@@ -89,13 +90,25 @@ func (u UI) IsBuiltinTheme() bool { return isBuiltinTheme(u.Theme) }
 // Refresh returns RefreshMs as a duration.
 func (u UI) Refresh() time.Duration { return time.Duration(u.RefreshMs) * time.Millisecond }
 
+// PortForwardEntry describes one tunnel inside a context port-forward profile.
+// RemotePort is stored as a string so both numeric ports (8080) and named
+// container/service ports ("http") are accepted in YAML.
+type PortForwardEntry struct {
+	Namespace  string `yaml:"namespace"`
+	Kind       string `yaml:"kind"` // service | svc | pod | po (default: service)
+	Name       string `yaml:"name"`
+	LocalPort  int    `yaml:"localPort"`
+	RemotePort string `yaml:"remotePort"`
+}
+
 // ContextConfig is the policy attached to a kubeconfig context name or to a
 // glob pattern ("kind-*"). Nil booleans are unset, so that a more specific
 // entry can override a broader one in either direction.
 type ContextConfig struct {
-	Protected *bool             `yaml:"protected"`
-	ReadOnly  *bool             `yaml:"readonly"`
-	Labels    map[string]string `yaml:"labels"`
+	Protected           *bool                         `yaml:"protected"`
+	ReadOnly            *bool                         `yaml:"readonly"`
+	Labels              map[string]string             `yaml:"labels"`
+	PortForwardProfiles map[string][]PortForwardEntry `yaml:"portForwardProfiles"`
 }
 
 // Kubeconfig configures the discovery of kubeconfig files besides the main
@@ -133,6 +146,14 @@ type Cache struct {
 // Logs holds log viewer settings.
 type Logs struct {
 	BufferLines int `yaml:"bufferLines"`
+}
+
+// DebugConfig configures ephemeral and node debug actions.
+type DebugConfig struct {
+	DefaultImage  string `yaml:"defaultImage"`
+	NodeImage     string `yaml:"nodeImage"`
+	TargetProfile string `yaml:"targetProfile"`
+	NodeNamespace string `yaml:"nodeNamespace"`
 }
 
 // Security holds the security layer settings (ARCHITECTURE.md §7).
@@ -209,6 +230,12 @@ func Default() *Config {
 			SessionIdleTTL: 30 * time.Minute,
 		},
 		Logs: Logs{BufferLines: 10000},
+		Debug: DebugConfig{
+			DefaultImage:  "nicolaka/netshoot:latest",
+			NodeImage:     "",
+			TargetProfile: "general",
+			NodeNamespace: "default",
+		},
 		Security: Security{
 			Trivy: Trivy{Enabled: TrivyAuto, CacheTTL: 24 * time.Hour},
 		},

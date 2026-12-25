@@ -27,6 +27,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/scheme"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	"k8s.io/client-go/rest"
@@ -60,6 +61,12 @@ const (
 	IDEdit          = "resource.edit"
 	IDEditApply     = InternalPrefix + "resource.edit-apply"
 	IDShell         = "pod.shell"
+	IDPodDebug      = "pod.debug"
+	IDNodeDebug     = "node.debug"
+	IDPodCP         = "pod.cp"
+	IDRollback      = "workload.rollback"
+	IDPause         = "workload.pause"
+	IDResume        = "workload.resume"
 	IDPortForward   = "pod.port-forward"
 	IDCopyName      = "resource.copy-name"
 	IDCopyYAML      = "resource.copy-yaml"
@@ -103,6 +110,10 @@ type Forwarder interface {
 // uses the WebSocket executor with SPDY fallback, like kubectl.
 type ExecFactory func(sess *cluster.Session, namespace, pod string, opts *corev1.PodExecOptions) (remotecommand.Executor, error)
 
+// AttachFactory builds the remote command executor of a pod attach. The
+// default uses the WebSocket executor with SPDY fallback, like kubectl.
+type AttachFactory func(sess *cluster.Session, namespace, pod string, opts *corev1.PodAttachOptions) (remotecommand.Executor, error)
+
 // Deps are the dependencies of the built-in actions.
 type Deps struct {
 	// Sessions resolves Target.Context (required).
@@ -113,12 +124,14 @@ type Deps struct {
 	Commands []config.CommandPlugin
 
 	// Optional; zero values mean the real thing.
-	Now     func() time.Time    // clock
-	Getenv  func(string) string // environment ($EDITOR…)
-	Environ func() []string     // environment of T1 commands
-	TempDir string              // parent of edit temp dirs ("" = os.TempDir())
-	Exec    ExecFactory         // pod exec
-	Rand    io.Reader           // randomness (job names, edit tokens)
+	Now     func() time.Time      // clock
+	Getenv  func(string) string   // environment ($EDITOR…)
+	Environ func() []string       // environment of T1 commands
+	TempDir string                // parent of edit temp dirs ("" = os.TempDir())
+	Exec    ExecFactory           // pod exec
+	Attach  AttachFactory         // pod attach
+	Config  func() *config.Config // live config provider (defaults to config.Default)
+	Rand    io.Reader             // randomness (job names, edit tokens)
 }
 
 // env is the normalized dependencies shared by every action.
@@ -139,10 +152,26 @@ func newEnv(d Deps) *env {
 	if d.Exec == nil {
 		d.Exec = defaultExec
 	}
+	if d.Attach == nil {
+		d.Attach = defaultAttach
+	}
+	if d.Config == nil {
+		d.Config = config.Default
+	}
 	if d.Rand == nil {
 		d.Rand = rand.Reader
 	}
 	return &env{Deps: d}
+}
+
+// config returns the current configuration, falling back to defaults.
+func (e *env) config() *config.Config {
+	if e.Config != nil {
+		if cfg := e.Config(); cfg != nil {
+			return cfg
+		}
+	}
+	return config.Default()
 }
 
 // Register registers every built-in action, then one action per T1
@@ -159,12 +188,18 @@ func Register(reg action.Registry, d Deps) error {
 		&deleteForceAction{env: e},
 		&scaleAction{env: e},
 		&restartAction{env: e},
+		&rollbackAction{env: e},
+		&pauseAction{env: e, pause: true},
+		&pauseAction{env: e, pause: false},
 		&cordonAction{env: e, cordon: true},
 		&cordonAction{env: e, cordon: false},
 		&drainAction{env: e},
+		&nodeDebugAction{env: e},
 		&editAction{env: e, store: edits},
 		&editApplyAction{env: e, store: edits},
 		&shellAction{env: e},
+		&podDebugAction{env: e},
+		&podCPAction{env: e},
 		&copyNameAction{},
 		&copyYAMLAction{env: e},
 		&copySecretAction{env: e},
@@ -282,11 +317,21 @@ func parseBool(name, v string) (bool, error) {
 // WebSocket first, SPDY when the upgrade fails (proxies, old servers), the
 // way kubectl does.
 func defaultExec(sess *cluster.Session, namespace, pod string, opts *corev1.PodExecOptions) (remotecommand.Executor, error) {
+	return newRemoteExecutor(sess, namespace, pod, "exec", opts)
+}
+
+// defaultAttach builds a pod attach executor from the session's REST config:
+// WebSocket first, SPDY when the upgrade fails.
+func defaultAttach(sess *cluster.Session, namespace, pod string, opts *corev1.PodAttachOptions) (remotecommand.Executor, error) {
+	return newRemoteExecutor(sess, namespace, pod, "attach", opts)
+}
+
+func newRemoteExecutor(sess *cluster.Session, namespace, pod, sub string, opts runtime.Object) (remotecommand.Executor, error) {
 	cfg := sess.RESTConfig()
 	if cfg == nil {
-		return nil, errors.New("exec is not available for this session")
+		return nil, fmt.Errorf("%s is not available for this session", sub)
 	}
-	u, err := podSubresourceURL(cfg, namespace, pod, "exec", opts)
+	u, err := podSubresourceURL(cfg, namespace, pod, sub, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -306,8 +351,8 @@ func defaultExec(sess *cluster.Session, namespace, pod string, opts *corev1.PodE
 	return exec, nil
 }
 
-// podSubresourceURL builds the URL of a pod subresource (exec, portforward).
-func podSubresourceURL(cfg *rest.Config, namespace, pod, sub string, opts *corev1.PodExecOptions) (*url.URL, error) {
+// podSubresourceURL builds the URL of a pod subresource (exec, attach, portforward).
+func podSubresourceURL(cfg *rest.Config, namespace, pod, sub string, opts runtime.Object) (*url.URL, error) {
 	c, err := corev1client.NewForConfig(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("create client: %w", err)

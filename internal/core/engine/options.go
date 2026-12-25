@@ -89,6 +89,8 @@ type Options struct {
 	// LogOpener opens container log streams (nil = the session clientset's
 	// pods/log). Tests inject scripted streams.
 	LogOpener func(kube kubernetes.Interface) logs.LogOpener
+	// PortForwardProfiles returns the configured port-forward profiles for a context.
+	PortForwardProfiles func(contextName string) []PortForwardProfileSpec
 
 	// Plugins is the plugin manager (nil = no plugins). New attaches it
 	// (discovery, contribution registration) and Close stops every plugin.

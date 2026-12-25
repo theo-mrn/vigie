@@ -76,6 +76,11 @@ cache:
   sessionIdleTTL: 1h
 logs:
   bufferLines: 5000
+debug:
+  defaultImage: ghcr.io/myorg/netshoot:v1
+  nodeImage: ghcr.io/myorg/node-debug:v1
+  targetProfile: restricted
+  nodeNamespace: ops-debug
 security:
   allowedRegistries: [ "ghcr.io/myorg", "registry.internal" ]
   trivy: { enabled: true, cacheTTL: 12h }
@@ -118,6 +123,12 @@ func TestLoadFullConfig(t *testing.T) {
 		Kubeconfig: Kubeconfig{Discover: true},
 		Cache:      Cache{IdleTTL: 2 * time.Minute, SessionIdleTTL: time.Hour},
 		Logs:       Logs{BufferLines: 5000},
+		Debug: DebugConfig{
+			DefaultImage:  "ghcr.io/myorg/netshoot:v1",
+			NodeImage:     "ghcr.io/myorg/node-debug:v1",
+			TargetProfile: "restricted",
+			NodeNamespace: "ops-debug",
+		},
 		Security: Security{
 			AllowedRegistries: []string{"ghcr.io/myorg", "registry.internal"},
 			Trivy:             Trivy{Enabled: TrivyEnabled, CacheTTL: 12 * time.Hour},
@@ -325,6 +336,24 @@ func TestValidationErrors(t *testing.T) {
 			},
 		},
 		{
+			name: "debug settings",
+			in:   "debug:\n  defaultImage: \"\"\n  nodeImage: \"bad image\"\n  targetProfile: superadmin\n  nodeNamespace: \"ops debug\"\n",
+			want: []problem{
+				{"debug.defaultImage", 2, "must not be empty"},
+				{"debug.nodeImage", 3, "must not contain whitespace"},
+				{"debug.targetProfile", 4, "must be legacy, general, baseline, netadmin, restricted or sysadmin"},
+				{"debug.nodeNamespace", 5, "must not contain whitespace"},
+			},
+		},
+		{
+			name: "debug whitespace defaultImage and empty namespace",
+			in:   "debug:\n  defaultImage: \"my img:latest\"\n  nodeNamespace: \" \"\n",
+			want: []problem{
+				{"debug.defaultImage", 2, "must not contain whitespace"},
+				{"debug.nodeNamespace", 3, "must not be empty"},
+			},
+		},
+		{
 			name: "empty list entries",
 			in:   "security:\n  allowedRegistries: [\"\"]\nplugins:\n  disabled: [\" \"]\n",
 			want: []problem{
@@ -438,5 +467,51 @@ func TestKubeconfigSection(t *testing.T) {
 	_, err = Parse([]byte("kubeconfig:\n  paths: [\"[bad\"]\n"), "config.yaml")
 	if err == nil || !strings.Contains(err.Error(), "kubeconfig.paths[0]") {
 		t.Fatalf("bad glob: %v", err)
+	}
+}
+
+func TestPortForwardProfilesConfig(t *testing.T) {
+	raw := `
+contexts:
+  "kind-*":
+    portForwardProfiles:
+      dev-stack:
+        - namespace: pay
+          kind: service
+          name: api
+          localPort: 8080
+          remotePort: http
+        - namespace: pay
+          name: db
+          localPort: 5432
+          remotePort: 5432
+  kind-local:
+    portForwardProfiles:
+      dev-stack:
+        - namespace: pay
+          kind: pod
+          name: api-0
+          localPort: 9090
+          remotePort: 8080
+`
+	cfg, err := Parse([]byte(raw), "config.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := cfg.Context("kind-local")
+	if len(cs.PortForwardProfiles["dev-stack"]) != 1 || cs.PortForwardProfiles["dev-stack"][0].LocalPort != 9090 {
+		t.Fatalf("exact match must override glob profile, got %+v", cs.PortForwardProfiles)
+	}
+	// Duplicate localPort rejected.
+	bad := `
+contexts:
+  dev:
+    portForwardProfiles:
+      dup:
+        - { name: a, localPort: 8080, remotePort: 8080 }
+        - { name: b, localPort: 8080, remotePort: 8080 }
+`
+	if _, err := Parse([]byte(bad), "config.yaml"); err == nil || !strings.Contains(err.Error(), "duplicate local port") {
+		t.Fatalf("expected duplicate local port error, got %v", err)
 	}
 }

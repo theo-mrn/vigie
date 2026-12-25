@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync/atomic"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
@@ -69,7 +70,7 @@ func buildApp(ctx context.Context, o options) (*app, error) {
 
 	var eng atomic.Pointer[engine.Engine]
 	a.actions = action.NewRegistry()
-	a.commands = registerBuiltinActions(a.actions, cfg, &eng)
+	a.commands = registerBuiltinActions(a.actions, a.cfg, &eng)
 	exec := action.NewExecutor(a.actions, action.ExecutorOptions{
 		Guard:          action.GuardFromPolicy(a.cfg.ContextPolicy()),
 		GlobalReadOnly: o.readonly,
@@ -101,13 +102,37 @@ func buildApp(ctx context.Context, o options) (*app, error) {
 		Context:            o.context,
 		Namespace:          o.namespace,
 		ContextPolicy:      a.cfg.ContextPolicy(),
-		ReadOnly:           o.readonly,
-		Actions:            a.actions,
-		Executor:           exec,
-		CacheIdleTTL:       cfg.Cache.IdleTTL,
-		SessionIdleTTL:     cfg.Cache.SessionIdleTTL,
-		LogBufferLines:     cfg.Logs.BufferLines,
-		Metrics:            engine.MetricsOptions{Interval: cfg.UI.MetricsInterval, Background: true},
+		PortForwardProfiles: func(name string) []engine.PortForwardProfileSpec {
+			cs := a.cfg.Get().Context(name)
+			if len(cs.PortForwardProfiles) == 0 {
+				return nil
+			}
+			names := make([]string, 0, len(cs.PortForwardProfiles))
+			for k := range cs.PortForwardProfiles {
+				names = append(names, k)
+			}
+			sort.Strings(names)
+			out := make([]engine.PortForwardProfileSpec, 0, len(names))
+			for _, n := range names {
+				entries := cs.PortForwardProfiles[n]
+				specs := make([]engine.PortForwardEntrySpec, len(entries))
+				for i, en := range entries {
+					specs[i] = engine.PortForwardEntrySpec{
+						Namespace: en.Namespace, Kind: en.Kind, Name: en.Name,
+						LocalPort: en.LocalPort, RemotePort: en.RemotePort,
+					}
+				}
+				out = append(out, engine.PortForwardProfileSpec{Name: n, Entries: specs})
+			}
+			return out
+		},
+		ReadOnly:       o.readonly,
+		Actions:        a.actions,
+		Executor:       exec,
+		CacheIdleTTL:   cfg.Cache.IdleTTL,
+		SessionIdleTTL: cfg.Cache.SessionIdleTTL,
+		LogBufferLines: cfg.Logs.BufferLines,
+		Metrics:        engine.MetricsOptions{Interval: cfg.UI.MetricsInterval, Background: true},
 		Security: engine.SecurityOptions{
 			AllowedRegistries: cfg.Security.AllowedRegistries,
 			ExcludeNamespaces: cfg.Security.ExcludeNamespaces,
@@ -194,9 +219,9 @@ func (a *app) Close() {
 // (the executor needs the registry): they reach the cluster through eng,
 // set once engine.New returned. The returned set re-registers the T1
 // commands on config reload (nil if it could not be built).
-func registerBuiltinActions(reg action.Registry, cfg *config.Config, eng *atomic.Pointer[engine.Engine]) *builtin.CommandSet {
+func registerBuiltinActions(reg action.Registry, liveCfg *config.Live, eng *atomic.Pointer[engine.Engine]) *builtin.CommandSet {
 	access := lazyAccess{eng: eng}
-	deps := builtin.Deps{Sessions: access.session, PortForwards: access}
+	deps := builtin.Deps{Sessions: access.session, PortForwards: access, Config: liveCfg.Get}
 	if err := builtin.Register(reg, deps); err != nil {
 		slog.Warn("some actions could not be registered", "err", err)
 	}
@@ -205,7 +230,7 @@ func registerBuiltinActions(reg action.Registry, cfg *config.Config, eng *atomic
 		slog.Warn("plugin commands disabled", "err", err)
 		return nil
 	}
-	if err := set.Replace(cfg.Plugins.Commands); err != nil {
+	if err := set.Replace(liveCfg.Get().Plugins.Commands); err != nil {
 		slog.Warn("some plugin commands could not be registered", "err", err)
 	}
 	return set
