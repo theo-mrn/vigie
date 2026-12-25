@@ -41,6 +41,12 @@ cache:
 logs:
   bufferLines: 10000     # lines kept per log view
 
+debug:
+  defaultImage: nicolaka/netshoot:latest # image for pod.debug ephemeral containers
+  nodeImage: ""          # image for node.debug pods (empty = defaultImage)
+  targetProfile: general # general | baseline | restricted | netadmin | sysadmin | legacy
+  nodeNamespace: default # namespace where node.debug pods are created
+
 security:
   allowedRegistries: []  # e.g. [ "ghcr.io/myorg", "registry.internal" ]
   excludeNamespaces: []  # e.g. [ kube-system ] — skipped by posture rules

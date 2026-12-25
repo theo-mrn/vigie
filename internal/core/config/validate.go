@@ -44,6 +44,7 @@ func validate(cfg *Config, file string, pos map[string]position) ErrorList {
 	if n := cfg.Logs.BufferLines; n < 1 || n > MaxBufferLines {
 		v.add("logs.bufferLines", fmt.Sprintf("must be between 1 and %d, got %d", MaxBufferLines, n))
 	}
+	v.debug(&cfg.Debug)
 	v.security(&cfg.Security)
 	v.keys(cfg.Keys)
 	v.aliases(cfg.Aliases)
@@ -127,6 +128,27 @@ func (v *validator) contexts(m map[string]ContextConfig) {
 func (v *validator) nonNegative(key string, d time.Duration) {
 	if d < 0 {
 		v.add(key, fmt.Sprintf("must not be negative, got %s", d))
+	}
+}
+
+func (v *validator) debug(d *DebugConfig) {
+	switch {
+	case strings.TrimSpace(d.DefaultImage) == "":
+		v.add("debug.defaultImage", "defaultImage must not be empty")
+	case strings.ContainsFunc(d.DefaultImage, unicode.IsSpace):
+		v.add("debug.defaultImage", fmt.Sprintf("defaultImage %q must not contain whitespace", d.DefaultImage))
+	}
+	if d.NodeImage != "" && strings.ContainsFunc(d.NodeImage, unicode.IsSpace) {
+		v.add("debug.nodeImage", fmt.Sprintf("nodeImage %q must not contain whitespace", d.NodeImage))
+	}
+	if !oneOf(d.TargetProfile, "", "legacy", "general", "baseline", "netadmin", "restricted", "sysadmin") {
+		v.add("debug.targetProfile", fmt.Sprintf("must be legacy, general, baseline, netadmin, restricted or sysadmin, got %q", d.TargetProfile))
+	}
+	switch {
+	case strings.TrimSpace(d.NodeNamespace) == "":
+		v.add("debug.nodeNamespace", "nodeNamespace must not be empty")
+	case strings.ContainsFunc(d.NodeNamespace, unicode.IsSpace):
+		v.add("debug.nodeNamespace", fmt.Sprintf("nodeNamespace %q must not contain whitespace", d.NodeNamespace))
 	}
 }
 

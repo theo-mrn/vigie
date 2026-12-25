@@ -76,6 +76,11 @@ cache:
   sessionIdleTTL: 1h
 logs:
   bufferLines: 5000
+debug:
+  defaultImage: ghcr.io/myorg/netshoot:v1
+  nodeImage: ghcr.io/myorg/node-debug:v1
+  targetProfile: restricted
+  nodeNamespace: ops-debug
 security:
   allowedRegistries: [ "ghcr.io/myorg", "registry.internal" ]
   trivy: { enabled: true, cacheTTL: 12h }
@@ -118,6 +123,12 @@ func TestLoadFullConfig(t *testing.T) {
 		Kubeconfig: Kubeconfig{Discover: true},
 		Cache:      Cache{IdleTTL: 2 * time.Minute, SessionIdleTTL: time.Hour},
 		Logs:       Logs{BufferLines: 5000},
+		Debug: DebugConfig{
+			DefaultImage:  "ghcr.io/myorg/netshoot:v1",
+			NodeImage:     "ghcr.io/myorg/node-debug:v1",
+			TargetProfile: "restricted",
+			NodeNamespace: "ops-debug",
+		},
 		Security: Security{
 			AllowedRegistries: []string{"ghcr.io/myorg", "registry.internal"},
 			Trivy:             Trivy{Enabled: TrivyEnabled, CacheTTL: 12 * time.Hour},
@@ -322,6 +333,24 @@ func TestValidationErrors(t *testing.T) {
 				{`aliases["d p"]`, 2, "must not contain spaces"},
 				{"aliases.sv", 3, "target kind must not be empty"},
 				{"keys.delete[0]", 5, "key must not be empty"},
+			},
+		},
+		{
+			name: "debug settings",
+			in:   "debug:\n  defaultImage: \"\"\n  nodeImage: \"bad image\"\n  targetProfile: superadmin\n  nodeNamespace: \"ops debug\"\n",
+			want: []problem{
+				{"debug.defaultImage", 2, "must not be empty"},
+				{"debug.nodeImage", 3, "must not contain whitespace"},
+				{"debug.targetProfile", 4, "must be legacy, general, baseline, netadmin, restricted or sysadmin"},
+				{"debug.nodeNamespace", 5, "must not contain whitespace"},
+			},
+		},
+		{
+			name: "debug whitespace defaultImage and empty namespace",
+			in:   "debug:\n  defaultImage: \"my img:latest\"\n  nodeNamespace: \" \"\n",
+			want: []problem{
+				{"debug.defaultImage", 2, "must not contain whitespace"},
+				{"debug.nodeNamespace", 3, "must not be empty"},
 			},
 		},
 		{

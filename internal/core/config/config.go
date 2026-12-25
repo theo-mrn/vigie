@@ -56,10 +56,11 @@ type Config struct {
 	UI       UI                       `yaml:"ui"`
 	Contexts map[string]ContextConfig `yaml:"contexts"`
 	// Kubeconfig selects the kubeconfig files besides the main one.
-	Kubeconfig Kubeconfig `yaml:"kubeconfig"`
-	Cache      Cache      `yaml:"cache"`
-	Logs       Logs       `yaml:"logs"`
-	Security   Security   `yaml:"security"`
+	Kubeconfig Kubeconfig  `yaml:"kubeconfig"`
+	Cache      Cache       `yaml:"cache"`
+	Logs       Logs        `yaml:"logs"`
+	Debug      DebugConfig `yaml:"debug"`
+	Security   Security    `yaml:"security"`
 	// Keys maps an action name ("delete") to the keys bound to it.
 	Keys map[string][]string `yaml:"keys"`
 	// Aliases maps a palette alias ("dp") to a kind ("deployments").
@@ -133,6 +134,14 @@ type Cache struct {
 // Logs holds log viewer settings.
 type Logs struct {
 	BufferLines int `yaml:"bufferLines"`
+}
+
+// DebugConfig configures ephemeral and node debug actions.
+type DebugConfig struct {
+	DefaultImage  string `yaml:"defaultImage"`
+	NodeImage     string `yaml:"nodeImage"`
+	TargetProfile string `yaml:"targetProfile"`
+	NodeNamespace string `yaml:"nodeNamespace"`
 }
 
 // Security holds the security layer settings (ARCHITECTURE.md §7).
@@ -209,6 +218,12 @@ func Default() *Config {
 			SessionIdleTTL: 30 * time.Minute,
 		},
 		Logs: Logs{BufferLines: 10000},
+		Debug: DebugConfig{
+			DefaultImage:  "nicolaka/netshoot:latest",
+			NodeImage:     "",
+			TargetProfile: "general",
+			NodeNamespace: "default",
+		},
 		Security: Security{
 			Trivy: Trivy{Enabled: TrivyAuto, CacheTTL: 24 * time.Hour},
 		},

@@ -8,6 +8,7 @@ Vigie fonctionne sans configuration. Le fichier `config.yaml` sert à protéger 
 - [`contexts`](#contexts)
 - [`cache`](#cache)
 - [`logs`](#logs)
+- [`debug`](#debug)
 - [`security`](#security)
 - [`keys`](#keys)
 - [`aliases`](#aliases)
@@ -122,6 +123,19 @@ Les deux doivent être positifs ou nuls.
 | Clé | Défaut | Effet |
 |---|---|---|
 | `logs.bufferLines` | `10000` | Lignes gardées par vue de logs (1 à 1 000 000). Au-delà, les plus anciennes sont oubliées. |
+
+## `debug`
+
+Images et options des actions « Debug container » et « Debug node ».
+
+| Clé | Défaut | Effet |
+|---|---|---|
+| `debug.defaultImage` | `nicolaka/netshoot:latest` | Image du conteneur éphémère. |
+| `debug.nodeImage` | `""` | Image du pod de debug d'un nœud ; vide = `defaultImage`. |
+| `debug.targetProfile` | `general` | Droits du conteneur : `general`, `baseline`, `restricted`, `netadmin`, `sysadmin`, `legacy` (comme `kubectl debug --profile`). |
+| `debug.nodeNamespace` | `default` | Namespace où sont créés les pods de debug des nœuds. |
+
+En équipe, préférez une image de votre registry, épinglée à une version. L'aperçu avertit si l'image sort de `security.allowedRegistries`.
 
 ## `security`
 

@@ -69,7 +69,7 @@ func buildApp(ctx context.Context, o options) (*app, error) {
 
 	var eng atomic.Pointer[engine.Engine]
 	a.actions = action.NewRegistry()
-	a.commands = registerBuiltinActions(a.actions, cfg, &eng)
+	a.commands = registerBuiltinActions(a.actions, a.cfg, &eng)
 	exec := action.NewExecutor(a.actions, action.ExecutorOptions{
 		Guard:          action.GuardFromPolicy(a.cfg.ContextPolicy()),
 		GlobalReadOnly: o.readonly,
@@ -194,9 +194,9 @@ func (a *app) Close() {
 // (the executor needs the registry): they reach the cluster through eng,
 // set once engine.New returned. The returned set re-registers the T1
 // commands on config reload (nil if it could not be built).
-func registerBuiltinActions(reg action.Registry, cfg *config.Config, eng *atomic.Pointer[engine.Engine]) *builtin.CommandSet {
+func registerBuiltinActions(reg action.Registry, liveCfg *config.Live, eng *atomic.Pointer[engine.Engine]) *builtin.CommandSet {
 	access := lazyAccess{eng: eng}
-	deps := builtin.Deps{Sessions: access.session, PortForwards: access}
+	deps := builtin.Deps{Sessions: access.session, PortForwards: access, Config: liveCfg.Get}
 	if err := builtin.Register(reg, deps); err != nil {
 		slog.Warn("some actions could not be registered", "err", err)
 	}
@@ -205,7 +205,7 @@ func registerBuiltinActions(reg action.Registry, cfg *config.Config, eng *atomic
 		slog.Warn("plugin commands disabled", "err", err)
 		return nil
 	}
-	if err := set.Replace(cfg.Plugins.Commands); err != nil {
+	if err := set.Replace(liveCfg.Get().Plugins.Commands); err != nil {
 		slog.Warn("some plugin commands could not be registered", "err", err)
 	}
 	return set

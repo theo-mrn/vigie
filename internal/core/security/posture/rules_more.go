@@ -137,6 +137,16 @@ func hasPrefixPath(s, p string) bool {
 	return s[len(p)] == '/'
 }
 
+// RegistryAllowed reports whether image matches one of the allowed registry
+// prefixes, either as written or fully qualified. When allowed is empty,
+// every image is permitted.
+func RegistryAllowed(image string, allowed []string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	return registryAllowed(image, allowed)
+}
+
 // registryAllowed reports whether image matches one of the allowed prefixes,
 // either as written or fully qualified.
 func registryAllowed(image string, allowed []string) bool {
