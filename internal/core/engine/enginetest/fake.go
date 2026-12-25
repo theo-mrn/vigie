@@ -575,6 +575,93 @@ func (f *Fake) Revisions(ref resource.Ref) engine.RevisionHistory {
 	}
 }
 
+// Search implements engine.Engine.
+func (f *Fake) Search(query, namespace string, limit int) engine.SearchResult {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ds := f.dataLocked()
+	if ds == nil {
+		return engine.SearchResult{}
+	}
+	if limit <= 0 {
+		limit = 200
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return engine.SearchResult{CachedKinds: len(ds.Lists)}
+	}
+	kindByID := map[string]resource.Kind{}
+	for _, k := range ds.Kinds {
+		kindByID[k.ID()] = k
+	}
+	var hits []engine.SearchHit
+	for id, list := range ds.Lists {
+		if list == nil || list.Forbidden || list.Unsynced {
+			continue
+		}
+		k, ok := kindByID[id]
+		if !ok {
+			continue
+		}
+		for _, o := range list.Objects {
+			if namespace != "" && k.Namespaced && o.Row.Namespace != namespace {
+				continue
+			}
+			score := 0
+			matchIn, snippet := "", ""
+			name := strings.ToLower(o.Row.Name)
+			switch {
+			case name == q:
+				score, matchIn, snippet = 120, "name", o.Row.Name
+			case strings.HasPrefix(name, q):
+				score, matchIn, snippet = 90, "name", o.Row.Name
+			case strings.Contains(name, q):
+				score, matchIn, snippet = 60, "name", o.Row.Name
+			}
+			if score == 0 {
+				for lk, lv := range o.Row.Labels {
+					pair := lk + "=" + lv
+					if strings.Contains(strings.ToLower(pair), q) {
+						score, matchIn, snippet = 40, "label", pair
+						break
+					}
+				}
+			}
+			if score == 0 {
+				for _, c := range o.Row.Cells {
+					if strings.Contains(strings.ToLower(c.Text), q) {
+						score, matchIn, snippet = 30, "cell", c.Text
+						break
+					}
+				}
+			}
+			if score > 0 {
+				hits = append(hits, engine.SearchHit{
+					Kind:    k,
+					Ref:     resource.Ref{Kind: k.ID(), Namespace: o.Row.Namespace, Name: o.Row.Name, UID: o.Row.UID},
+					MatchIn: matchIn,
+					Snippet: snippet,
+					Health:  o.Row.Health,
+					Score:   score,
+				})
+			}
+		}
+	}
+	sort.Slice(hits, func(i, j int) bool {
+		if hits[i].Score != hits[j].Score {
+			return hits[i].Score > hits[j].Score
+		}
+		return hits[i].Ref.Name < hits[j].Ref.Name
+	})
+	res := engine.SearchResult{CachedKinds: len(ds.Lists)}
+	if len(hits) > limit {
+		res.Truncated = true
+		hits = hits[:limit]
+	}
+	res.Hits = hits
+	return res
+}
+
 // Details implements engine.Engine.
 func (f *Fake) Details(ref resource.Ref) (render.Details, error) {
 	f.mu.Lock()

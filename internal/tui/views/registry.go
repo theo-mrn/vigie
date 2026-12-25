@@ -29,6 +29,7 @@ const (
 	ViewWhoCan           = "who-can"
 	ViewPortForwards     = "port-forwards"
 	ViewAudit            = "audit"
+	ViewFind             = "find"
 )
 
 // ViewDef is a view contribution: a screen opened by ID from the palette
@@ -99,5 +100,8 @@ func DefaultViews(rd audit.Reader) *ViewRegistry {
 	r.Register(ViewDef{ID: ViewPlugins, Title: "Plugins", Detail: "installed plugins, permissions and state",
 		Alias: "plugins", Keywords: []string{"plugins", "extensions", "permissions", "consent", "grant"}, Source: b,
 		New: func(e *Env) View { return NewPluginsView(e) }})
+	r.Register(ViewDef{ID: ViewFind, Title: "Find", Detail: "search cached resources (name, image, ip, key, label)",
+		Alias: "find", Keywords: []string{"find", "search", "grep", "image", "ip"}, Source: b,
+		New: func(e *Env) View { return NewFindView(e) }})
 	return r
 }

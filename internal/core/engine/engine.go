@@ -114,6 +114,8 @@ type Engine interface {
 	// Revisions returns the rollout revision history of a Deployment,
 	// StatefulSet, or DaemonSet (from cache).
 	Revisions(ref resource.Ref) RevisionHistory
+	// Search searches already-cached objects without making any API call.
+	Search(query, namespace string, limit int) SearchResult
 
 	// Details returns the structured details of one object (from cache).
 	Details(ref resource.Ref) (render.Details, error)
@@ -257,6 +259,23 @@ type ProblemReport struct {
 	// Unreadable are the kinds RBAC does not let us list in this scope
 	// ("Nodes", "Events"): problems there are unknown, not absent.
 	Unreadable []string
+}
+
+// SearchHit is one match returned by Engine.Search.
+type SearchHit struct {
+	Kind    resource.Kind
+	Ref     resource.Ref
+	MatchIn string // name, image, ip, key, label, annotation
+	Snippet string
+	Health  render.Health
+	Score   int
+}
+
+// SearchResult holds matches from Engine.Search across cached kinds only.
+type SearchResult struct {
+	Hits        []SearchHit
+	CachedKinds int
+	Truncated   bool
 }
 
 // PortForwardEntrySpec describes one tunnel inside a PortForwardProfileSpec.
