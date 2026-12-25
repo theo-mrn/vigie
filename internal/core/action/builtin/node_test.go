@@ -7,6 +7,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -213,4 +214,107 @@ func TestDrainTimeout(t *testing.T) {
 	if e := f.audit.all(); len(e) != 1 || e[0].Result != "error" {
 		t.Fatalf("audit = %+v", e)
 	}
+}
+
+func TestClassifyUnmanagedAndEmptyDir(t *testing.T) {
+	both := runningPod("payments", "scratch-bare", nil)
+	both.Spec.Volumes = []corev1.Volume{{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
+
+	vs := classify([]corev1.Pod{*both}, drainOptions{})
+	if len(vs) != 1 || vs[0].evict || !vs[0].block {
+		t.Fatalf("both default: %+v", vs)
+	}
+	wantContains(t, vs[0].reason, "uses emptyDir local storage", "not managed by a controller")
+
+	vs = classify([]corev1.Pod{*both}, drainOptions{force: true})
+	if len(vs) != 1 || vs[0].evict || !vs[0].block {
+		t.Fatalf("both force=true: %+v", vs)
+	}
+	wantContains(t, vs[0].reason, "uses emptyDir local storage", "deleted for good")
+
+	vs = classify([]corev1.Pod{*both}, drainOptions{deleteEmptyDir: true})
+	if len(vs) != 1 || vs[0].evict || !vs[0].block {
+		t.Fatalf("both deleteEmptyDir=true: %+v", vs)
+	}
+	wantContains(t, vs[0].reason, "not managed by a controller", "emptyDir data is lost")
+
+	vs = classify([]corev1.Pod{*both}, drainOptions{force: true, deleteEmptyDir: true})
+	if len(vs) != 1 || !vs[0].evict || vs[0].block {
+		t.Fatalf("both allowed: %+v", vs)
+	}
+	wantContains(t, vs[0].reason, "emptyDir data is lost", "deleted for good")
+
+	f := newFixture(t, []runtime.Object{node("node-1", false), both}, nil)
+	ps := f.resolve(IDDrain, target(f.kind(resource.Nodes), nil, resource.Ref{Name: "node-1"}))
+	ed, force := param(t, ps, "deleteEmptyDirData"), param(t, ps, "force")
+	wantContains(t, ed.Prompt, "1 pod")
+	wantContains(t, force.Prompt, "1 pod")
+}
+
+func TestDrainPreviewPDBs(t *testing.T) {
+	mkManaged := func(ns, name string, labels map[string]string) *corev1.Pod {
+		p := runningPod(ns, name, nil)
+		p.Labels = labels
+		p.OwnerReferences = controller("ReplicaSet", name+"-rs")
+		return p
+	}
+	mkPDB := func(ns, name string, match map[string]string, allowed int32) *policyv1.PodDisruptionBudget {
+		return &policyv1.PodDisruptionBudget{
+			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name},
+			Spec:       policyv1.PodDisruptionBudgetSpec{Selector: &metav1.LabelSelector{MatchLabels: match}},
+			Status:     policyv1.PodDisruptionBudgetStatus{DisruptionsAllowed: allowed},
+		}
+	}
+
+	t.Run("blocking and partial PDB warnings", func(t *testing.T) {
+		objs := []runtime.Object{
+			node("node-1", false),
+			mkManaged("payments", "api-1", map[string]string{"app": "api"}),
+			mkManaged("payments", "worker-1", map[string]string{"app": "worker"}),
+			mkManaged("payments", "worker-2", map[string]string{"app": "worker"}),
+			mkPDB("payments", "api-pdb", map[string]string{"app": "api"}, 0),
+			mkPDB("payments", "worker-pdb", map[string]string{"app": "worker"}, 1),
+		}
+		f := newFixture(t, objs, nil)
+		p := f.plan(IDDrain, target(f.kind(resource.Nodes), nil, resource.Ref{Name: "node-1"}))
+		wantContains(t, p.Preview.Summary,
+			"PDB warnings:",
+			"payments/api-pdb: 0 disruptions allowed (will block eviction of 1 pod)",
+			"payments/worker-pdb: 1 disruptions allowed for 2 pods on this node (evictions will wait/serialize)",
+		)
+	})
+
+	t.Run("cluster-list 403 falls back to per-namespace list", func(t *testing.T) {
+		objs := []runtime.Object{
+			node("node-1", false),
+			mkManaged("payments", "api-1", map[string]string{"app": "api"}),
+			mkPDB("payments", "api-pdb", map[string]string{"app": "api"}, 0),
+		}
+		f := newFixture(t, objs, nil)
+		f.c.Kube.PrependReactor("list", "poddisruptionbudgets", func(a k8stesting.Action) (bool, runtime.Object, error) {
+			if a.GetNamespace() == metav1.NamespaceAll {
+				return true, nil, apierrors.NewForbidden(schema.GroupResource{Group: "policy", Resource: "poddisruptionbudgets"}, "", nil)
+			}
+			return false, nil, nil
+		})
+		p := f.plan(IDDrain, target(f.kind(resource.Nodes), nil, resource.Ref{Name: "node-1"}))
+		wantContains(t, p.Preview.Summary,
+			"PDB warnings:",
+			"payments/api-pdb: 0 disruptions allowed (will block eviction of 1 pod)",
+		)
+		if strings.Contains(p.Preview.Summary, "could not be inspected") {
+			t.Fatalf("unexpected unreadable note: %s", p.Preview.Summary)
+		}
+	})
+
+	t.Run("forbidden PDB list adds non-fatal note", func(t *testing.T) {
+		objs := []runtime.Object{
+			node("node-1", false),
+			mkManaged("payments", "api-1", map[string]string{"app": "api"}),
+		}
+		f := newFixture(t, objs, nil)
+		forbid(f.c.Kube, "list", "poddisruptionbudgets", "")
+		p := f.plan(IDDrain, target(f.kind(resource.Nodes), nil, resource.Ref{Name: "node-1"}))
+		wantContains(t, p.Preview.Summary, "Drain node node-1", "PDBs: could not be inspected (forbidden)")
+	})
 }
