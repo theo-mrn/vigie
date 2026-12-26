@@ -14,6 +14,7 @@ import (
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/action/builtin"
 	"github.com/theo-mrn/vigie/internal/core/audit"
+	"github.com/theo-mrn/vigie/internal/core/bundle"
 	"github.com/theo-mrn/vigie/internal/core/cluster"
 	"github.com/theo-mrn/vigie/internal/core/config"
 	"github.com/theo-mrn/vigie/internal/core/engine"
@@ -21,6 +22,7 @@ import (
 	pluginbuiltin "github.com/theo-mrn/vigie/internal/core/plugin/builtin"
 	"github.com/theo-mrn/vigie/internal/core/plugin/store"
 	"github.com/theo-mrn/vigie/internal/core/portforward"
+	"github.com/theo-mrn/vigie/internal/core/resource"
 )
 
 // app holds everything built from the flags and the config file.
@@ -221,7 +223,7 @@ func (a *app) Close() {
 // commands on config reload (nil if it could not be built).
 func registerBuiltinActions(reg action.Registry, liveCfg *config.Live, eng *atomic.Pointer[engine.Engine]) *builtin.CommandSet {
 	access := lazyAccess{eng: eng}
-	deps := builtin.Deps{Sessions: access.session, PortForwards: access, Config: liveCfg.Get}
+	deps := builtin.Deps{Sessions: access.session, PortForwards: access, Bundle: access.exportBundle, Config: liveCfg.Get}
 	if err := builtin.Register(reg, deps); err != nil {
 		slog.Warn("some actions could not be registered", "err", err)
 	}
@@ -281,4 +283,12 @@ func (l lazyAccess) Start(req portforward.Request) (portforward.Info, error) {
 		return portforward.Info{}, err
 	}
 	return ca.PortForwarder().Start(req)
+}
+
+func (l lazyAccess) exportBundle(ctx context.Context, _ string, ref resource.Ref) (bundle.Result, error) {
+	e := l.eng.Load()
+	if e == nil {
+		return bundle.Result{}, errEngineNotReady
+	}
+	return (*e).ExportIncidentBundle(ctx, ref)
 }

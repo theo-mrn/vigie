@@ -10,6 +10,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Interventions** : conteneur de debug éphémère et pod de debug sur un nœud, copie de fichiers depuis ou vers un pod, rollback avec diff de révision, pause et reprise d'un rollout. L'aperçu d'un drain signale les PDB bloquants.
 - **Port-forward** : profils nommés par contexte, reconnexion automatique.
 - **Logs** : coloration des lignes JSON, filtre par champ (`level=error status>=500`), events Kubernetes intercalés, export vers un fichier.
+- **Incident bundle** : rapport Markdown ou `.tar.gz` sur un objet, sans valeur de Secret.
 - **HPA, PDB, VPA** : affichage dédié, et alertes dans le tiroir des problèmes (HPA au maximum, PDB sans interruption possible).
 - **Volumes sur le disque du nœud** (`local-path`, `hostPath`) : un disque plein est signalé une fois, pour le nœud, et non plus pour chaque PVC.
 

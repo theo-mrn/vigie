@@ -320,7 +320,10 @@ func (m *Model) paletteContext() palette.Context {
 		Engine: m.eng, Session: m.env.Session, Namespace: m.env.Namespace, Keys: m.env.Keys,
 		Aliases: m.opts.Aliases, CommandHint: m.commandHint,
 	}
-	if t := m.top(); t != nil {
+	if m.drawer.Focused() {
+		sel := m.drawer.Selection()
+		ctx.Kind, ctx.HasKind, ctx.Selection = sel.Kind, sel.HasKind, sel.Refs
+	} else if t := m.top(); t != nil {
 		sel := t.Selection()
 		ctx.Kind, ctx.HasKind, ctx.Selection = sel.Kind, sel.HasKind, sel.Refs
 	}

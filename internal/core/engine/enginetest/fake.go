@@ -23,6 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
+	"github.com/theo-mrn/vigie/internal/core/bundle"
 	"github.com/theo-mrn/vigie/internal/core/engine"
 	"github.com/theo-mrn/vigie/internal/core/problems"
 	"github.com/theo-mrn/vigie/internal/core/render"
@@ -660,6 +661,22 @@ func (f *Fake) Search(query, namespace string, limit int) engine.SearchResult {
 	}
 	res.Hits = hits
 	return res
+}
+
+// ExportIncidentBundle implements engine.Engine.
+func (f *Fake) ExportIncidentBundle(_ context.Context, ref resource.Ref) (bundle.Result, error) {
+	yml, err := f.YAML(ref)
+	if err != nil {
+		return bundle.Result{}, err
+	}
+	in := bundle.Input{
+		Context:     f.active,
+		GeneratedAt: f.now,
+		Ref:         ref,
+		YAML:        bundle.RedactText(yml),
+		Findings:    f.Findings(ref),
+	}
+	return bundle.Result{Input: in, Markdown: bundle.RenderMarkdown(in)}, nil
 }
 
 // Details implements engine.Engine.
