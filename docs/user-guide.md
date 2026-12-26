@@ -96,6 +96,8 @@ Un **tiroir** en bas de chaque écran, sous la liste, les logs ou toute autre vu
 | Pod | conteneur en `CrashLoopBackOff`, `ImagePullBackOff`, `CreateContainerConfigError`… (critique, raison : code de sortie, `OOMKilled`, nombre de redémarrages) ; non planifiable (critique, message du scheduler) ; `Pending`, `ContainerCreating`, non prêt ou bloqué en `Terminating` au-delà du délai de grâce ; redémarré dans l'heure ; `Failed` / `Evicted` |
 | Deployment, StatefulSet, DaemonSet | réplicas manquants alors qu'aucun de leurs pods n'explique pourquoi, `ProgressDeadlineExceeded`, `ReplicaFailure` (quota, admission) |
 | Job | en échec (pour un CronJob : seulement si sa dernière exécution a échoué) |
+| HPA | bloqué à `maxReplicas`, ou incapable de calculer sa cible (`ScalingActive=False`) |
+| PDB | aucune interruption permise alors que le workload est actif (un drain serait bloqué) |
 | Nœud | `NotReady`, injoignable, `NetworkUnavailable`, pression mémoire / disque / PID, cordonné ; mémoire ≥ 90 % de l'allocatable (critique dès 97 %), CPU ≥ 90 % en moyenne sur 5 minutes, disque ≥ 85 % (critique dès 95 %) |
 | PVC | `Lost`, ou `Pending` avec un consommateur ou un event d'échec de provisionnement ; rempli à 90 % ou plus (critique dès 97 %) |
 | Event | `Warning` des 15 dernières minutes sur un objet sans autre problème (sondes en échec, `FailedMount`, HPA…) |
@@ -203,13 +205,23 @@ Onglets (`[` / `]` ou `Shift+Tab`) : **Details** (champs structurés, liens cliq
 |---|---|
 | `Space` | pause / reprise (le flux continue d'être lu) |
 | `/` | rechercher, puis `n` / `N` pour la correspondance suivante / précédente |
-| `&` | filtre par expression régulière |
+| `&` | filtre : expression régulière ou champs (voir ci-dessous) |
+| `e` | intercaler les events Kubernetes (`OOMKilled`, `Unhealthy`…) à leur place dans le temps |
+| `E` | exporter les lignes affichées vers un fichier |
 | `p` | instance précédente du conteneur (après un crash) |
 | `t` | horodatages |
 | `w` | retour à la ligne |
 | `s` | préfixes pod/conteneur |
 | `c` | copier les lignes affichées |
 | `Esc` | fermer |
+
+Les lignes **JSON** sont reconnues et colorées. Le filtre `&` comprend leurs champs, comme ceux au format logfmt ; les termes se combinent :
+
+```
+level=error                     champ (expression régulière, casse ignorée si tout est en minuscules)
+level=(warn|error) status>=500  plusieurs conditions ; comparaisons : >= <= > <
+path!=/healthz timeout          exclusion, plus un mot dans la ligne
+```
 
 Les séquences de contrôle du terminal présentes dans les logs sont neutralisées avant affichage : un conteneur ne peut pas piloter votre terminal.
 
@@ -232,8 +244,13 @@ Toutes les écritures (les vôtres comme celles des plugins) passent par **un se
 | Trigger now | `t` | CronJobs (crée un Job) |
 | Cordon / Uncordon / Drain | `C` / `U` / `D` | Nodes |
 | Copy name / Copy YAML | palette / `Y` | toute ressource |
+| Export incident bundle | `E` | toute ressource |
+
 **Profils de port-forward** : déclarez vos tunnels habituels dans [`portForwardProfiles`](configuration.md#profils-de-port-forward), puis lancez-les ensemble avec « Start port-forward profile: … » dans la palette.
 
+**Incident bundle** : un rapport à joindre à un ticket, en Markdown (presse-papiers ou fichier) ou en `.tar.gz`. Il contient le problème, le YAML nettoyé, les events, les 200 dernières lignes de logs et les findings. Les valeurs des Secrets n'y figurent jamais ; **relisez quand même les logs**, une application peut y écrire ses propres secrets.
+
+**Drain** : l'aperçu signale les PDB qui bloqueront l'éviction et les pods qui ne seront pas recréés.
 
 **L'aperçu** dit ce qui va se passer, y compris les conséquences : « not managed by a controller: it will NOT be recreated », nombre de pods touchés, diff pour un edit ou un scale. Il précise aussi si l'action sera auditée.
 
@@ -384,18 +401,20 @@ Valeurs par défaut ; chaque nom (première colonne) se reconfigure dans `config
 | `help` | `?` | aide complète |
 | `quit` | `q` `Ctrl+C` | quitter (`Ctrl+C` quitte toujours) |
 | `logPause` | `Space` | logs : pause |
-| `logFilter` | `&` | logs : filtre regex |
+| `logFilter` | `&` | logs : filtre (expression régulière ou champs) |
 | `logNext` / `logPrev` | `n` / `N` | logs : correspondance suivante / précédente |
 | `logTimestamps` | `t` | logs : horodatages |
 | `logWrap` | `w` | logs : retour à la ligne |
 | `logPrevious` | `p` | logs : instance précédente |
 | `logPrefix` | `s` | logs : préfixes |
 | `logCopy` | `c` | logs : copier |
+| `logEvents` | `e` | logs : intercaler les events |
+| `logExport` | `E` | logs : exporter vers un fichier |
 | `reveal` | `R` | révéler une valeur de Secret |
 | `scan` | `i` | scanner les images (onglet Security) |
 | `stop` | `x` `d` | arrêter (port-forward) |
 
-Les actions ont leur propre touche, reconfigurable par identifiant (`resource.delete`) ou par verbe (`delete`) : `d` delete, `e` edit, `s` shell, `S` scale, `r` rollout restart, `p` port-forward, `Y` copy YAML, `t` trigger, `C` cordon, `U` uncordon, `D` drain. Les plugins T1 déclarent la leur (`key:`).
+Les actions ont leur propre touche, reconfigurable par identifiant (`resource.delete`) ou par verbe (`delete`) : `d` delete, `e` edit, `s` shell, `S` scale, `r` rollout restart, `u` rollback, `p` port-forward (pause du rollout sur un Deployment), `R` reprise du rollout, `x` debug, `E` incident bundle, `Y` copy YAML, `t` trigger, `C` cordon, `U` uncordon, `D` drain. Les plugins T1 déclarent la leur (`key:`).
 
 ## Dépannage
 

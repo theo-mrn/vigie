@@ -7,12 +7,12 @@
 ▏  ● worker-ttkck2│ RESOURCES                                                                        │mit 512Mi         
 ▏  ● worker-ttkck2│ ▌ Deployments  apps/v1                                                   :deploy │▆▆▆▆▆▆▅▅▅▅▅▅▅▅▄▄  
 ▏  ◐ ledger-7w9kt9│   DaemonSets  apps/v1                                                        :ds │████████████████  
-▏                 │   CustomResourceDefinitions  apiextensions.k8s.io/v1                        :crd │             now  
+▏                 │   PodDisruptionBudgets  policy/v1                                           :pdb │             now  
+▏                 │   CustomResourceDefinitions  apiextensions.k8s.io/v1                        :crd │                  
 ▏                 │ COMMANDS                                                                         │                  
-▏                 │   Toggle details panel                                                         z │                  
-▏                 │ 4 results  ·  ↑↓ move  ⏎ run  esc close                                          │xh7               
-▏                 ╰──────────────────────────────────────────────────────────────────────────────────╯                  
-▏                                                                   Labels            app=api, pod-template-            
+▏                 │   Toggle details panel                                                         z │xh7               
+▏                 │ 5 results  ·  ↑↓ move  ⏎ run  esc close                                          │                  
+▏                 ╰──────────────────────────────────────────────────────────────────────────────────╯plate-            
 ▏                                                                                     hash=cd4dcnnpd                    
 ▏                                                                   Controlled By     Deployment/api →                  
 ▏                                                                   Service Account   api →                             

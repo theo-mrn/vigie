@@ -18,8 +18,10 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
@@ -105,6 +107,8 @@ type Input struct {
 	StatefulSets []*appsv1.StatefulSet
 	DaemonSets   []*appsv1.DaemonSet
 	Jobs         []*batchv1.Job
+	HPAs         []*autoscalingv2.HorizontalPodAutoscaler
+	PDBs         []*policyv1.PodDisruptionBudget
 	Nodes        []*corev1.Node
 	PVCs         []*corev1.PersistentVolumeClaim
 	Events       []*corev1.Event
@@ -135,6 +139,9 @@ type NodeUsage struct {
 type VolumeUsage struct {
 	Namespace, PVC           string
 	UsedBytes, CapacityBytes int64
+	// OnNodeDisk: the claim is a directory of the disk of a node (hostPath,
+	// local-path), whose figures these are. The node is what is full.
+	OnNodeDisk bool
 }
 
 // Saturation thresholds, in percent (ADR 0010).
@@ -189,6 +196,8 @@ func Detect(in Input, opts Options) []Problem {
 	d.statefulSets()
 	d.daemonSets()
 	d.jobs()
+	d.hpas()
+	d.pdbs()
 	d.nodes()
 	d.pvcs()
 	d.saturation()
@@ -353,6 +362,12 @@ func (d *detector) indexExisting() {
 	for _, o := range d.in.Jobs {
 		add(resource.Jobs, o)
 	}
+	for _, o := range d.in.HPAs {
+		add(resource.HorizontalPodAutoscalers, o)
+	}
+	for _, o := range d.in.PDBs {
+		add(resource.PodDisruptionBudgets, o)
+	}
 	for _, o := range d.in.Nodes {
 		add(resource.Nodes, o)
 	}
@@ -466,7 +481,9 @@ func (d *detector) podOwnerByName(ns, name string) *resource.Ref {
 func listedKind(id string) bool {
 	switch id {
 	case resource.Pods.ID(), resource.Deployments.ID(), resource.StatefulSets.ID(), resource.DaemonSets.ID(),
-		resource.ReplicaSets.ID(), resource.Jobs.ID(), resource.Nodes.ID(), resource.PersistentVolumeClaims.ID():
+		resource.ReplicaSets.ID(), resource.Jobs.ID(),
+		resource.HorizontalPodAutoscalers.ID(), resource.PodDisruptionBudgets.ID(),
+		resource.Nodes.ID(), resource.PersistentVolumeClaims.ID():
 		return true
 	}
 	return false

@@ -6,6 +6,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/engine"
 	"github.com/theo-mrn/vigie/internal/core/resource"
 	"github.com/theo-mrn/vigie/internal/tui/components/panel"
@@ -94,6 +95,20 @@ func (d *ProblemsDrawer) Height(bodyH int) int {
 	return max(drawerMinH, min(h, limit))
 }
 
+// Selection returns the currently highlighted problem object, if any.
+func (d *ProblemsDrawer) Selection() Selection {
+	r, ok := d.table.Selected()
+	if !ok {
+		return Selection{}
+	}
+	k, ok := d.src.rowKind(d.env.Engine, r)
+	if !ok {
+		return Selection{}
+	}
+	ref := r.Ref(k)
+	return Selection{Kind: k, HasKind: true, Current: &ref, Refs: []resource.Ref{ref}}
+}
+
 // HandleKey handles a key while the drawer is focused. It returns false
 // for keys it leaves to the root (global keys).
 func (d *ProblemsDrawer) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
@@ -127,6 +142,17 @@ func (d *ProblemsDrawer) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 	}
 	if d.table.HandleKey(msg, km) {
 		return true, nil
+	}
+	if r, ok := d.table.Selected(); ok {
+		if k, ok := d.src.rowKind(d.env.Engine, r); ok {
+			if act, ok := km.MatchAction(msg, d.env.Engine.Actions(k)); ok {
+				ref := r.Ref(k)
+				return true, msgs.Cmd(msgs.RunAction{
+					Action: act,
+					Target: &action.Target{Context: d.env.Session.Context, Kind: k, Refs: []resource.Ref{ref}},
+				})
+			}
+		}
 	}
 	return false, nil
 }

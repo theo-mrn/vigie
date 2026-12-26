@@ -4,8 +4,11 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/theo-mrn/vigie/internal/core/resource"
 )
@@ -231,6 +234,122 @@ func deployCond(dp *appsv1.Deployment, t appsv1.DeploymentConditionType) *appsv1
 	for i := range dp.Status.Conditions {
 		if dp.Status.Conditions[i].Type == t {
 			return &dp.Status.Conditions[i]
+		}
+	}
+	return nil
+}
+
+func (d *detector) hpas() {
+	for _, h := range d.in.HPAs {
+		r := ref(resource.HorizontalPodAutoscalers, h.Namespace, h.Name, h.UID)
+		if c := hpaCond(h, autoscalingv2.ScalingActive); c != nil && c.Status == corev1.ConditionFalse {
+			if c.Reason == "ScalingDisabled" {
+				// Intentionally scaled to zero.
+				continue
+			}
+			if !d.pastGrace(c.LastTransitionTime.Time) {
+				d.hold(resource.HorizontalPodAutoscalers, h.Namespace, h.Name)
+				continue
+			}
+			d.report(Problem{
+				Ref:      r,
+				Severity: Warning,
+				Status:   firstNonEmpty(c.Reason, "ScalingInactive"),
+				Message:  oneLine(c.Message),
+				Since:    c.LastTransitionTime.Time,
+			})
+			continue
+		}
+		if c := hpaCond(h, autoscalingv2.ScalingLimited); c != nil && c.Status == corev1.ConditionTrue {
+			if !d.pastGrace(c.LastTransitionTime.Time) {
+				d.hold(resource.HorizontalPodAutoscalers, h.Namespace, h.Name)
+				continue
+			}
+			d.report(Problem{
+				Ref:      r,
+				Severity: Warning,
+				Status:   firstNonEmpty(c.Reason, "ScalingLimited"),
+				Message:  oneLine(c.Message),
+				Since:    c.LastTransitionTime.Time,
+			})
+			continue
+		}
+		if h.Spec.MaxReplicas > 0 && h.Status.CurrentReplicas >= h.Spec.MaxReplicas && h.Status.DesiredReplicas >= h.Spec.MaxReplicas {
+			var since time.Time
+			if h.Status.LastScaleTime != nil {
+				since = h.Status.LastScaleTime.Time
+			}
+			if !d.pastGrace(since) {
+				d.hold(resource.HorizontalPodAutoscalers, h.Namespace, h.Name)
+				continue
+			}
+			d.report(Problem{
+				Ref:      r,
+				Severity: Warning,
+				Status:   "AtMaxReplicas",
+				Message:  "at maxReplicas (" + itoa(int64(h.Spec.MaxReplicas)) + ")",
+				Since:    since,
+			})
+		}
+	}
+}
+
+func (d *detector) pdbs() {
+	for _, p := range d.in.PDBs {
+		if p.Status.ExpectedPods == 0 {
+			continue
+		}
+		if p.Status.ObservedGeneration > 0 && p.Status.ObservedGeneration < p.Generation {
+			continue
+		}
+		r := ref(resource.PodDisruptionBudgets, p.Namespace, p.Name, p.UID)
+		var disruptionCond *metav1.Condition
+		syncFailed := false
+		for i := range p.Status.Conditions {
+			c := &p.Status.Conditions[i]
+			if c.Type == policyv1.DisruptionAllowedCondition {
+				disruptionCond = c
+			}
+			if (c.Type == policyv1.DisruptionAllowedCondition && c.Reason == policyv1.SyncFailedReason) ||
+				(c.Type == "SyncFailed" && c.Status == metav1.ConditionTrue) {
+				d.report(Problem{
+					Ref:      r,
+					Severity: Warning,
+					Status:   "SyncFailed",
+					Message:  oneLine(c.Message),
+					Since:    c.LastTransitionTime.Time,
+				})
+				syncFailed = true
+				break
+			}
+		}
+		if syncFailed || p.Status.DisruptionsAllowed != 0 {
+			continue
+		}
+		var since time.Time
+		if disruptionCond != nil {
+			since = disruptionCond.LastTransitionTime.Time
+		}
+		// Structural block (enough healthy pods, yet 0 allowed) is reported
+		// immediately; transient block during rollout respects the grace period.
+		if p.Status.CurrentHealthy < p.Status.DesiredHealthy && !d.pastGrace(since) {
+			d.hold(resource.PodDisruptionBudgets, p.Namespace, p.Name)
+			continue
+		}
+		d.report(Problem{
+			Ref:      r,
+			Severity: Warning,
+			Status:   "NoDisruptionsAllowed",
+			Message:  ratio(p.Status.CurrentHealthy, p.Status.DesiredHealthy, "healthy") + ", disruptions allowed: 0",
+			Since:    since,
+		})
+	}
+}
+
+func hpaCond(h *autoscalingv2.HorizontalPodAutoscaler, t autoscalingv2.HorizontalPodAutoscalerConditionType) *autoscalingv2.HorizontalPodAutoscalerCondition {
+	for i := range h.Status.Conditions {
+		if h.Status.Conditions[i].Type == t {
+			return &h.Status.Conditions[i]
 		}
 	}
 	return nil

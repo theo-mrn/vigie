@@ -177,6 +177,7 @@ Ce que ces vérifications prouvent : les fichiers ont été produits par le work
 - **Le mode lecture seule et les contextes protégés sont des garde-fous côté client** : ils protègent contre les erreurs, pas contre un utilisateur décidé, qui peut lancer `kubectl`. Pour interdire une action, utilisez le RBAC.
 - **Le journal d'audit est local et modifiable** par l'utilisateur. L'audit de l'API server reste la référence.
 - **Les findings de posture sont des signaux**, pas une garantie de conformité : ils s'appuient sur le cache et sur des règles locales. Les vulnérabilités dépendent de la fraîcheur de la base Trivy.
+- **L'incident bundle** ne contient aucune valeur de Secret, mais il reprend des logs : ce qu'une application y écrit s'y retrouve.
 - **Plugins T1/T2 non isolés** : voir plus haut.
 - Vigie fait confiance à l'API server et à votre kubeconfig, comme `kubectl`.
 
