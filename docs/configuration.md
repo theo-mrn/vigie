@@ -176,7 +176,7 @@ keys:
 ```
 
 - Noms des raccourcis de l'interface et valeurs par défaut : [guide utilisateur](user-guide.md#raccourcis-clavier).
-- Identifiants des actions intégrées : `resource.delete`, `pod.delete-force`, `resource.edit`, `pod.shell`, `pod.port-forward`, `workload.scale`, `workload.restart`, `node.cordon`, `node.uncordon`, `node.drain`, `cronjob.trigger`, `resource.copy-name`, `resource.copy-yaml`, `secret.copy-value` ; plugins T1 : `cmd.<id>`.
+- Identifiants des actions intégrées : `resource.delete`, `pod.delete-force`, `resource.edit`, `pod.shell`, `pod.port-forward`, `pod.debug`, `pod.cp`, `workload.scale`, `workload.restart`, `workload.rollback`, `workload.pause`, `workload.resume`, `node.cordon`, `node.uncordon`, `node.drain`, `node.debug`, `cronjob.trigger`, `resource.incident-bundle`, `resource.copy-name`, `resource.copy-yaml`, `secret.copy-value` ; plugins T1 : `cmd.<id>`.
 - Un nom qui n'est pas un raccourci de l'interface est traité comme un identifiant ou un verbe d'action : l'identifiant exact l'emporte sur le verbe, qui l'emporte sur la touche par défaut de l'action.
 - Syntaxe des touches : `a`, `A`, `ctrl+x`, `shift+tab`, `enter`, `esc`, `space`, `up`, `pgdown`, `home`…
 - `Ctrl+C` quitte toujours, même si vous redéfinissez `quit`.

@@ -10,6 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
+	"github.com/theo-mrn/vigie/internal/core/bundle"
 	"github.com/theo-mrn/vigie/internal/core/cluster"
 	"github.com/theo-mrn/vigie/internal/core/config"
 	"github.com/theo-mrn/vigie/internal/core/contrib"
@@ -21,6 +22,7 @@ func TestRegisterAll(t *testing.T) {
 	err := Register(reg, Deps{
 		Sessions:     func(context.Context, string) (*cluster.Session, error) { return nil, errors.New("x") },
 		PortForwards: &fakeForwarder{},
+		Bundle:       func(context.Context, string, resource.Ref) (bundle.Result, error) { return bundle.Result{}, nil },
 		Commands:     []config.CommandPlugin{{ID: "stern", AppliesTo: []string{"pods"}, Command: "stern"}},
 	})
 	if err != nil {
@@ -32,7 +34,7 @@ func TestRegisterAll(t *testing.T) {
 		IDCordon: "C", IDUncordon: "U", IDDrain: "D", IDNodeDebug: "x",
 		IDEdit: "e", IDEditApply: "", IDShell: "s", IDPodDebug: "x", IDPodCP: "",
 		IDPortForward: "p", IDCopyName: "", IDCopyYAML: "Y", IDCopySecret: "",
-		IDTriggerCron: "t", "cmd.stern": "",
+		IDIncidentBundle: "E", IDTriggerCron: "t", "cmd.stern": "",
 	}
 	for id, key := range want {
 		a, ok := reg.Get(id)
@@ -56,7 +58,7 @@ func TestRegisterAll(t *testing.T) {
 		d := a.Descriptor()
 		writes[d.ID] = d.Writes || d.Destructive
 	}
-	if !writes[IDDelete] || writes[IDShell] || writes[IDPortForward] || writes[IDEdit] || !writes[IDEditApply] || !writes[IDPodDebug] || !writes[IDPodCP] {
+	if !writes[IDDelete] || writes[IDShell] || writes[IDPortForward] || writes[IDEdit] || !writes[IDEditApply] || !writes[IDPodDebug] || !writes[IDPodCP] || writes[IDIncidentBundle] {
 		t.Fatalf("writes = %v", writes)
 	}
 

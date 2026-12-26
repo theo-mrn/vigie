@@ -244,8 +244,13 @@ Toutes les écritures (les vôtres comme celles des plugins) passent par **un se
 | Trigger now | `t` | CronJobs (crée un Job) |
 | Cordon / Uncordon / Drain | `C` / `U` / `D` | Nodes |
 | Copy name / Copy YAML | palette / `Y` | toute ressource |
+| Export incident bundle | `E` | toute ressource |
+
 **Profils de port-forward** : déclarez vos tunnels habituels dans [`portForwardProfiles`](configuration.md#profils-de-port-forward), puis lancez-les ensemble avec « Start port-forward profile: … » dans la palette.
 
+**Incident bundle** : un rapport à joindre à un ticket, en Markdown (presse-papiers ou fichier) ou en `.tar.gz`. Il contient le problème, le YAML nettoyé, les events, les 200 dernières lignes de logs et les findings. Les valeurs des Secrets n'y figurent jamais ; **relisez quand même les logs**, une application peut y écrire ses propres secrets.
+
+**Drain** : l'aperçu signale les PDB qui bloqueront l'éviction et les pods qui ne seront pas recréés.
 
 **L'aperçu** dit ce qui va se passer, y compris les conséquences : « not managed by a controller: it will NOT be recreated », nombre de pods touchés, diff pour un edit ou un scale. Il précise aussi si l'action sera auditée.
 
@@ -409,7 +414,7 @@ Valeurs par défaut ; chaque nom (première colonne) se reconfigure dans `config
 | `scan` | `i` | scanner les images (onglet Security) |
 | `stop` | `x` `d` | arrêter (port-forward) |
 
-Les actions ont leur propre touche, reconfigurable par identifiant (`resource.delete`) ou par verbe (`delete`) : `d` delete, `e` edit, `s` shell, `S` scale, `r` rollout restart, `p` port-forward, `Y` copy YAML, `t` trigger, `C` cordon, `U` uncordon, `D` drain. Les plugins T1 déclarent la leur (`key:`).
+Les actions ont leur propre touche, reconfigurable par identifiant (`resource.delete`) ou par verbe (`delete`) : `d` delete, `e` edit, `s` shell, `S` scale, `r` rollout restart, `u` rollback, `p` port-forward (pause du rollout sur un Deployment), `R` reprise du rollout, `x` debug, `E` incident bundle, `Y` copy YAML, `t` trigger, `C` cordon, `U` uncordon, `D` drain. Les plugins T1 déclarent la leur (`key:`).
 
 ## Dépannage
 
