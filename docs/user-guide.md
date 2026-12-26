@@ -205,13 +205,23 @@ Onglets (`[` / `]` ou `Shift+Tab`) : **Details** (champs structurés, liens cliq
 |---|---|
 | `Space` | pause / reprise (le flux continue d'être lu) |
 | `/` | rechercher, puis `n` / `N` pour la correspondance suivante / précédente |
-| `&` | filtre par expression régulière |
+| `&` | filtre : expression régulière ou champs (voir ci-dessous) |
+| `e` | intercaler les events Kubernetes (`OOMKilled`, `Unhealthy`…) à leur place dans le temps |
+| `E` | exporter les lignes affichées vers un fichier |
 | `p` | instance précédente du conteneur (après un crash) |
 | `t` | horodatages |
 | `w` | retour à la ligne |
 | `s` | préfixes pod/conteneur |
 | `c` | copier les lignes affichées |
 | `Esc` | fermer |
+
+Les lignes **JSON** sont reconnues et colorées. Le filtre `&` comprend leurs champs, comme ceux au format logfmt ; les termes se combinent :
+
+```
+level=error                     champ (expression régulière, casse ignorée si tout est en minuscules)
+level=(warn|error) status>=500  plusieurs conditions ; comparaisons : >= <= > <
+path!=/healthz timeout          exclusion, plus un mot dans la ligne
+```
 
 Les séquences de contrôle du terminal présentes dans les logs sont neutralisées avant affichage : un conteneur ne peut pas piloter votre terminal.
 
@@ -386,13 +396,15 @@ Valeurs par défaut ; chaque nom (première colonne) se reconfigure dans `config
 | `help` | `?` | aide complète |
 | `quit` | `q` `Ctrl+C` | quitter (`Ctrl+C` quitte toujours) |
 | `logPause` | `Space` | logs : pause |
-| `logFilter` | `&` | logs : filtre regex |
+| `logFilter` | `&` | logs : filtre (expression régulière ou champs) |
 | `logNext` / `logPrev` | `n` / `N` | logs : correspondance suivante / précédente |
 | `logTimestamps` | `t` | logs : horodatages |
 | `logWrap` | `w` | logs : retour à la ligne |
 | `logPrevious` | `p` | logs : instance précédente |
 | `logPrefix` | `s` | logs : préfixes |
 | `logCopy` | `c` | logs : copier |
+| `logEvents` | `e` | logs : intercaler les events |
+| `logExport` | `E` | logs : exporter vers un fichier |
 | `reveal` | `R` | révéler une valeur de Secret |
 | `scan` | `i` | scanner les images (onglet Security) |
 | `stop` | `x` `d` | arrêter (port-forward) |

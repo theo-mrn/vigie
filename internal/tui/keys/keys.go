@@ -63,6 +63,8 @@ const (
 	LogPrevious   = "logPrevious"
 	LogPrefix     = "logPrefix"
 	LogCopy       = "logCopy"
+	LogEvents     = "logEvents"
+	LogExport     = "logExport"
 
 	// Security, secrets, port-forwards.
 	Reveal = "reveal"
@@ -92,6 +94,7 @@ type KeyMap struct {
 
 	LogPause, LogFilter, LogNext, LogPrev                   key.Binding
 	LogTimestamps, LogWrap, LogPrevious, LogPrefix, LogCopy key.Binding
+	LogEvents, LogExport                                    key.Binding
 	Reveal, Scan, Stop                                      key.Binding
 
 	// actionOverrides maps an action ID ("pod.delete") or verb ("delete")
@@ -151,6 +154,8 @@ func Default() *KeyMap {
 		LogPrevious:   b("previous", "p"),
 		LogPrefix:     b("prefixes", "s"),
 		LogCopy:       b("copy lines", "c"),
+		LogEvents:     b("events", "e"),
+		LogExport:     b("export", "E"),
 		Reveal:        b("reveal", "R"),
 		Scan:          b("scan images", "i"),
 		Stop:          b("stop", "x", "d"),
@@ -180,7 +185,7 @@ func (km *KeyMap) named() map[string]*key.Binding {
 		SplitShrink: &km.SplitShrink, SplitGrow: &km.SplitGrow, SplitReset: &km.SplitReset, SplitToggle: &km.SplitToggle,
 		LogPause: &km.LogPause, LogFilter: &km.LogFilter, LogNext: &km.LogNext, LogPrev: &km.LogPrev,
 		LogTimestamps: &km.LogTimestamps, LogWrap: &km.LogWrap, LogPrevious: &km.LogPrevious,
-		LogPrefix: &km.LogPrefix, LogCopy: &km.LogCopy,
+		LogPrefix: &km.LogPrefix, LogCopy: &km.LogCopy, LogEvents: &km.LogEvents, LogExport: &km.LogExport,
 		Reveal: &km.Reveal, Scan: &km.Scan, Stop: &km.Stop,
 	}
 }
@@ -314,6 +319,7 @@ func (km *KeyMap) Groups() []Group {
 		{Title: "Logs", Bindings: []key.Binding{
 			withHelp(km.Filter, "search"), km.LogNext, km.LogPrev, km.LogFilter, km.LogPause,
 			withHelp(km.Bottom, "follow"), km.LogPrevious, km.LogTimestamps, km.LogWrap, km.LogPrefix, km.LogCopy,
+			km.LogEvents, km.LogExport,
 		}},
 		{Title: "Security", Bindings: []key.Binding{
 			withHelp(km.Security, "security of selection"), km.Scan, withHelp(km.Reveal, "reveal secret key"), withHelp(km.Stop, "stop port-forward"),
