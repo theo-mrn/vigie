@@ -29,6 +29,9 @@ func (d *detector) saturation() {
 		pvcUIDs[[2]string{c.Namespace, c.Name}] = c.UID
 	}
 	for _, v := range d.in.Volumes {
+		if v.OnNodeDisk {
+			continue // reported once, for the node
+		}
 		pct, ok := percent(v.UsedBytes, v.CapacityBytes)
 		if !ok {
 			continue

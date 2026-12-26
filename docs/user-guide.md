@@ -96,6 +96,8 @@ Un **tiroir** en bas de chaque écran, sous la liste, les logs ou toute autre vu
 | Pod | conteneur en `CrashLoopBackOff`, `ImagePullBackOff`, `CreateContainerConfigError`… (critique, raison : code de sortie, `OOMKilled`, nombre de redémarrages) ; non planifiable (critique, message du scheduler) ; `Pending`, `ContainerCreating`, non prêt ou bloqué en `Terminating` au-delà du délai de grâce ; redémarré dans l'heure ; `Failed` / `Evicted` |
 | Deployment, StatefulSet, DaemonSet | réplicas manquants alors qu'aucun de leurs pods n'explique pourquoi, `ProgressDeadlineExceeded`, `ReplicaFailure` (quota, admission) |
 | Job | en échec (pour un CronJob : seulement si sa dernière exécution a échoué) |
+| HPA | bloqué à `maxReplicas`, ou incapable de calculer sa cible (`ScalingActive=False`) |
+| PDB | aucune interruption permise alors que le workload est actif (un drain serait bloqué) |
 | Nœud | `NotReady`, injoignable, `NetworkUnavailable`, pression mémoire / disque / PID, cordonné ; mémoire ≥ 90 % de l'allocatable (critique dès 97 %), CPU ≥ 90 % en moyenne sur 5 minutes, disque ≥ 85 % (critique dès 95 %) |
 | PVC | `Lost`, ou `Pending` avec un consommateur ou un event d'échec de provisionnement ; rempli à 90 % ou plus (critique dès 97 %) |
 | Event | `Warning` des 15 dernières minutes sur un objet sans autre problème (sondes en échec, `FailedMount`, HPA…) |

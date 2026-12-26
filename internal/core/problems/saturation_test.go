@@ -110,6 +110,7 @@ func TestVolumeSaturation(t *testing.T) {
 		return problems.VolumeUsage{Namespace: ns, PVC: name, UsedBytes: used, CapacityBytes: capacity}
 	}
 	run(t, []tcase{
+		{name: "directory of the node's disk", in: problems.Input{Volumes: []problems.VolumeUsage{{Namespace: "db", PVC: "data", UsedBytes: 99 * gi, CapacityBytes: 100 * gi, OnNodeDisk: true}}}},
 		{name: "below warn", in: problems.Input{Volumes: []problems.VolumeUsage{vol("data", 89*gi/10, 10*gi)}}},
 		{
 			name: "warn at 90%",

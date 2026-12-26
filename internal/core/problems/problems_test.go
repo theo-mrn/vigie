@@ -7,8 +7,10 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -1141,11 +1143,11 @@ func TestEvents(t *testing.T) {
 		},
 		{
 			name: "event on a kind not in the snapshot",
-			in: problems.Input{Events: []*corev1.Event{warn("FailedGetResourceMetric",
-				"failed to get cpu utilization: missing request for cpu",
-				involved("autoscaling/v2", "HorizontalPodAutoscaler", ns, "web"), time.Minute, 40)}},
-			want: []want{{ref: "horizontalpodautoscalers.autoscaling/default/web", sev: problems.Warning,
-				status: "FailedGetResourceMetric", msg: "failed to get cpu utilization: missing request for cpu (×40)"}},
+			in: problems.Input{Events: []*corev1.Event{warn("FailedToUpdateEndpointSlices",
+				"error updating endpoint slices: timed out",
+				involved("v1", "Service", ns, "web"), time.Minute, 40)}},
+			want: []want{{ref: "services/default/web", sev: problems.Warning,
+				status: "FailedToUpdateEndpointSlices", msg: "error updating endpoint slices: timed out (×40)"}},
 			check: func(t *testing.T, got []problems.Problem) {
 				if got[0].ResourceVersion != "" || got[0].Owner != nil {
 					t.Errorf("RV = %q, owner = %v; want none", got[0].ResourceVersion, got[0].Owner)
@@ -1502,4 +1504,150 @@ func TestMessagesOnOneLine(t *testing.T) {
 	if len(got) != 300 || got[299] != '…' || string(got[:299]) != strings.Repeat("é", 299) {
 		t.Errorf("truncated = %d runes, ends with %q", len(got), string(got[len(got)-1]))
 	}
+}
+
+// ---- HPAs and PDBs ---------------------------------------------------------------------------
+
+func mkHPA(name string, cur, desired, maxRep int32, conds ...autoscalingv2.HorizontalPodAutoscalerCondition) *autoscalingv2.HorizontalPodAutoscaler {
+	return &autoscalingv2.HorizontalPodAutoscaler{
+		ObjectMeta: meta(name, time.Hour),
+		Spec:       autoscalingv2.HorizontalPodAutoscalerSpec{MaxReplicas: maxRep},
+		Status: autoscalingv2.HorizontalPodAutoscalerStatus{
+			CurrentReplicas: cur,
+			DesiredReplicas: desired,
+			Conditions:      conds,
+		},
+	}
+}
+
+func mkPDB(name string, expected, healthy, desired, allowed int32, conds ...metav1.Condition) *policyv1.PodDisruptionBudget {
+	return &policyv1.PodDisruptionBudget{
+		ObjectMeta: meta(name, time.Hour),
+		Status: policyv1.PodDisruptionBudgetStatus{
+			ExpectedPods:       expected,
+			CurrentHealthy:     healthy,
+			DesiredHealthy:     desired,
+			DisruptionsAllowed: allowed,
+			Conditions:         conds,
+		},
+	}
+}
+
+func TestHPAsAndPDBs(t *testing.T) {
+	t.Run("HPA healthy", func(t *testing.T) {
+		h := mkHPA("api", 3, 3, 10,
+			autoscalingv2.HorizontalPodAutoscalerCondition{Type: autoscalingv2.ScalingActive, Status: corev1.ConditionTrue},
+			autoscalingv2.HorizontalPodAutoscalerCondition{Type: autoscalingv2.ScalingLimited, Status: corev1.ConditionFalse},
+		)
+		if got := problems.Detect(problems.Input{Now: now, HPAs: []*autoscalingv2.HorizontalPodAutoscaler{h}}, problems.Options{}); len(got) != 0 {
+			t.Errorf("want none, got:\n%s", dump(got))
+		}
+	})
+	t.Run("HPA ScalingDisabled is not flagged", func(t *testing.T) {
+		h := mkHPA("api", 0, 0, 10,
+			autoscalingv2.HorizontalPodAutoscalerCondition{
+				Type: autoscalingv2.ScalingActive, Status: corev1.ConditionFalse,
+				Reason: "ScalingDisabled", Message: "scaling is disabled since the replica count of the target is zero",
+				LastTransitionTime: at(time.Hour),
+			},
+		)
+		if got := problems.Detect(problems.Input{Now: now, HPAs: []*autoscalingv2.HorizontalPodAutoscaler{h}}, problems.Options{}); len(got) != 0 {
+			t.Errorf("want none, got:\n%s", dump(got))
+		}
+	})
+	t.Run("HPA ScalingActive=False respects grace and holds events", func(t *testing.T) {
+		ev := warn("FailedGetResourceMetric", "missing cpu request", involved("autoscaling/v2", "HorizontalPodAutoscaler", ns, "api"), time.Minute, 5)
+		fresh := mkHPA("api", 2, 2, 10, autoscalingv2.HorizontalPodAutoscalerCondition{
+			Type: autoscalingv2.ScalingActive, Status: corev1.ConditionFalse,
+			Reason: "FailedGetResourceMetric", Message: "missing cpu request", LastTransitionTime: at(time.Minute),
+		})
+		if got := problems.Detect(problems.Input{Now: now, HPAs: []*autoscalingv2.HorizontalPodAutoscaler{fresh}, Events: []*corev1.Event{ev}}, problems.Options{}); len(got) != 0 {
+			t.Errorf("within grace want none, got:\n%s", dump(got))
+		}
+		old := mkHPA("api", 2, 2, 10, autoscalingv2.HorizontalPodAutoscalerCondition{
+			Type: autoscalingv2.ScalingActive, Status: corev1.ConditionFalse,
+			Reason: "FailedGetResourceMetric", Message: "missing cpu request", LastTransitionTime: at(10 * time.Minute),
+		})
+		got := problems.Detect(problems.Input{Now: now, HPAs: []*autoscalingv2.HorizontalPodAutoscaler{old}, Events: []*corev1.Event{ev}}, problems.Options{})
+		if len(got) != 1 || got[0].Severity != problems.Warning || got[0].Status != "FailedGetResourceMetric" {
+			t.Errorf("past grace got:\n%s", dump(got))
+		}
+	})
+	t.Run("HPA ScalingLimited=True respects grace", func(t *testing.T) {
+		fresh := mkHPA("api", 10, 12, 10, autoscalingv2.HorizontalPodAutoscalerCondition{
+			Type: autoscalingv2.ScalingLimited, Status: corev1.ConditionTrue,
+			Reason: "TooManyReplicas", Message: "desired exceeds max", LastTransitionTime: at(time.Minute),
+		})
+		if got := problems.Detect(problems.Input{Now: now, HPAs: []*autoscalingv2.HorizontalPodAutoscaler{fresh}}, problems.Options{}); len(got) != 0 {
+			t.Errorf("within grace want none, got:\n%s", dump(got))
+		}
+		old := mkHPA("api", 10, 12, 10, autoscalingv2.HorizontalPodAutoscalerCondition{
+			Type: autoscalingv2.ScalingLimited, Status: corev1.ConditionTrue,
+			Reason: "TooManyReplicas", Message: "desired exceeds max", LastTransitionTime: at(10 * time.Minute),
+		})
+		got := problems.Detect(problems.Input{Now: now, HPAs: []*autoscalingv2.HorizontalPodAutoscaler{old}}, problems.Options{})
+		if len(got) != 1 || got[0].Severity != problems.Warning || got[0].Status != "TooManyReplicas" {
+			t.Errorf("past grace got:\n%s", dump(got))
+		}
+	})
+	t.Run("HPA maxed at maxReplicas respects grace", func(t *testing.T) {
+		fresh := mkHPA("api", 10, 10, 10)
+		fresh.Status.LastScaleTime = tp(time.Minute)
+		if got := problems.Detect(problems.Input{Now: now, HPAs: []*autoscalingv2.HorizontalPodAutoscaler{fresh}}, problems.Options{}); len(got) != 0 {
+			t.Errorf("within grace want none, got:\n%s", dump(got))
+		}
+		old := mkHPA("api", 10, 10, 10)
+		old.Status.LastScaleTime = tp(10 * time.Minute)
+		got := problems.Detect(problems.Input{Now: now, HPAs: []*autoscalingv2.HorizontalPodAutoscaler{old}}, problems.Options{})
+		if len(got) != 1 || got[0].Severity != problems.Warning || got[0].Status != "AtMaxReplicas" {
+			t.Errorf("past grace got:\n%s", dump(got))
+		}
+	})
+	t.Run("PDB skipped when expected=0 or stale generation", func(t *testing.T) {
+		empty := mkPDB("empty", 0, 0, 0, 0)
+		stale := mkPDB("stale", 3, 3, 3, 0)
+		stale.Generation = 2
+		stale.Status.ObservedGeneration = 1
+		if got := problems.Detect(problems.Input{Now: now, PDBs: []*policyv1.PodDisruptionBudget{empty, stale}}, problems.Options{}); len(got) != 0 {
+			t.Errorf("want none, got:\n%s", dump(got))
+		}
+	})
+	t.Run("PDB SyncFailed reported as warning", func(t *testing.T) {
+		p := mkPDB("api", 3, 3, 2, 0, metav1.Condition{
+			Type: policyv1.DisruptionAllowedCondition, Status: metav1.ConditionFalse,
+			Reason: policyv1.SyncFailedReason, Message: "selector error", LastTransitionTime: at(time.Minute),
+		})
+		got := problems.Detect(problems.Input{Now: now, PDBs: []*policyv1.PodDisruptionBudget{p}}, problems.Options{})
+		if len(got) != 1 || got[0].Severity != problems.Warning || got[0].Status != "SyncFailed" {
+			t.Errorf("got:\n%s", dump(got))
+		}
+	})
+	t.Run("PDB structural 0 allowed reported immediately", func(t *testing.T) {
+		p := mkPDB("api", 3, 3, 3, 0, metav1.Condition{
+			Type: policyv1.DisruptionAllowedCondition, Status: metav1.ConditionFalse,
+			Reason: policyv1.InsufficientPodsReason, LastTransitionTime: at(10 * time.Second),
+		})
+		got := problems.Detect(problems.Input{Now: now, PDBs: []*policyv1.PodDisruptionBudget{p}}, problems.Options{})
+		if len(got) != 1 || got[0].Severity != problems.Warning || got[0].Status != "NoDisruptionsAllowed" {
+			t.Errorf("got:\n%s", dump(got))
+		}
+	})
+	t.Run("PDB transient 0 allowed respects grace", func(t *testing.T) {
+		ev := warn("NoPods", "waiting for pods", involved("policy/v1", "PodDisruptionBudget", ns, "api"), time.Minute, 1)
+		fresh := mkPDB("api", 3, 2, 3, 0, metav1.Condition{
+			Type: policyv1.DisruptionAllowedCondition, Status: metav1.ConditionFalse,
+			Reason: policyv1.InsufficientPodsReason, LastTransitionTime: at(time.Minute),
+		})
+		if got := problems.Detect(problems.Input{Now: now, PDBs: []*policyv1.PodDisruptionBudget{fresh}, Events: []*corev1.Event{ev}}, problems.Options{}); len(got) != 0 {
+			t.Errorf("within grace want none, got:\n%s", dump(got))
+		}
+		old := mkPDB("api", 3, 2, 3, 0, metav1.Condition{
+			Type: policyv1.DisruptionAllowedCondition, Status: metav1.ConditionFalse,
+			Reason: policyv1.InsufficientPodsReason, LastTransitionTime: at(10 * time.Minute),
+		})
+		got := problems.Detect(problems.Input{Now: now, PDBs: []*policyv1.PodDisruptionBudget{old}}, problems.Options{})
+		if len(got) != 1 || got[0].Severity != problems.Warning || got[0].Status != "NoDisruptionsAllowed" {
+			t.Errorf("past grace got:\n%s", dump(got))
+		}
+	})
 }

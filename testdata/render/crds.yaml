@@ -75,3 +75,27 @@ spec:
   expires: "2026-12-07T12:00:00Z"
 status:
   phase: Running
+---
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: api-vpa
+  namespace: payments
+  creationTimestamp: "2026-12-03T12:00:00Z"
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api
+  updatePolicy:
+    updateMode: Off
+status:
+  recommendation:
+    containerRecommendations:
+      - containerName: api
+        lowerBound: { cpu: 50m, memory: 128Mi }
+        target: { cpu: 100m, memory: 256Mi }
+        uncappedTarget: { cpu: 100m, memory: 256Mi }
+        upperBound: { cpu: 500m, memory: 512Mi }
+  conditions:
+    - { type: RecommendationProvided, status: "True", reason: RecommendationProvided }
