@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -128,4 +129,43 @@ func TestDeleteWrongContext(t *testing.T) {
 	tg.Context = "other"
 	_, err := f.exec.Plan(context.Background(), IDDelete, tg)
 	wantErrContains(t, err, `unknown context "other"`)
+}
+
+func TestDeletePreviewReverseRefImpact(t *testing.T) {
+	d := deployment("payments", "api", 2)
+	d.Spec.Template.Spec.ServiceAccountName = "api-sa"
+	d.Spec.Template.Spec.Volumes = []corev1.Volume{
+		{Name: "cfg", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: "api-cfg"}}}},
+		{Name: "sec", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "api-sec"}}},
+		{Name: "data", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "api-pvc"}}},
+	}
+	pod := runningPod("payments", "api-1", map[string]string{"app": "api"})
+	svc := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "payments", Name: "api-svc"},
+		Spec:       corev1.ServiceSpec{Selector: map[string]string{"app": "api"}},
+	}
+	ing := &networkingv1.Ingress{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "payments", Name: "api-ing"},
+		Spec: networkingv1.IngressSpec{Rules: []networkingv1.IngressRule{{
+			Host: "api.local",
+			IngressRuleValue: networkingv1.IngressRuleValue{HTTP: &networkingv1.HTTPIngressRuleValue{
+				Paths: []networkingv1.HTTPIngressPath{{Path: "/", Backend: networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{Name: "api-svc"}}}},
+			}},
+		}}},
+	}
+	f := newFixture(t, []runtime.Object{d, pod, svc, ing}, nil)
+	for _, tc := range []struct {
+		k    resource.Kind
+		name string
+		want []string
+	}{
+		{resource.Secrets, "api-sec", []string{"referenced by 1 Deployment (api)", "may fail to start"}},
+		{resource.ConfigMaps, "api-cfg", []string{"referenced by 1 Deployment (api)", "may fail to start"}},
+		{resource.ServiceAccounts, "api-sa", []string{"referenced by 1 Deployment (api)"}},
+		{resource.PersistentVolumeClaims, "api-pvc", []string{"referenced by 1 Deployment (api)"}},
+		{resource.Services, "api-svc", []string{"referenced by 1 Pod (api-1)", "1 Ingress (api-ing)"}},
+	} {
+		p := f.plan(IDDelete, target(f.kind(tc.k), nil, ref("payments", tc.name)))
+		wantContains(t, p.Preview.Summary, tc.want...)
+	}
 }

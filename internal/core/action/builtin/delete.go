@@ -6,12 +6,18 @@ import (
 	"fmt"
 	"strings"
 
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/utils/ptr"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/cluster"
+	"github.com/theo-mrn/vigie/internal/core/graph"
 	"github.com/theo-mrn/vigie/internal/core/resource"
 )
 
@@ -213,21 +219,165 @@ func consequences(ctx context.Context, sess *cluster.Session, k resource.Kind, r
 	case resource.Namespaces.ID():
 		return namespaceConsequence(ctx, sess, r.Name)
 	case resource.PersistentVolumeClaims.ID():
-		pvc, err := cs.CoreV1().PersistentVolumeClaims(r.Namespace).Get(ctx, r.Name, metav1.GetOptions{})
-		if err != nil || pvc.Spec.VolumeName == "" {
-			return ""
+		var parts []string
+		if impact := reverseRefImpact(ctx, sess, r); impact != "" {
+			parts = append(parts, impact)
 		}
-		return pvConsequence(ctx, sess, pvc.Spec.VolumeName) + " (deletion waits while a pod uses it)"
+		pvc, err := cs.CoreV1().PersistentVolumeClaims(r.Namespace).Get(ctx, r.Name, metav1.GetOptions{})
+		if err == nil && pvc.Spec.VolumeName != "" {
+			parts = append(parts, pvConsequence(ctx, sess, pvc.Spec.VolumeName)+" (deletion waits while a pod uses it)")
+		}
+		return strings.Join(parts, "; ")
 	case resource.PersistentVolumes.ID():
 		return pvConsequence(ctx, sess, r.Name)
 	case resource.Nodes.ID():
 		return "the node object is removed; its pods are not drained (drain it first)"
 	case resource.Secrets.ID(), resource.ConfigMaps.ID():
+		if impact := reverseRefImpact(ctx, sess, r); impact != "" {
+			return impact + " — pods that reference it may fail to start"
+		}
 		return "pods that reference it may fail to start"
+	case resource.ServiceAccounts.ID(), resource.Services.ID(), resource.Roles.ID(), resource.ClusterRoles.ID():
+		return reverseRefImpact(ctx, sess, r)
 	case resource.CRDs.ID():
 		return "EVERY custom resource of this type is deleted too"
 	}
 	return ""
+}
+
+// reverseRefImpact builds a best-effort graph.Snapshot preferring already-synced
+// cache entries and falling back to bounded API lists on cache misses.
+func reverseRefImpact(ctx context.Context, sess *cluster.Session, r resource.Ref) string {
+	snap := buildImpactSnapshot(ctx, sess, r)
+	return graph.SummarizeImpact(graph.UsedBy(r, snap))
+}
+
+func buildImpactSnapshot(ctx context.Context, sess *cluster.Session, r resource.Ref) graph.Snapshot {
+	cs := sess.Clientset()
+	c := sess.Cache()
+	var snap graph.Snapshot
+	needWorkloads := r.Kind == resource.Secrets.ID() || r.Kind == resource.ConfigMaps.ID() ||
+		r.Kind == resource.ServiceAccounts.ID() || r.Kind == resource.PersistentVolumeClaims.ID()
+	if needWorkloads {
+		snap.Pods = peekOrList(c, resource.Pods, r.Namespace, func() []*corev1.Pod {
+			l, err := cs.CoreV1().Pods(r.Namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil
+			}
+			return ptrSlice(l.Items)
+		})
+		snap.Deployments = peekOrList(c, resource.Deployments, r.Namespace, func() []*appsv1.Deployment {
+			l, err := cs.AppsV1().Deployments(r.Namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil
+			}
+			return ptrSlice(l.Items)
+		})
+		snap.StatefulSets = peekOrList(c, resource.StatefulSets, r.Namespace, func() []*appsv1.StatefulSet {
+			l, err := cs.AppsV1().StatefulSets(r.Namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil
+			}
+			return ptrSlice(l.Items)
+		})
+		snap.DaemonSets = peekOrList(c, resource.DaemonSets, r.Namespace, func() []*appsv1.DaemonSet {
+			l, err := cs.AppsV1().DaemonSets(r.Namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil
+			}
+			return ptrSlice(l.Items)
+		})
+		snap.Jobs = peekOrList(c, resource.Jobs, r.Namespace, func() []*batchv1.Job {
+			l, err := cs.BatchV1().Jobs(r.Namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil
+			}
+			return ptrSlice(l.Items)
+		})
+		snap.CronJobs = peekOrList(c, resource.CronJobs, r.Namespace, func() []*batchv1.CronJob {
+			l, err := cs.BatchV1().CronJobs(r.Namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil
+			}
+			return ptrSlice(l.Items)
+		})
+	}
+	if r.Kind == resource.Secrets.ID() || r.Kind == resource.Services.ID() {
+		snap.Ingresses = peekOrList(c, resource.Ingresses, r.Namespace, func() []*networkingv1.Ingress {
+			l, err := cs.NetworkingV1().Ingresses(r.Namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil
+			}
+			return ptrSlice(l.Items)
+		})
+	}
+	if r.Kind == resource.Services.ID() {
+		snap.Services = peekOrList(c, resource.Services, r.Namespace, func() []*corev1.Service {
+			svc, err := cs.CoreV1().Services(r.Namespace).Get(ctx, r.Name, metav1.GetOptions{})
+			if err != nil {
+				return nil
+			}
+			return []*corev1.Service{svc}
+		})
+		snap.Pods = peekOrList(c, resource.Pods, r.Namespace, func() []*corev1.Pod {
+			l, err := cs.CoreV1().Pods(r.Namespace).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil
+			}
+			return ptrSlice(l.Items)
+		})
+	}
+	if r.Kind == resource.ServiceAccounts.ID() || r.Kind == resource.Roles.ID() || r.Kind == resource.ClusterRoles.ID() {
+		rbNS := r.Namespace
+		if r.Kind == resource.ClusterRoles.ID() {
+			rbNS = metav1.NamespaceAll
+		}
+		snap.RoleBindings = peekOrList(c, resource.RoleBindings, rbNS, func() []*rbacv1.RoleBinding {
+			l, err := cs.RbacV1().RoleBindings(rbNS).List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil
+			}
+			return ptrSlice(l.Items)
+		})
+	}
+	if r.Kind == resource.ServiceAccounts.ID() || r.Kind == resource.ClusterRoles.ID() {
+		snap.ClusterRoleBindings = peekOrList(c, resource.ClusterRoleBindings, "", func() []*rbacv1.ClusterRoleBinding {
+			l, err := cs.RbacV1().ClusterRoleBindings().List(ctx, metav1.ListOptions{})
+			if err != nil {
+				return nil
+			}
+			return ptrSlice(l.Items)
+		})
+	}
+	return snap
+}
+
+func peekOrList[T any, PT interface {
+	*T
+	runtime.Object
+}](c interface {
+	PeekList(resource.Kind, string) ([]runtime.Object, bool)
+}, k resource.Kind, ns string, fallback func() []*T) []*T {
+	if c != nil {
+		if objs, ok := c.PeekList(k, ns); ok {
+			out := make([]*T, 0, len(objs))
+			for _, obj := range objs {
+				if v, err := typedAs[T, PT](obj); err == nil && v != nil {
+					out = append(out, v)
+				}
+			}
+			return out
+		}
+	}
+	return fallback()
+}
+
+func ptrSlice[T any](items []T) []*T {
+	out := make([]*T, len(items))
+	for i := range items {
+		out[i] = &items[i]
+	}
+	return out
 }
 
 func podDeleteConsequence(ctx context.Context, sess *cluster.Session, pod *corev1.Pod) string {

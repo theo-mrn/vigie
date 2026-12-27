@@ -29,6 +29,7 @@ const (
 	TabLogs      = "logs"
 	TabRevisions = "revisions"
 	TabSecurity  = "security"
+	TabUsedBy    = "used-by"
 )
 
 // Target is the object a detail panel shows.
@@ -155,6 +156,9 @@ func DefaultTabs() *TabRegistry {
 		applies: isRevisionTarget,
 		mk:      func(e *Env) TabInstance { return newRevisionsTab(e) }})
 	r.Register(simpleTab{id: TabSecurity, title: "Security", apiOnly: true, mk: func(e *Env) TabInstance { return newSecurityTab(e) }})
+	r.Register(simpleTab{id: TabUsedBy, title: "Used by",
+		applies: isUsedByTarget,
+		mk:      func(e *Env) TabInstance { return newUsedByTab(e) }})
 	r.RegisterProvider(contribTabs)
 	return r
 }

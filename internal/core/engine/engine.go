@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
+	"github.com/theo-mrn/vigie/internal/core/graph"
 	"github.com/theo-mrn/vigie/internal/core/logs"
 	"github.com/theo-mrn/vigie/internal/core/problems"
 	"github.com/theo-mrn/vigie/internal/core/render"
@@ -114,6 +115,9 @@ type Engine interface {
 	// Revisions returns the rollout revision history of a Deployment,
 	// StatefulSet, or DaemonSet (from cache).
 	Revisions(ref resource.Ref) RevisionHistory
+	// UsedBy returns the resources in the session cache that reference ref.
+	// Informers for relevant consumer kinds are started on demand.
+	UsedBy(ref resource.Ref) UsedByResult
 	// Search searches already-cached objects without making any API call.
 	Search(query, namespace string, limit int) SearchResult
 
@@ -259,6 +263,14 @@ type ProblemReport struct {
 	// Unreadable are the kinds RBAC does not let us list in this scope
 	// ("Nodes", "Events"): problems there are unknown, not absent.
 	Unreadable []string
+}
+
+// UsedByResult holds the reverse references pointing at a resource.
+type UsedByResult struct {
+	Synced     bool
+	Forbidden  bool
+	Err        error
+	References []graph.Reference
 }
 
 // SearchHit is one match returned by Engine.Search.
