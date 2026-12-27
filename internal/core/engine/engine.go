@@ -118,6 +118,9 @@ type Engine interface {
 	// UsedBy returns the resources in the session cache that reference ref.
 	// Informers for relevant consumer kinds are started on demand.
 	UsedBy(ref resource.Ref) UsedByResult
+	// Exposure evaluates how a Pod, Deployment or Service is exposed and
+	// which NetworkPolicies apply to it (from cache).
+	Exposure(ref resource.Ref) ExposureResult
 	// Search searches already-cached objects without making any API call.
 	Search(query, namespace string, limit int) SearchResult
 

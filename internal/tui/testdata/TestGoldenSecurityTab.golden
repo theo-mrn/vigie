@@ -1,5 +1,5 @@
  ⎈ vigie   kind-vigie › ns payments    Pods                                                  ✗ 1 critical  ◐ 2 warnings 
-▏ Details YAML Describe Events Logs  Security                                             payments/api-cd4dcnnpd-2wxh7  
+▏ Details YAML Describe Events Logs  Security  Exposure                                   payments/api-cd4dcnnpd-2wxh7  
 ▏ ◈ 5 findings · 1 low · 1 medium · 2 high · 1 critical                                                                 
 ▏                                                                                                                       
 ▏ CRITICAL (1)                                                                                                          

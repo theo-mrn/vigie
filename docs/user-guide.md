@@ -193,9 +193,16 @@ Vos propres alias se déclarent dans `config.yaml` (`aliases: { dp: deployments 
 
 ## Le panneau de détail
 
-Onglets (`[` / `]` ou `Shift+Tab`) : **Details** (champs structurés, liens cliquables vers le namespace, le contrôleur, le nœud, le ServiceAccount), **YAML** (coloré, secrets masqués), **Describe** (comme `kubectl describe`, chargé à la demande), **Events** (events de cet objet, du plus récent au plus ancien), **Logs**, **Security** (findings de l'objet et vulnérabilités de ses images) et **Used by**.
+Onglets (`[` / `]` ou `Shift+Tab`) : **Details** (champs structurés, liens cliquables vers le namespace, le contrôleur, le nœud, le ServiceAccount), **YAML** (coloré, secrets masqués), **Describe** (comme `kubectl describe`, chargé à la demande), **Events** (events de cet objet, du plus récent au plus ancien), **Logs**, **Security** (findings de l'objet et vulnérabilités de ses images), **Used by** et **Exposure**. Quand la place manque, la barre garde l'onglet actif et ses voisins ; `‹` et `›` signalent les autres.
 
 **Used by** répond à « qui utilise ceci ? » : les workloads qui montent un ConfigMap, un Secret ou un PVC, ceux qui tournent avec un ServiceAccount et les bindings qui le visent, les Ingress et les pods d'un Service. `Entrée` ouvre l'objet. La même information apparaît dans l'aperçu d'un `delete`.
+
+**Exposure** (pods, workloads, Services) répond à « est-ce exposé ? » :
+
+- la chaîne complète, `Internet → Gateway / Ingress / LoadBalancer → Service → Endpoints → Pods → Node`, avec l'hôte et les ports ;
+- les **NetworkPolicies** qui s'appliquent au pod et leur effet, en entrée et en sortie : ouvert, limité au cluster, restreint à certaines sources, ou tout refusé.
+
+Ce calcul est local, à partir des objets Kubernetes. Il ne voit ni les règles propres à un CNI (Cilium, Calico), ni un pare-feu ou un load balancer externe, et suppose que le CNI applique les NetworkPolicies.
 
 `y` ouvre directement l'onglet YAML, `Y` copie le YAML dans le presse-papiers (via OSC 52, qui fonctionne aussi en SSH et dans tmux si `set-clipboard` est activé).
 

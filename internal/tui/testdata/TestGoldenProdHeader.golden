@@ -1,5 +1,5 @@
  ⎈ vigie   prod-eu (eks-prod-eu) › ns payments    Pods                                               ● healthy  ▲ PROD  
-▏ Pods (6)                                                           Details  YAML Describe Events Logs Security        
+▏ Pods (6)                                                           Details  YAML Describe Events Logs Security ›      
 ▏    NAME                     READY   STATUS      RESTARTS   AGE    Usage                                               
 ▏ ▌● api-cd4dcnnpd-2wxh7      2/2     Running            0    6d    CPU               101m  10% of limit 1000m          
 ▏  ● api-cd4dcnnpd-qjvl2      2/2     Running            0    6d                                  ▁ ▃▄▅▅▆▅▇▆▅▄▂▃▁▁      
