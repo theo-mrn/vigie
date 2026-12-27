@@ -152,6 +152,14 @@ func kindShort(id string) string {
 		return "pvc"
 	case resource.Ingresses.ID():
 		return "ing"
+	case resource.EndpointSlices.ID():
+		return "eps"
+	case resource.GatewayKindID:
+		return "gw"
+	case resource.HTTPRouteKindID:
+		return "httproute"
+	case resource.GRPCRouteKindID:
+		return "grpcroute"
 	}
 	if i := strings.IndexByte(id, '.'); i > 0 {
 		id = id[:i]

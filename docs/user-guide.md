@@ -157,7 +157,7 @@ Les saturations (mémoire, CPU ou disque d'un nœud, PVC presque plein) apparais
 
 La sélection suit l'objet (son UID), pas sa position : quand la liste change, la ligne sélectionnée ne saute pas.
 
-Ressources intégrées (alias entre parenthèses) : Pods (`po`), Deployments (`deploy`, `dp`), StatefulSets (`sts`), DaemonSets (`ds`), ReplicaSets (`rs`), Jobs (`job`), CronJobs (`cj`), Services (`svc`), Ingress (`ing`), Endpoints (`ep`), NetworkPolicies (`netpol`), ConfigMaps (`cm`), Secrets, PVC (`pvc`), PV (`pv`), StorageClasses (`sc`), Nodes (`no`), Namespaces (`ns`), Events (`ev`), ServiceAccounts (`sa`), Roles (`role`), RoleBindings (`rb`), ClusterRoles (`cr`), ClusterRoleBindings (`crb`), CRD (`crd`). Les ressources découvertes sur le cluster (CRD comprises, avec leurs `additionalPrinterColumns`) sont aussi disponibles.
+Ressources intégrées (alias entre parenthèses) : Pods (`po`), Deployments (`deploy`, `dp`), StatefulSets (`sts`), DaemonSets (`ds`), ReplicaSets (`rs`), Jobs (`job`), CronJobs (`cj`), HPA (`hpa`), PDB (`pdb`), Services (`svc`), Ingress (`ing`), Endpoints (`ep`), EndpointSlices (`eps`), NetworkPolicies (`netpol`), ConfigMaps (`cm`), Secrets, PVC (`pvc`), PV (`pv`), StorageClasses (`sc`), Nodes (`no`), Namespaces (`ns`), Events (`ev`), ServiceAccounts (`sa`), Roles (`role`), RoleBindings (`rb`), ClusterRoles (`cr`), ClusterRoleBindings (`crb`), CRD (`crd`). Gateway API et VPA ont un affichage dédié quand leurs CRD sont installées. Les ressources découvertes sur le cluster (CRD comprises, avec leurs `additionalPrinterColumns`) sont aussi disponibles.
 
 Si votre RBAC interdit de lister une ressource, la vue le dit clairement (« forbidden ») au lieu d'échouer.
 

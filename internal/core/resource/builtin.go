@@ -29,6 +29,7 @@ var (
 	PodDisruptionBudgets     = kind("policy", "v1", "poddisruptionbudgets", "PodDisruptionBudget", true, "pdb")
 
 	Ingresses       = kind("networking.k8s.io", "v1", "ingresses", "Ingress", true, "ing")
+	EndpointSlices  = kind("discovery.k8s.io", "v1", "endpointslices", "EndpointSlice", true, "eps", "endpointslice")
 	NetworkPolicies = kind("networking.k8s.io", "v1", "networkpolicies", "NetworkPolicy", true, "netpol")
 
 	Roles               = kind("rbac.authorization.k8s.io", "v1", "roles", "Role", true, "role")
@@ -44,12 +45,19 @@ var (
 // dynamically, intentionally excluded from Builtins).
 const VPAKindID = "verticalpodautoscalers.autoscaling.k8s.io"
 
+// Gateway API CRD kind IDs (discovered dynamically, excluded from Builtins).
+const (
+	GatewayKindID   = "gateways.gateway.networking.k8s.io"
+	HTTPRouteKindID = "httproutes.gateway.networking.k8s.io"
+	GRPCRouteKindID = "grpcroutes.gateway.networking.k8s.io"
+)
+
 // Builtins returns the well-known kinds, in display order.
 func Builtins() []Kind {
 	return []Kind{
 		Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs, CronJobs,
 		HorizontalPodAutoscalers, PodDisruptionBudgets,
-		Services, Ingresses, Endpoints, NetworkPolicies, ConfigMaps, Secrets,
+		Services, Ingresses, Endpoints, EndpointSlices, NetworkPolicies, ConfigMaps, Secrets,
 		PersistentVolumeClaims, PersistentVolumes, StorageClasses,
 		Nodes, Namespaces, Events, ServiceAccounts,
 		Roles, RoleBindings, ClusterRoles, ClusterRoleBindings, CRDs,
