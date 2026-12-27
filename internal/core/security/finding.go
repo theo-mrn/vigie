@@ -91,6 +91,10 @@ const (
 	SourcePosture = "posture"
 	// SourceRBAC tags findings produced by the RBAC analysis.
 	SourceRBAC = "rbac"
+	// SourceRBACPath tags findings produced by multi-hop RBAC attack path analysis.
+	SourceRBACPath = "rbac-path"
+	// SourceToxic tags critical toxic combinations (externally exposed + severe risk).
+	SourceToxic = "toxic"
 )
 
 // Rule is a local posture check, evaluated continuously on cached objects.

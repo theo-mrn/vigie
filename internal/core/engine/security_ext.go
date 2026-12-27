@@ -6,16 +6,19 @@ import (
 	"slices"
 
 	authv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/theo-mrn/vigie/internal/core/cache"
+	"github.com/theo-mrn/vigie/internal/core/graph"
 	"github.com/theo-mrn/vigie/internal/core/resource"
 	"github.com/theo-mrn/vigie/internal/core/security"
 	"github.com/theo-mrn/vigie/internal/core/security/posture"
 	"github.com/theo-mrn/vigie/internal/core/security/rbac"
+	"github.com/theo-mrn/vigie/internal/core/security/toxic"
 )
 
 // Findings returns the security findings of one object: posture rules
@@ -154,6 +157,22 @@ func (e *engine) SecurityOverview(namespace string) SecurityReport {
 		}
 	}
 
+	for _, id := range exposureRouteKinds {
+		k, ok := st.sess.Registry().ByID(id)
+		if !ok || !k.Can("list") || !k.Can("watch") {
+			continue
+		}
+		if cst := c.Status(k, AllNamespaces); !cst.Synced && !cst.Forbidden && cst.Err == nil {
+			rep.Synced = false
+		}
+	}
+
+	if a := ss.rbacProv.Analyzer(); a != nil {
+		if podObjs, ok := c.PeekList(st.kind(resource.Pods), AllNamespaces); ok {
+			ss.pathProv.Update(a, typedList[corev1.Pod](podObjs))
+		}
+	}
+
 	provided := ss.providers.AllFindings(namespace)
 	n := len(provided)
 	for i := range items {
@@ -184,6 +203,7 @@ func (e *engine) SecurityOverview(namespace string) SecurityReport {
 		rep.Synced = false
 	}
 	out = append(out, provided...)
+	out = append(out, ss.detectToxicCombinations(namespace, out)...)
 	// CompareFindings is a total order on what is displayed: an unstable
 	// sort is enough and much cheaper than SortFindings on 50k findings.
 	slices.SortFunc(out, security.CompareFindings)
@@ -230,6 +250,72 @@ func (ss *secState) ancestorRules(it *overviewItem, items []overviewItem, byUID 
 	}
 	memo[or.UID] = rules
 	return rules
+}
+
+// exposureRouteKinds are the Gateway API kinds leading traffic to Services.
+// The overview starts them when the cluster serves them: an exposure through
+// a gateway nobody has looked at yet must still count.
+var exposureRouteKinds = []string{resource.GatewayKindID, resource.HTTPRouteKindID, resource.GRPCRouteKindID}
+
+// detectToxicCombinations flags the workloads that are externally exposed and
+// also carry a critical CVE, a privileged/host-escape finding, or a dangerous
+// ServiceAccount. Pods are grouped under their StatefulSet, DaemonSet or Job;
+// the pods of a Deployment are covered by the Deployment itself.
+func (ss *secState) detectToxicCombinations(namespace string, current []security.Finding) []security.Finding {
+	snap, _ := ss.e.exposureSnapshot(ss.st, namespace, true)
+	if len(snap.Pods) == 0 && len(snap.Deployments) == 0 {
+		return nil
+	}
+	key := func(r resource.Ref) string { return r.Kind + "\x00" + r.Namespace + "\x00" + r.Name }
+	byTarget := map[string][]security.Finding{}
+	for _, f := range current {
+		k := key(f.Target)
+		byTarget[k] = append(byTarget[k], f)
+	}
+	add := func(inputs []toxic.Input, ref, exposed resource.Ref, findings []security.Finding, sa string) []toxic.Input {
+		if sa == "" {
+			sa = "default"
+		}
+		return append(inputs, toxic.Input{
+			Ref:      ref,
+			Exposure: func() graph.ExposureReport { return graph.ComputeExposure(exposed, snap) },
+			Findings: findings,
+			SAFindings: ss.providers.Findings(resource.Ref{
+				Kind: resource.ServiceAccounts.ID(), Namespace: ref.Namespace, Name: sa,
+			}),
+		})
+	}
+	var inputs []toxic.Input
+	for _, d := range snap.Deployments {
+		ref := resource.Ref{Kind: resource.Deployments.ID(), Namespace: d.Namespace, Name: d.Name, UID: d.UID}
+		inputs = add(inputs, ref, ref, byTarget[key(ref)], d.Spec.Template.Spec.ServiceAccountName)
+	}
+	seen := map[string]bool{}
+	for _, p := range snap.Pods {
+		pod := resource.Ref{Kind: resource.Pods.ID(), Namespace: p.Namespace, Name: p.Name, UID: p.UID}
+		ref, findings := pod, byTarget[key(pod)]
+		if o := controllerOf(&p.ObjectMeta); o != nil {
+			kindID, ok := podOwnerKinds[o.Kind]
+			if !ok {
+				continue // a ReplicaSet: covered by its Deployment
+			}
+			ref = resource.Ref{Kind: kindID, Namespace: p.Namespace, Name: o.Name, UID: o.UID}
+			if seen[key(ref)] {
+				continue
+			}
+			seen[key(ref)] = true
+			findings = append(slices.Clone(byTarget[key(ref)]), findings...)
+		}
+		inputs = add(inputs, ref, pod, findings, p.Spec.ServiceAccountName)
+	}
+	return toxic.Detect(inputs)
+}
+
+// podOwnerKinds maps the controllers whose pods toxic detection groups.
+var podOwnerKinds = map[string]string{
+	"StatefulSet": resource.StatefulSets.ID(),
+	"DaemonSet":   resource.DaemonSets.ID(),
+	"Job":         resource.Jobs.ID(),
 }
 
 // entriesFor returns the up-to-date cached state of objs (same order; nil for

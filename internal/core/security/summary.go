@@ -16,6 +16,13 @@ func CompareFindings(a, b Finding) int {
 	if c := cmp.Compare(b.Severity, a.Severity); c != 0 {
 		return c
 	}
+	at, bt := a.Source == SourceToxic, b.Source == SourceToxic
+	if at != bt {
+		if at {
+			return -1
+		}
+		return 1
+	}
 	if c := strings.Compare(a.RuleID, b.RuleID); c != 0 {
 		return c
 	}

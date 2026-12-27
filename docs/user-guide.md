@@ -347,6 +347,10 @@ Règles de posture (sévérité de base ; certains findings sont relevés ou aba
 
 Les règles `VIG-POD-*` et `VIG-PSS-*` s'appliquent aux pods et aux templates de pods des Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs et CronJobs : le finding vise l'objet qui porte la spec. Pour désactiver une règle ou exclure des namespaces : `security.disabledRules` et `security.excludeNamespaces`.
 
+### Combinaisons toxiques (`VIG-TOX-001`)
+
+En tête de `:security`, en critique : les workloads **exposés hors du cluster** qui cumulent au moins un facteur aggravant — CVE critique, conteneur privilégié ou accès à l'hôte, ServiceAccount dangereux. Ce sont les premiers à corriger. Les CVE ne comptent que si les images ont été analysées (Trivy Operator, ou scan local).
+
 ### RBAC
 
 - **`:can` — My permissions** : ce que vous pouvez faire dans le namespace courant (`SelfSubjectRulesReview`), en matrice ressources × verbes.
@@ -372,6 +376,16 @@ Permissions dangereuses signalées :
 | `VIG-RBAC-013` | Can approve certificate signing requests |
 | `VIG-RBAC-014` | Binding references a missing role |
 | `VIG-RBAC-015` | Permissions granted to anonymous or all authenticated users |
+
+**Chemins d'attaque** : Vigie suit aussi les enchaînements qui mènent d'un ServiceAccount à un compte plus puissant, et affiche chaque étape.
+
+| ID | Chemin |
+|---|---|
+| `VIG-PATH-001` | créer ou modifier un workload qui tourne avec un ServiceAccount privilégié |
+| `VIG-PATH-002` | lire le Secret, ou créer le token, d'un ServiceAccount privilégié |
+| `VIG-PATH-003` | exec dans un pod qui tourne avec un ServiceAccount privilégié |
+| `VIG-PATH-004` | modifier le RBAC jusqu'à cluster-admin |
+| `VIG-PATH-005` | impersonation jusqu'à cluster-admin |
 
 La sévérité dépend de la portée : un droit accordé par un ClusterRoleBinding est plus grave que le même droit dans un seul namespace.
 

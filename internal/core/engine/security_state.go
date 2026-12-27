@@ -69,6 +69,7 @@ type secState struct {
 	eval      *security.Evaluator
 	providers *security.ProviderRegistry
 	rbacProv  *rbac.Provider
+	pathProv  *rbac.PathProvider
 	cli       *images.CLI
 	opCache   *images.OperatorCache
 	// policies are the PolicyReport and Gatekeeper providers (§7.6).
@@ -143,6 +144,7 @@ func (e *engine) newSecState(st *state) *secState {
 		rules:     security.NewRuleRegistry(),
 		providers: security.NewProviderRegistry(),
 		rbacProv:  rbac.NewProvider(nil),
+		pathProv:  rbac.NewPathProvider(nil, nil),
 		cli:       images.NewCLI(e.opts.Security.cliOptions(e.now)),
 		opCache:   images.NewOperatorCache(),
 		entries:   map[types.UID]*secEntry{},
@@ -166,7 +168,7 @@ func (e *engine) newSecState(st *state) *secState {
 	e.attachPluginSecurity(ss)
 	ss.eval = security.NewEvaluator(ss.rules, security.WithNormalizer(posture.Typed))
 	ss.policies = newPolicyProviders(ss)
-	providers := []security.Provider{ss.rbacProv, &imageProvider{ss: ss}}
+	providers := []security.Provider{ss.rbacProv, ss.pathProv, &imageProvider{ss: ss}}
 	for _, p := range ss.policies {
 		providers = append(providers, p)
 	}
@@ -423,7 +425,13 @@ func (ss *secState) rebuildRBAC() {
 		return
 	}
 	start := time.Now()
-	ss.rbacProv.Update(rbac.NewAnalyzer(snap, rbac.Options{}))
+	a := rbac.NewAnalyzer(snap, rbac.Options{})
+	ss.rbacProv.Update(a)
+	var cachedPods []*corev1.Pod
+	if podObjs, ok := c.PeekList(ss.st.kind(resource.Pods), ""); ok {
+		cachedPods = typedList[corev1.Pod](podObjs)
+	}
+	ss.pathProv.Update(a, cachedPods)
 	slog.Debug("security: RBAC analysis rebuilt", "context", ss.st.name, "objects", len(objs), "took", time.Since(start))
 	ss.setRBACStatus(status)
 	ss.dependenciesChanged()

@@ -15,6 +15,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **HPA, PDB, VPA** : affichage dédié, et alertes dans le tiroir des problèmes (HPA au maximum, PDB sans interruption possible).
 - **Exposition réseau** : onglet « Exposure » (d'Internet au pod, Gateway API comprise) avec l'effet des NetworkPolicies.
 - **Contrôle d'admission** : affichage dédié des webhooks et des ValidatingAdmissionPolicies, règles `VIG-ADM-*`, et alerte critique quand un webhook bloquant n'a plus d'endpoint prêt.
+- **Chemins d'attaque RBAC** (`VIG-PATH-*`) et **combinaisons toxiques** (`VIG-TOX-001`) : un workload exposé qui cumule un autre risque grave passe en tête de `:security`.
 - **Volumes sur le disque du nœud** (`local-path`, `hostPath`) : un disque plein est signalé une fois, pour le nœud, et non plus pour chaque PVC.
 
 ### Corrigé

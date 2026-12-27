@@ -58,17 +58,18 @@ func (g *Grant) Via() string {
 // Analyzer answers RBAC questions over a Snapshot. It is immutable once
 // built, hence safe for concurrent use; rebuild it when RBAC objects change.
 type Analyzer struct {
-	grants        []Grant
-	findings      []security.Finding
-	grantFindings [][]int          // grant index → finding indices
-	byBinding     map[string][]int // binding ref key → finding indices
-	byRole        map[string][]int // role ref key → finding indices
+	grants           []Grant
+	findings         []security.Finding
+	grantFindings    [][]int          // grant index → finding indices
+	byBinding        map[string][]int // binding ref key → finding indices
+	byRole           map[string][]int // role ref key → finding indices
+	includeBootstrap bool
 }
 
 // NewAnalyzer resolves every binding of snap to its role and computes the
 // dangerous-permission findings.
 func NewAnalyzer(snap Snapshot, opts Options) *Analyzer {
-	a := &Analyzer{byBinding: map[string][]int{}, byRole: map[string][]int{}}
+	a := &Analyzer{byBinding: map[string][]int{}, byRole: map[string][]int{}, includeBootstrap: opts.IncludeBootstrap}
 	clusterRules := resolveClusterRoles(snap.ClusterRoles)
 	clusterRole := func(name string) ([]rbacv1.PolicyRule, bool) {
 		if rules, ok := clusterRules[name]; ok {
