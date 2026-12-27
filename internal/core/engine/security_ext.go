@@ -57,6 +57,15 @@ var overviewKinds = []resource.Kind{
 	resource.ReplicaSets, resource.Jobs, resource.Pods, resource.Services, resource.Ingresses,
 }
 
+// overviewClusterKinds are cluster-scoped kinds evaluated when viewing all
+// namespaces (skipped when not discovered or unreadable on older clusters).
+var overviewClusterKinds = []resource.Kind{
+	resource.ValidatingWebhookConfigurations,
+	resource.MutatingWebhookConfigurations,
+	resource.ValidatingAdmissionPolicies,
+	resource.ValidatingAdmissionPolicyBindings,
+}
+
 // overviewDeps are the kinds volatile posture rules look up while
 // evaluating the overview's objects.
 var overviewDeps = []resource.Kind{resource.NetworkPolicies, resource.ServiceAccounts}
@@ -113,6 +122,27 @@ func (e *engine) SecurityOverview(namespace string) SecurityReport {
 			}
 			byUID[m.GetUID()] = len(items)
 			items = append(items, overviewItem{m: m, ent: ents[i]})
+		}
+	}
+	if namespace == AllNamespaces {
+		for _, k0 := range overviewClusterKinds {
+			k, ok := st.sess.Registry().ByID(k0.ID())
+			if !ok || !k.Can("list") || !k.Can("watch") {
+				continue
+			}
+			objs, cst := c.ListWithStatus(k, AllNamespaces)
+			if !cst.Synced && !cst.Forbidden {
+				rep.Synced = false
+			}
+			ents := ss.entriesFor(k, objs)
+			for i, o := range objs {
+				m, err := meta.Accessor(o)
+				if err != nil || ents[i] == nil {
+					continue
+				}
+				byUID[m.GetUID()] = len(items)
+				items = append(items, overviewItem{m: m, ent: ents[i]})
+			}
 		}
 	}
 	ss.flushTouched(true)

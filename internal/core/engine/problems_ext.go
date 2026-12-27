@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	batchv1 "k8s.io/api/batch/v1"
@@ -103,12 +104,82 @@ func (e *engine) computeProblems(st *state, id uint64, namespace string, now tim
 		in.Custom = append(in.Custom, problems.Custom{Kind: k, Items: items})
 	}
 	in.Unlisted = unlisted
+	e.fillWebhookProblems(st, &in, unlisted, &rep)
 	in.NodeUsage, in.Volumes = e.saturationInput(st, in.Nodes, namespace)
 	rep.Problems = problems.Detect(in, problems.Options{})
 	rep.Summary = problems.Summarize(rep.Problems)
 	slices.Sort(rep.Unreadable)
 	rep.Unreadable = slices.Compact(rep.Unreadable)
 	return rep
+}
+
+// fillWebhookProblems attaches admission webhooks and, only when at least one
+// webhook uses failurePolicy: Fail with a Service backend, fetches Services and
+// Endpoints once both informers are synced.
+func (e *engine) fillWebhookProblems(st *state, in *problems.Input, unlisted map[string]bool, rep *ProblemReport) {
+	c := st.sess.Cache()
+	reg := st.sess.Registry()
+	listCluster := func(k0 resource.Kind) []runtime.Object {
+		k, ok := reg.ByID(k0.ID())
+		if !ok || !k.Can("list") || !k.Can("watch") {
+			return nil
+		}
+		objs, cst := c.ListWithStatus(k, AllNamespaces)
+		switch {
+		case cst.Forbidden:
+			rep.Unreadable = append(rep.Unreadable, k.Title())
+			unlisted[k.ID()] = true
+		case !cst.Synced && cst.Err == nil:
+			rep.Synced = false
+		}
+		return objs
+	}
+	in.ValidatingWebhooks = typedList[admissionv1.ValidatingWebhookConfiguration](listCluster(resource.ValidatingWebhookConfigurations))
+	in.MutatingWebhooks = typedList[admissionv1.MutatingWebhookConfiguration](listCluster(resource.MutatingWebhookConfigurations))
+
+	needBackends := false
+	for _, cfg := range in.ValidatingWebhooks {
+		for i := range cfg.Webhooks {
+			wh := &cfg.Webhooks[i]
+			if wh.ClientConfig.Service != nil && (wh.FailurePolicy == nil || *wh.FailurePolicy == admissionv1.Fail) {
+				needBackends = true
+				break
+			}
+		}
+	}
+	for _, cfg := range in.MutatingWebhooks {
+		if needBackends {
+			break
+		}
+		for i := range cfg.Webhooks {
+			wh := &cfg.Webhooks[i]
+			if wh.ClientConfig.Service != nil && (wh.FailurePolicy == nil || *wh.FailurePolicy == admissionv1.Fail) {
+				needBackends = true
+				break
+			}
+		}
+	}
+	if !needBackends {
+		return
+	}
+	svcObjs, svcSt := c.ListWithStatus(st.kind(resource.Services), AllNamespaces)
+	epObjs, epSt := c.ListWithStatus(st.kind(resource.Endpoints), AllNamespaces)
+	switch {
+	case svcSt.Forbidden:
+		unlisted[resource.Services.ID()] = true
+	case !svcSt.Synced && svcSt.Err == nil:
+		rep.Synced = false
+	}
+	switch {
+	case epSt.Forbidden:
+		unlisted[resource.Endpoints.ID()] = true
+	case !epSt.Synced && epSt.Err == nil:
+		rep.Synced = false
+	}
+	if svcSt.Synced && !svcSt.Forbidden && epSt.Synced && !epSt.Forbidden {
+		in.Services = typedList[corev1.Service](svcObjs)
+		in.Endpoints = typedList[corev1.Endpoints](epObjs) //nolint:staticcheck // still written by every supported cluster
+	}
 }
 
 // typedList converts cached objects to their typed form. Built-in kinds

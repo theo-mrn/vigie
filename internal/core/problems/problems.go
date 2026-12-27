@@ -17,6 +17,7 @@ import (
 	"slices"
 	"time"
 
+	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	batchv1 "k8s.io/api/batch/v1"
@@ -100,19 +101,23 @@ type Custom struct {
 // Input is the snapshot to examine. Every list is optional; ReplicaSets
 // and Jobs are also used to resolve the owner of pods.
 type Input struct {
-	Now          time.Time
-	Pods         []*corev1.Pod
-	ReplicaSets  []*appsv1.ReplicaSet
-	Deployments  []*appsv1.Deployment
-	StatefulSets []*appsv1.StatefulSet
-	DaemonSets   []*appsv1.DaemonSet
-	Jobs         []*batchv1.Job
-	HPAs         []*autoscalingv2.HorizontalPodAutoscaler
-	PDBs         []*policyv1.PodDisruptionBudget
-	Nodes        []*corev1.Node
-	PVCs         []*corev1.PersistentVolumeClaim
-	Events       []*corev1.Event
-	Custom       []Custom
+	Now                time.Time
+	Pods               []*corev1.Pod
+	ReplicaSets        []*appsv1.ReplicaSet
+	Deployments        []*appsv1.Deployment
+	StatefulSets       []*appsv1.StatefulSet
+	DaemonSets         []*appsv1.DaemonSet
+	Jobs               []*batchv1.Job
+	HPAs               []*autoscalingv2.HorizontalPodAutoscaler
+	PDBs               []*policyv1.PodDisruptionBudget
+	Nodes              []*corev1.Node
+	PVCs               []*corev1.PersistentVolumeClaim
+	ValidatingWebhooks []*admissionv1.ValidatingWebhookConfiguration
+	MutatingWebhooks   []*admissionv1.MutatingWebhookConfiguration
+	Services           []*corev1.Service
+	Endpoints          []*corev1.Endpoints //nolint:staticcheck // still written by every supported cluster
+	Events             []*corev1.Event
+	Custom             []Custom
 	// NodeUsage is the live usage of nodes by name (optional): memory,
 	// CPU and disk saturation are reported on the node (ADR 0010).
 	NodeUsage map[string]NodeUsage
@@ -200,6 +205,7 @@ func Detect(in Input, opts Options) []Problem {
 	d.pdbs()
 	d.nodes()
 	d.pvcs()
+	d.webhooks()
 	d.saturation()
 	d.custom()
 	d.events()
@@ -229,7 +235,7 @@ func Compare(a, b Problem) int {
 // then workloads before their pods.
 func kindRank(id string) int {
 	switch id {
-	case resource.Nodes.ID():
+	case resource.Nodes.ID(), resource.ValidatingWebhookConfigurations.ID(), resource.MutatingWebhookConfigurations.ID():
 		return 0
 	case resource.Deployments.ID(), resource.StatefulSets.ID(), resource.DaemonSets.ID():
 		return 1
@@ -373,6 +379,12 @@ func (d *detector) indexExisting() {
 	}
 	for _, o := range d.in.PVCs {
 		add(resource.PersistentVolumeClaims, o)
+	}
+	for _, o := range d.in.ValidatingWebhooks {
+		add(resource.ValidatingWebhookConfigurations, o)
+	}
+	for _, o := range d.in.MutatingWebhooks {
+		add(resource.MutatingWebhookConfigurations, o)
 	}
 	for _, c := range d.in.Custom {
 		for _, o := range c.Items {

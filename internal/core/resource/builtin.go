@@ -37,6 +37,11 @@ var (
 	ClusterRoles        = kind("rbac.authorization.k8s.io", "v1", "clusterroles", "ClusterRole", false, "cr")
 	ClusterRoleBindings = kind("rbac.authorization.k8s.io", "v1", "clusterrolebindings", "ClusterRoleBinding", false, "crb")
 
+	ValidatingWebhookConfigurations   = kind("admissionregistration.k8s.io", "v1", "validatingwebhookconfigurations", "ValidatingWebhookConfiguration", false, "vwc", "validatingwebhooks")
+	MutatingWebhookConfigurations     = kind("admissionregistration.k8s.io", "v1", "mutatingwebhookconfigurations", "MutatingWebhookConfiguration", false, "mwc", "mutatingwebhooks")
+	ValidatingAdmissionPolicies       = kind("admissionregistration.k8s.io", "v1", "validatingadmissionpolicies", "ValidatingAdmissionPolicy", false, "vap")
+	ValidatingAdmissionPolicyBindings = kind("admissionregistration.k8s.io", "v1", "validatingadmissionpolicybindings", "ValidatingAdmissionPolicyBinding", false, "vapb")
+
 	StorageClasses = kind("storage.k8s.io", "v1", "storageclasses", "StorageClass", false, "sc")
 	CRDs           = kind("apiextensions.k8s.io", "v1", "customresourcedefinitions", "CustomResourceDefinition", false, "crd", "crds")
 )
@@ -60,7 +65,10 @@ func Builtins() []Kind {
 		Services, Ingresses, Endpoints, EndpointSlices, NetworkPolicies, ConfigMaps, Secrets,
 		PersistentVolumeClaims, PersistentVolumes, StorageClasses,
 		Nodes, Namespaces, Events, ServiceAccounts,
-		Roles, RoleBindings, ClusterRoles, ClusterRoleBindings, CRDs,
+		Roles, RoleBindings, ClusterRoles, ClusterRoleBindings,
+		ValidatingWebhookConfigurations, MutatingWebhookConfigurations,
+		ValidatingAdmissionPolicies, ValidatingAdmissionPolicyBindings,
+		CRDs,
 	}
 }
 

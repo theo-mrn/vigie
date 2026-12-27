@@ -98,6 +98,7 @@ Un **tiroir** en bas de chaque écran, sous la liste, les logs ou toute autre vu
 | Job | en échec (pour un CronJob : seulement si sa dernière exécution a échoué) |
 | HPA | bloqué à `maxReplicas`, ou incapable de calculer sa cible (`ScalingActive=False`) |
 | PDB | aucune interruption permise alors que le workload est actif (un drain serait bloqué) |
+| Webhook d'admission | `failurePolicy: Fail` vers un Service sans endpoint prêt : les écritures qu'il couvre sont refusées (critique) |
 | Nœud | `NotReady`, injoignable, `NetworkUnavailable`, pression mémoire / disque / PID, cordonné ; mémoire ≥ 90 % de l'allocatable (critique dès 97 %), CPU ≥ 90 % en moyenne sur 5 minutes, disque ≥ 85 % (critique dès 95 %) |
 | PVC | `Lost`, ou `Pending` avec un consommateur ou un event d'échec de provisionnement ; rempli à 90 % ou plus (critique dès 97 %) |
 | Event | `Warning` des 15 dernières minutes sur un objet sans autre problème (sondes en échec, `FailedMount`, HPA…) |
@@ -157,7 +158,7 @@ Les saturations (mémoire, CPU ou disque d'un nœud, PVC presque plein) apparais
 
 La sélection suit l'objet (son UID), pas sa position : quand la liste change, la ligne sélectionnée ne saute pas.
 
-Ressources intégrées (alias entre parenthèses) : Pods (`po`), Deployments (`deploy`, `dp`), StatefulSets (`sts`), DaemonSets (`ds`), ReplicaSets (`rs`), Jobs (`job`), CronJobs (`cj`), HPA (`hpa`), PDB (`pdb`), Services (`svc`), Ingress (`ing`), Endpoints (`ep`), EndpointSlices (`eps`), NetworkPolicies (`netpol`), ConfigMaps (`cm`), Secrets, PVC (`pvc`), PV (`pv`), StorageClasses (`sc`), Nodes (`no`), Namespaces (`ns`), Events (`ev`), ServiceAccounts (`sa`), Roles (`role`), RoleBindings (`rb`), ClusterRoles (`cr`), ClusterRoleBindings (`crb`), CRD (`crd`). Gateway API et VPA ont un affichage dédié quand leurs CRD sont installées. Les ressources découvertes sur le cluster (CRD comprises, avec leurs `additionalPrinterColumns`) sont aussi disponibles.
+Ressources intégrées (alias entre parenthèses) : Pods (`po`), Deployments (`deploy`, `dp`), StatefulSets (`sts`), DaemonSets (`ds`), ReplicaSets (`rs`), Jobs (`job`), CronJobs (`cj`), HPA (`hpa`), PDB (`pdb`), Services (`svc`), Ingress (`ing`), Endpoints (`ep`), EndpointSlices (`eps`), NetworkPolicies (`netpol`), ConfigMaps (`cm`), Secrets, PVC (`pvc`), PV (`pv`), StorageClasses (`sc`), Nodes (`no`), Namespaces (`ns`), Events (`ev`), ServiceAccounts (`sa`), Roles (`role`), RoleBindings (`rb`), ClusterRoles (`cr`), ClusterRoleBindings (`crb`), CRD (`crd`), webhooks d'admission (`vwc`, `mwc`), ValidatingAdmissionPolicies (`vap`) et leurs bindings (`vapb`). Gateway API et VPA ont un affichage dédié quand leurs CRD sont installées. Les ressources découvertes sur le cluster (CRD comprises, avec leurs `additionalPrinterColumns`) sont aussi disponibles.
 
 Si votre RBAC interdit de lister une ressource, la vue le dit clairement (« forbidden ») au lieu d'échouer.
 
@@ -340,6 +341,9 @@ Règles de posture (sévérité de base ; certains findings sont relevés ou aba
 | `VIG-NET-003` | Service exposed on node ports | medium |
 | `VIG-NET-004` | Ingress without TLS | medium |
 | `VIG-NET-005` | Service with externalIPs | medium |
+| `VIG-ADM-001` | Webhook with failurePolicy Fail does not exclude kube-system | high |
+| `VIG-ADM-002` | ValidatingAdmissionPolicyBinding is not enforcing Deny | medium |
+| `VIG-ADM-003` | ValidatingAdmissionPolicy uses failurePolicy Ignore | medium |
 
 Les règles `VIG-POD-*` et `VIG-PSS-*` s'appliquent aux pods et aux templates de pods des Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs et CronJobs : le finding vise l'objet qui porte la spec. Pour désactiver une règle ou exclure des namespaces : `security.disabledRules` et `security.excludeNamespaces`.
 

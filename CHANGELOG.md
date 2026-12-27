@@ -14,6 +14,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Incident bundle** : rapport Markdown ou `.tar.gz` sur un objet, sans valeur de Secret.
 - **HPA, PDB, VPA** : affichage dédié, et alertes dans le tiroir des problèmes (HPA au maximum, PDB sans interruption possible).
 - **Exposition réseau** : onglet « Exposure » (d'Internet au pod, Gateway API comprise) avec l'effet des NetworkPolicies.
+- **Contrôle d'admission** : affichage dédié des webhooks et des ValidatingAdmissionPolicies, règles `VIG-ADM-*`, et alerte critique quand un webhook bloquant n'a plus d'endpoint prêt.
 - **Volumes sur le disque du nœud** (`local-path`, `hostPath`) : un disque plein est signalé une fois, pour le nœud, et non plus pour chaque PVC.
 
 ### Corrigé
