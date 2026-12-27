@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/theo-mrn/vigie/internal/core/security/celrule"
 )
 
 type validator struct {
@@ -205,6 +207,52 @@ func (v *validator) security(s *Security) {
 	for i, id := range s.DisabledRules {
 		if strings.TrimSpace(id) == "" || strings.ContainsAny(id, " \t") {
 			v.add(joinIndex("security.disabledRules", i), fmt.Sprintf("invalid rule ID %q", id))
+		}
+	}
+	seenRule := map[string]int{}
+	for i := range s.CustomRules {
+		r := &s.CustomRules[i]
+		key := joinIndex("security.customRules", i)
+		id := strings.TrimSpace(r.ID)
+		switch {
+		case id == "" || strings.ContainsFunc(id, unicode.IsSpace):
+			v.add(joinField(key, "id"), fmt.Sprintf("invalid rule ID %q", r.ID), key)
+		default:
+			if prev, dup := seenRule[id]; dup {
+				v.add(joinField(key, "id"), fmt.Sprintf("duplicate rule ID %q (already defined at index %d)", id, prev), key)
+			}
+			seenRule[id] = i
+		}
+		if strings.TrimSpace(r.Title) == "" {
+			v.add(joinField(key, "title"), "title must not be empty", key)
+		}
+		if !oneOf(strings.ToLower(strings.TrimSpace(r.Severity)), "", "info", "low", "medium", "high", "critical") {
+			v.add(joinField(key, "severity"), fmt.Sprintf("must be info, low, medium, high or critical, got %q", r.Severity), key)
+		}
+		if len(r.Kinds) == 0 {
+			v.add(joinField(key, "kinds"), "at least one kind is required", key)
+		} else {
+			for j, k := range r.Kinds {
+				if strings.TrimSpace(k) == "" {
+					v.add(joinIndex(joinField(key, "kinds"), j), "kind must not be empty", key)
+				}
+			}
+		}
+		if strings.TrimSpace(r.Expression) == "" {
+			v.add(joinField(key, "expression"), "CEL expression must not be empty", key)
+		} else if err := celrule.ValidateExpression(r.Expression); err != nil {
+			v.add(joinField(key, "expression"), err.Error(), key)
+		}
+	}
+	for i, p := range s.RuleFiles {
+		p = strings.TrimSpace(p)
+		switch {
+		case p == "":
+			v.add(joinIndex("security.ruleFiles", i), "rule file path must not be empty")
+		case !filepath.IsAbs(p) && !strings.HasPrefix(p, "~/") && v.file != "":
+			// Relative to the config file, like ui.theme: not to the
+			// directory vigie happens to start from.
+			s.RuleFiles[i] = filepath.Join(filepath.Dir(v.file), p)
 		}
 	}
 	if !oneOf(s.Trivy.Enabled, TrivyAuto, TrivyEnabled, TrivyDisabled) {

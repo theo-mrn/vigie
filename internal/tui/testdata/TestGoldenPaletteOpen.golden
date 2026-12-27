@@ -1,5 +1,5 @@
  ⎈ vigie   kind-vigie › ns payments    Pods                                                  ✗ 1 critical  ◐ 2 warnings 
-▏ Pods (6)                                                           Details  YAML Describe Events Logs Security        
+▏ Pods (6)                                                           Details  YAML Describe Events Logs Security ›      
 ▏    NAME                             READY   STATUS                Usage                                               
 ▏ ▌● api-cd4dcnnpd╭─ Command palette ────────────────────────────────────────────────────────────────╮it 1000m          
 ▏  ✗ api-cd4dcnnpd│ › dep                                                                            │▅▅▆▅▇▆▅▄▂▃▁▁      

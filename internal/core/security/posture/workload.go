@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	admissionv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -19,17 +20,21 @@ import (
 
 // Kind IDs handled by this package (resource.Kind.ID()).
 const (
-	kindPods                   = "pods"
-	kindReplicationControllers = "replicationcontrollers"
-	kindDeployments            = "deployments.apps"
-	kindStatefulSets           = "statefulsets.apps"
-	kindDaemonSets             = "daemonsets.apps"
-	kindReplicaSets            = "replicasets.apps"
-	kindJobs                   = "jobs.batch"
-	kindCronJobs               = "cronjobs.batch"
-	kindServices               = "services"
-	kindIngresses              = "ingresses.networking.k8s.io"
-	kindNamespaces             = "namespaces"
+	kindPods                              = "pods"
+	kindReplicationControllers            = "replicationcontrollers"
+	kindDeployments                       = "deployments.apps"
+	kindStatefulSets                      = "statefulsets.apps"
+	kindDaemonSets                        = "daemonsets.apps"
+	kindReplicaSets                       = "replicasets.apps"
+	kindJobs                              = "jobs.batch"
+	kindCronJobs                          = "cronjobs.batch"
+	kindServices                          = "services"
+	kindIngresses                         = "ingresses.networking.k8s.io"
+	kindNamespaces                        = "namespaces"
+	kindValidatingWebhookConfigurations   = "validatingwebhookconfigurations.admissionregistration.k8s.io"
+	kindMutatingWebhookConfigurations     = "mutatingwebhookconfigurations.admissionregistration.k8s.io"
+	kindValidatingAdmissionPolicies       = "validatingadmissionpolicies.admissionregistration.k8s.io"
+	kindValidatingAdmissionPolicyBindings = "validatingadmissionpolicybindings.admissionregistration.k8s.io"
 )
 
 // IsWorkloadKind reports whether objects of kind k carry a pod spec that the
@@ -218,6 +223,14 @@ func Typed(k resource.Kind, obj runtime.Object) runtime.Object {
 		typed = &networkingv1.Ingress{}
 	case kindNamespaces:
 		typed = &corev1.Namespace{}
+	case kindValidatingWebhookConfigurations:
+		typed = &admissionv1.ValidatingWebhookConfiguration{}
+	case kindMutatingWebhookConfigurations:
+		typed = &admissionv1.MutatingWebhookConfiguration{}
+	case kindValidatingAdmissionPolicies:
+		typed = &admissionv1.ValidatingAdmissionPolicy{}
+	case kindValidatingAdmissionPolicyBindings:
+		typed = &admissionv1.ValidatingAdmissionPolicyBinding{}
 	default:
 		return obj
 	}

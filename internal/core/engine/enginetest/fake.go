@@ -112,6 +112,8 @@ type Dataset struct {
 	RevisionsData map[resource.Ref][]render.Revision
 	// UsedByData holds optional reverse references returned by UsedBy.
 	UsedByData map[resource.Ref][]graph.Reference
+	// ExposureData holds optional exposure reports returned by Exposure.
+	ExposureData map[resource.Ref]graph.ExposureReport
 }
 
 // NewDataset returns an empty dataset holding the built-in kinds.

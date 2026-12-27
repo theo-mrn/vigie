@@ -158,10 +158,36 @@ En équipe, préférez une image de votre registry, épinglée à une version. L
 | `security.allowedRegistries` | `[]` | Préfixes d'images autorisés (`ghcr.io/myorg`, `registry.internal`, `docker.io/library`). Vide = règle `VIG-IMG-003` désactivée. |
 | `security.excludeNamespaces` | `[]` | Namespaces ignorés par les règles de posture (par exemple `kube-system`). |
 | `security.disabledRules` | `[]` | Identifiants de règles à désactiver (`VIG-POD-009`). Liste des règles : [guide utilisateur](user-guide.md#vues-sécurité). |
+| `security.customRules` | `[]` | Règles de posture en CEL (ci-dessous). |
+| `security.ruleFiles` | `[]` | Fichiers, dossiers ou motifs glob contenant des règles CEL. |
 | `security.trivy.enabled` | `auto` | `auto` : utilise `trivy` s'il est dans le `PATH` ; `true` ; `false` : jamais de scan local. Les rapports d'un Trivy Operator sont lus dans tous les cas. |
 | `security.trivy.cacheTTL` | `24h` | Durée de vie des résultats de scan, en cache par digest d'image. |
 
 Le scan local n'est jamais automatique : il part à la demande (`i` dans l'onglet Security).
+
+### Règles de posture en CEL
+
+```yaml
+security:
+  customRules:
+    - id: TEAM-001
+      title: Deployments must carry an owner label
+      severity: medium              # info | low | medium | high | critical
+      kinds: [deployments]
+      expression: 'has(object.metadata.labels) && has(object.metadata.labels.owner)'
+      message: Add metadata.labels.owner to identify the owning team.
+      fix: |
+        metadata:
+          labels:
+            owner: team-platform
+  ruleFiles: [ "rules/*.yaml" ]
+```
+
+Comme dans une ValidatingAdmissionPolicy, l'expression décrit ce qui est **correct** : `true` passe, `false` produit un finding. L'objet est dans `object`. Les expressions de `customRules` et les fichiers de `ruleFiles` sont vérifiés par `vigie config validate`.
+
+Un fichier de `ruleFiles` contient une liste de règles, ou une clé `rules:` avec cette liste. Un chemin relatif est résolu par rapport au dossier du fichier de config.
+
+Ces règles tournent dans l'interface et dans `vigie security`.
 
 ## `keys`
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/adrg/xdg"
 
+	"github.com/theo-mrn/vigie/internal/core/security/celrule"
 	"github.com/theo-mrn/vigie/internal/core/security/images"
 )
 
@@ -45,6 +46,10 @@ type SecurityOptions struct {
 	ExcludeNamespaces []string
 	// DisabledRules lists posture rule IDs to leave out ("VIG-POD-019").
 	DisabledRules []string
+	// CustomRules declares team posture rules written in CEL.
+	CustomRules []celrule.RuleSpec
+	// RuleFiles lists YAML files, directories or globs containing custom CEL rules.
+	RuleFiles []string
 	// Trivy configures the image scanner.
 	Trivy TrivyOptions
 

@@ -1,5 +1,5 @@
  ⎈ vigie   kind-vigie › ns payments    Pods                                                  ✗ 1 critical  ◐ 2 warnings 
-▏ Pods (6)                                                           Details  YAML Describe Events Logs Security        
+▏ Pods (6)                                                           Details  YAML Describe Events Logs Security ›      
 ▏    NAME                             READY   STATUS                Usage                                               
 ▏  ● api-cd4dcnnpd-2wxh7              2/2     Running               CPU               91m  18% of limit 500m            
 ▏  ✗ api-cd4dcnnpd-qjvl2              1/2     CrashLoopBackOff                             ▁▄▄▅▆▆▄▄▂      ▂▃▅▇▅▆▅▄▂▁    

@@ -1,5 +1,5 @@
  ⎈ vigie   kind-vigie › ns all    Pods                                                       ✗ 6 critical  ◐ 7 warnings 
-▏ Pods (3/23) · / back                                               Details  YAML Describe Events Logs Security        
+▏ Pods (3/23) · / back                                               Details  YAML Describe Events Logs Security ›      
 ▏    NAMESPACE     NAME                        STATUS               Usage                                               
 ▏ ▌✗ payments      api-cd4dcnnpd-qjvl2         CrashLoopBackOff     CPU               1m  0% of limit 1000m             
 ▏  ✗ checkout      cart-cg944j8b8-ql4bs        ImagePullBackOff                       ▄▆▇▄▃▂         ▁▃▅  ▃▁            

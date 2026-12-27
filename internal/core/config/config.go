@@ -163,7 +163,23 @@ type Security struct {
 	ExcludeNamespaces []string `yaml:"excludeNamespaces"`
 	// DisabledRules lists rule IDs to turn off ("VIG-POD-009").
 	DisabledRules []string `yaml:"disabledRules"`
-	Trivy         Trivy    `yaml:"trivy"`
+	// CustomRules declares team posture rules written in CEL.
+	CustomRules []CustomRule `yaml:"customRules"`
+	// RuleFiles lists YAML files, directories or globs containing CustomRule specs.
+	RuleFiles []string `yaml:"ruleFiles"`
+	Trivy     Trivy    `yaml:"trivy"`
+}
+
+// CustomRule declares a user-defined posture rule written in CEL (same
+// semantics as Kubernetes ValidatingAdmissionPolicy: true passes, false fails).
+type CustomRule struct {
+	ID         string   `yaml:"id"`
+	Title      string   `yaml:"title"`
+	Severity   string   `yaml:"severity"`
+	Kinds      []string `yaml:"kinds"`
+	Expression string   `yaml:"expression"`
+	Message    string   `yaml:"message"`
+	Fix        string   `yaml:"fix"`
 }
 
 // Trivy configures the image scanner integration.

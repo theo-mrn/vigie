@@ -1,5 +1,5 @@
  ⎈ vigie   kind-vigie › ns payments    Problems                                              ✗ 1 critical  ◐ 2 warnings 
-▏ Problems (3) · 1 critical · 2 warnings                             Details  YAML Describe Events Logs Security        
+▏ Problems (3) · 1 critical · 2 warnings                             Details  YAML Describe Events Logs Security ›      
 ▏    KIND   NAME                       STATUS                       Usage                                               
 ▏ ▌✗ po     api-cd4dcnnpd-qjvl2        CrashLoopBackOff             CPU               1m  0% of limit 1000m             
 ▏  ◐ node   kind-worker2               Ready,SchedulingDisabled                       ▄▆▇▄▃▂         ▁▃▅  ▃▁            

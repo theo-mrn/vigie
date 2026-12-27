@@ -13,6 +13,7 @@ Ce guide couvre l'utilisation quotidienne de Vigie. La configuration est détail
 - [Actions et garde-fous](#actions-et-garde-fous)
 - [Secrets](#secrets)
 - [Vues sécurité](#vues-sécurité)
+- [`vigie security` : l'audit en ligne de commande](#vigie-security--laudit-en-ligne-de-commande)
 - [Raccourcis clavier](#raccourcis-clavier)
 - [Dépannage](#dépannage)
 
@@ -57,7 +58,7 @@ Les sauvegardes (`config.backup-…`, `config.bak`), les fichiers cachés et les
 
 Avec `$KUBECONFIG`, Vigie lit exactement les fichiers listés, comme kubectl : la découverte est désactivée, sauf si `kubeconfig.paths` est réglé (voir [configuration](configuration.md#kubeconfig)).
 
-Sous-commandes : `vigie version [--json]`, `vigie config init|path|validate|view`, `vigie completion bash|zsh|fish|powershell`.
+Sous-commandes : `vigie problems`, `vigie security`, `vigie version [--json]`, `vigie config init|path|validate|view`, `vigie completion bash|zsh|fish|powershell`.
 
 ## L'écran
 
@@ -98,6 +99,7 @@ Un **tiroir** en bas de chaque écran, sous la liste, les logs ou toute autre vu
 | Job | en échec (pour un CronJob : seulement si sa dernière exécution a échoué) |
 | HPA | bloqué à `maxReplicas`, ou incapable de calculer sa cible (`ScalingActive=False`) |
 | PDB | aucune interruption permise alors que le workload est actif (un drain serait bloqué) |
+| Webhook d'admission | `failurePolicy: Fail` vers un Service sans endpoint prêt : les écritures qu'il couvre sont refusées (critique) |
 | Nœud | `NotReady`, injoignable, `NetworkUnavailable`, pression mémoire / disque / PID, cordonné ; mémoire ≥ 90 % de l'allocatable (critique dès 97 %), CPU ≥ 90 % en moyenne sur 5 minutes, disque ≥ 85 % (critique dès 95 %) |
 | PVC | `Lost`, ou `Pending` avec un consommateur ou un event d'échec de provisionnement ; rempli à 90 % ou plus (critique dès 97 %) |
 | Event | `Warning` des 15 dernières minutes sur un objet sans autre problème (sondes en échec, `FailedMount`, HPA…) |
@@ -157,7 +159,7 @@ Les saturations (mémoire, CPU ou disque d'un nœud, PVC presque plein) apparais
 
 La sélection suit l'objet (son UID), pas sa position : quand la liste change, la ligne sélectionnée ne saute pas.
 
-Ressources intégrées (alias entre parenthèses) : Pods (`po`), Deployments (`deploy`, `dp`), StatefulSets (`sts`), DaemonSets (`ds`), ReplicaSets (`rs`), Jobs (`job`), CronJobs (`cj`), Services (`svc`), Ingress (`ing`), Endpoints (`ep`), NetworkPolicies (`netpol`), ConfigMaps (`cm`), Secrets, PVC (`pvc`), PV (`pv`), StorageClasses (`sc`), Nodes (`no`), Namespaces (`ns`), Events (`ev`), ServiceAccounts (`sa`), Roles (`role`), RoleBindings (`rb`), ClusterRoles (`cr`), ClusterRoleBindings (`crb`), CRD (`crd`). Les ressources découvertes sur le cluster (CRD comprises, avec leurs `additionalPrinterColumns`) sont aussi disponibles.
+Ressources intégrées (alias entre parenthèses) : Pods (`po`), Deployments (`deploy`, `dp`), StatefulSets (`sts`), DaemonSets (`ds`), ReplicaSets (`rs`), Jobs (`job`), CronJobs (`cj`), HPA (`hpa`), PDB (`pdb`), Services (`svc`), Ingress (`ing`), Endpoints (`ep`), EndpointSlices (`eps`), NetworkPolicies (`netpol`), ConfigMaps (`cm`), Secrets, PVC (`pvc`), PV (`pv`), StorageClasses (`sc`), Nodes (`no`), Namespaces (`ns`), Events (`ev`), ServiceAccounts (`sa`), Roles (`role`), RoleBindings (`rb`), ClusterRoles (`cr`), ClusterRoleBindings (`crb`), CRD (`crd`), webhooks d'admission (`vwc`, `mwc`), ValidatingAdmissionPolicies (`vap`) et leurs bindings (`vapb`). Gateway API et VPA ont un affichage dédié quand leurs CRD sont installées. Les ressources découvertes sur le cluster (CRD comprises, avec leurs `additionalPrinterColumns`) sont aussi disponibles.
 
 Si votre RBAC interdit de lister une ressource, la vue le dit clairement (« forbidden ») au lieu d'échouer.
 
@@ -193,9 +195,16 @@ Vos propres alias se déclarent dans `config.yaml` (`aliases: { dp: deployments 
 
 ## Le panneau de détail
 
-Onglets (`[` / `]` ou `Shift+Tab`) : **Details** (champs structurés, liens cliquables vers le namespace, le contrôleur, le nœud, le ServiceAccount), **YAML** (coloré, secrets masqués), **Describe** (comme `kubectl describe`, chargé à la demande), **Events** (events de cet objet, du plus récent au plus ancien), **Logs**, **Security** (findings de l'objet et vulnérabilités de ses images) et **Used by**.
+Onglets (`[` / `]` ou `Shift+Tab`) : **Details** (champs structurés, liens cliquables vers le namespace, le contrôleur, le nœud, le ServiceAccount), **YAML** (coloré, secrets masqués), **Describe** (comme `kubectl describe`, chargé à la demande), **Events** (events de cet objet, du plus récent au plus ancien), **Logs**, **Security** (findings de l'objet et vulnérabilités de ses images), **Used by** et **Exposure**. Quand la place manque, la barre garde l'onglet actif et ses voisins ; `‹` et `›` signalent les autres.
 
 **Used by** répond à « qui utilise ceci ? » : les workloads qui montent un ConfigMap, un Secret ou un PVC, ceux qui tournent avec un ServiceAccount et les bindings qui le visent, les Ingress et les pods d'un Service. `Entrée` ouvre l'objet. La même information apparaît dans l'aperçu d'un `delete`.
+
+**Exposure** (pods, workloads, Services) répond à « est-ce exposé ? » :
+
+- la chaîne complète, `Internet → Gateway / Ingress / LoadBalancer → Service → Endpoints → Pods → Node`, avec l'hôte et les ports ;
+- les **NetworkPolicies** qui s'appliquent au pod et leur effet, en entrée et en sortie : ouvert, limité au cluster, restreint à certaines sources, ou tout refusé.
+
+Ce calcul est local, à partir des objets Kubernetes. Il ne voit ni les règles propres à un CNI (Cilium, Calico), ni un pare-feu ou un load balancer externe, et suppose que le CNI applique les NetworkPolicies.
 
 `y` ouvre directement l'onglet YAML, `Y` copie le YAML dans le presse-papiers (via OSC 52, qui fonctionne aussi en SSH et dans tmux si `set-clipboard` est activé).
 
@@ -333,8 +342,17 @@ Règles de posture (sévérité de base ; certains findings sont relevés ou aba
 | `VIG-NET-003` | Service exposed on node ports | medium |
 | `VIG-NET-004` | Ingress without TLS | medium |
 | `VIG-NET-005` | Service with externalIPs | medium |
+| `VIG-ADM-001` | Webhook with failurePolicy Fail does not exclude kube-system | high |
+| `VIG-ADM-002` | ValidatingAdmissionPolicyBinding is not enforcing Deny | medium |
+| `VIG-ADM-003` | ValidatingAdmissionPolicy uses failurePolicy Ignore | medium |
 
 Les règles `VIG-POD-*` et `VIG-PSS-*` s'appliquent aux pods et aux templates de pods des Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs et CronJobs : le finding vise l'objet qui porte la spec. Pour désactiver une règle ou exclure des namespaces : `security.disabledRules` et `security.excludeNamespaces`.
+
+**Vos propres règles** s'écrivent en CEL, le langage des ValidatingAdmissionPolicies : voir [`security.customRules`](configuration.md#règles-de-posture-en-cel).
+
+### Combinaisons toxiques (`VIG-TOX-001`)
+
+En tête de `:security`, en critique : les workloads **exposés hors du cluster** qui cumulent au moins un facteur aggravant — CVE critique, conteneur privilégié ou accès à l'hôte, ServiceAccount dangereux. Ce sont les premiers à corriger. Les CVE ne comptent que si les images ont été analysées (Trivy Operator, ou scan local).
 
 ### RBAC
 
@@ -362,6 +380,16 @@ Permissions dangereuses signalées :
 | `VIG-RBAC-014` | Binding references a missing role |
 | `VIG-RBAC-015` | Permissions granted to anonymous or all authenticated users |
 
+**Chemins d'attaque** : Vigie suit aussi les enchaînements qui mènent d'un ServiceAccount à un compte plus puissant, et affiche chaque étape.
+
+| ID | Chemin |
+|---|---|
+| `VIG-PATH-001` | créer ou modifier un workload qui tourne avec un ServiceAccount privilégié |
+| `VIG-PATH-002` | lire le Secret, ou créer le token, d'un ServiceAccount privilégié |
+| `VIG-PATH-003` | exec dans un pod qui tourne avec un ServiceAccount privilégié |
+| `VIG-PATH-004` | modifier le RBAC jusqu'à cluster-admin |
+| `VIG-PATH-005` | impersonation jusqu'à cluster-admin |
+
 La sévérité dépend de la portée : un droit accordé par un ClusterRoleBinding est plus grave que le même droit dans un seul namespace.
 
 ### Images et vulnérabilités (`VIG-CVE-001`)
@@ -369,6 +397,29 @@ La sévérité dépend de la portée : un droit accordé par un ClusterRoleBindi
 - Si un **Trivy Operator** est installé, Vigie lit ses `VulnerabilityReport` : aucun scan local.
 - Sinon, si `trivy` est dans le `PATH` (`security.trivy.enabled: auto`), `i` dans l'onglet Security lance `trivy image` **à la demande** sur les images de la sélection, jamais automatiquement sur tout le cluster. Les résultats sont mis en cache **par digest** pendant 24 h (`security.trivy.cacheTTL`) dans `$XDG_CACHE_HOME/vigie/trivy` (`~/.cache/vigie/trivy` sous Linux, `~/Library/Caches/vigie/trivy` sous macOS).
 - L'onglet affiche les compteurs Critical/High par image et la liste des CVE avec la version corrigée.
+
+## `vigie security` : l'audit en ligne de commande
+
+Les mêmes règles, sans ouvrir l'interface, sur un cluster ou sur des manifests :
+
+```sh
+vigie security -A                                          # tout le cluster
+vigie security -f ./k8s/ --fail-on high                    # des fichiers, sans cluster
+helm template ./chart | vigie security -f - --format sarif # l'entrée standard, vers SARIF
+```
+
+| Flag | Rôle |
+|---|---|
+| `-f`, `--file` | fichier, dossier ou `-` (répétable). Aucun accès au cluster |
+| `--format` | `table`, `json`, `sarif` (GitHub Code Scanning, GitLab), `markdown` (rapport d'audit) |
+| `--fail-on` | code de sortie 1 dès cette sévérité : `critical`, `high`, `medium`, `low`, `info` |
+| `--ignore-rule`, `--exclude-namespace` | règles et namespaces à ignorer |
+| `--write-baseline`, `--baseline` | enregistre les findings actuels, puis n'échoue que sur les nouveaux |
+| `--timeout` | délai maximal de lecture du cluster (45 s par défaut) |
+
+Pour adopter l'outil en CI sans tout corriger d'abord : `vigie security -f ./k8s/ --write-baseline baseline.json` une fois, commitez le fichier, puis `vigie security -f ./k8s/ --baseline baseline.json --fail-on medium` à chaque build.
+
+En mode manifests, les combinaisons toxiques ne couvrent que les Deployments et les pods isolés.
 
 ## Raccourcis clavier
 

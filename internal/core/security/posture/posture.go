@@ -72,7 +72,7 @@ type Options struct {
 // DefaultRules returns the built-in posture rules configured by opts, sorted
 // by ID. Rules needing an unset option are left out.
 func DefaultRules(opts Options) []security.Rule {
-	all := slices.Concat(podRules(opts), pssRules(), imageRules(opts), networkRules(opts))
+	all := slices.Concat(podRules(opts), pssRules(), imageRules(opts), networkRules(opts), admissionRules())
 	out := make([]security.Rule, 0, len(all))
 	m := &memo{}
 	for _, r := range all {

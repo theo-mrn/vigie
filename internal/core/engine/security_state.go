@@ -21,6 +21,7 @@ import (
 	"github.com/theo-mrn/vigie/internal/core/render"
 	"github.com/theo-mrn/vigie/internal/core/resource"
 	"github.com/theo-mrn/vigie/internal/core/security"
+	"github.com/theo-mrn/vigie/internal/core/security/celrule"
 	"github.com/theo-mrn/vigie/internal/core/security/images"
 	"github.com/theo-mrn/vigie/internal/core/security/posture"
 	"github.com/theo-mrn/vigie/internal/core/security/rbac"
@@ -69,6 +70,7 @@ type secState struct {
 	eval      *security.Evaluator
 	providers *security.ProviderRegistry
 	rbacProv  *rbac.Provider
+	pathProv  *rbac.PathProvider
 	cli       *images.CLI
 	opCache   *images.OperatorCache
 	// policies are the PolicyReport and Gatekeeper providers (§7.6).
@@ -143,6 +145,7 @@ func (e *engine) newSecState(st *state) *secState {
 		rules:     security.NewRuleRegistry(),
 		providers: security.NewProviderRegistry(),
 		rbacProv:  rbac.NewProvider(nil),
+		pathProv:  rbac.NewPathProvider(nil, nil),
 		cli:       images.NewCLI(e.opts.Security.cliOptions(e.now)),
 		opCache:   images.NewOperatorCache(),
 		entries:   map[types.UID]*secEntry{},
@@ -163,10 +166,29 @@ func (e *engine) newSecState(st *state) *secState {
 	if err := ss.rules.Register(rules...); err != nil {
 		slog.Error("security: register posture rules", "err", err)
 	}
+	if len(so.CustomRules) > 0 || len(so.RuleFiles) > 0 {
+		specs := append([]celrule.RuleSpec(nil), so.CustomRules...)
+		if len(so.RuleFiles) > 0 {
+			loaded, err := celrule.LoadFiles(so.RuleFiles)
+			if err != nil {
+				slog.Warn("security: load custom rule files", "err", err)
+			} else {
+				specs = append(specs, loaded...)
+			}
+		}
+		if len(specs) > 0 {
+			celRules, err := celrule.Compile(specs, so.ExcludeNamespaces, so.DisabledRules)
+			if err != nil {
+				slog.Warn("security: compile custom CEL rules", "err", err)
+			} else if err := ss.rules.Register(celRules...); err != nil {
+				slog.Error("security: register custom CEL rules", "err", err)
+			}
+		}
+	}
 	e.attachPluginSecurity(ss)
 	ss.eval = security.NewEvaluator(ss.rules, security.WithNormalizer(posture.Typed))
 	ss.policies = newPolicyProviders(ss)
-	providers := []security.Provider{ss.rbacProv, &imageProvider{ss: ss}}
+	providers := []security.Provider{ss.rbacProv, ss.pathProv, &imageProvider{ss: ss}}
 	for _, p := range ss.policies {
 		providers = append(providers, p)
 	}
@@ -423,7 +445,13 @@ func (ss *secState) rebuildRBAC() {
 		return
 	}
 	start := time.Now()
-	ss.rbacProv.Update(rbac.NewAnalyzer(snap, rbac.Options{}))
+	a := rbac.NewAnalyzer(snap, rbac.Options{})
+	ss.rbacProv.Update(a)
+	var cachedPods []*corev1.Pod
+	if podObjs, ok := c.PeekList(ss.st.kind(resource.Pods), ""); ok {
+		cachedPods = typedList[corev1.Pod](podObjs)
+	}
+	ss.pathProv.Update(a, cachedPods)
 	slog.Debug("security: RBAC analysis rebuilt", "context", ss.st.name, "objects", len(objs), "took", time.Since(start))
 	ss.setRBACStatus(status)
 	ss.dependenciesChanged()

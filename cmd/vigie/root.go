@@ -76,6 +76,7 @@ func newRootCmd() *cobra.Command {
 	cmd.AddCommand(newConfigCmd(&o))
 	cmd.AddCommand(newPluginCmd(&o))
 	cmd.AddCommand(newProblemsCmd(&o))
+	cmd.AddCommand(newSecurityCmd(&o))
 	return cmd
 }
 
