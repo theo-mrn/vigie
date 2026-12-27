@@ -13,6 +13,7 @@ Ce guide couvre l'utilisation quotidienne de Vigie. La configuration est détail
 - [Actions et garde-fous](#actions-et-garde-fous)
 - [Secrets](#secrets)
 - [Vues sécurité](#vues-sécurité)
+- [`vigie security` : l'audit en ligne de commande](#vigie-security--laudit-en-ligne-de-commande)
 - [Raccourcis clavier](#raccourcis-clavier)
 - [Dépannage](#dépannage)
 
@@ -57,7 +58,7 @@ Les sauvegardes (`config.backup-…`, `config.bak`), les fichiers cachés et les
 
 Avec `$KUBECONFIG`, Vigie lit exactement les fichiers listés, comme kubectl : la découverte est désactivée, sauf si `kubeconfig.paths` est réglé (voir [configuration](configuration.md#kubeconfig)).
 
-Sous-commandes : `vigie version [--json]`, `vigie config init|path|validate|view`, `vigie completion bash|zsh|fish|powershell`.
+Sous-commandes : `vigie problems`, `vigie security`, `vigie version [--json]`, `vigie config init|path|validate|view`, `vigie completion bash|zsh|fish|powershell`.
 
 ## L'écran
 
@@ -396,6 +397,29 @@ La sévérité dépend de la portée : un droit accordé par un ClusterRoleBindi
 - Si un **Trivy Operator** est installé, Vigie lit ses `VulnerabilityReport` : aucun scan local.
 - Sinon, si `trivy` est dans le `PATH` (`security.trivy.enabled: auto`), `i` dans l'onglet Security lance `trivy image` **à la demande** sur les images de la sélection, jamais automatiquement sur tout le cluster. Les résultats sont mis en cache **par digest** pendant 24 h (`security.trivy.cacheTTL`) dans `$XDG_CACHE_HOME/vigie/trivy` (`~/.cache/vigie/trivy` sous Linux, `~/Library/Caches/vigie/trivy` sous macOS).
 - L'onglet affiche les compteurs Critical/High par image et la liste des CVE avec la version corrigée.
+
+## `vigie security` : l'audit en ligne de commande
+
+Les mêmes règles, sans ouvrir l'interface, sur un cluster ou sur des manifests :
+
+```sh
+vigie security -A                                          # tout le cluster
+vigie security -f ./k8s/ --fail-on high                    # des fichiers, sans cluster
+helm template ./chart | vigie security -f - --format sarif # l'entrée standard, vers SARIF
+```
+
+| Flag | Rôle |
+|---|---|
+| `-f`, `--file` | fichier, dossier ou `-` (répétable). Aucun accès au cluster |
+| `--format` | `table`, `json`, `sarif` (GitHub Code Scanning, GitLab), `markdown` (rapport d'audit) |
+| `--fail-on` | code de sortie 1 dès cette sévérité : `critical`, `high`, `medium`, `low`, `info` |
+| `--ignore-rule`, `--exclude-namespace` | règles et namespaces à ignorer |
+| `--write-baseline`, `--baseline` | enregistre les findings actuels, puis n'échoue que sur les nouveaux |
+| `--timeout` | délai maximal de lecture du cluster (45 s par défaut) |
+
+Pour adopter l'outil en CI sans tout corriger d'abord : `vigie security -f ./k8s/ --write-baseline baseline.json` une fois, commitez le fichier, puis `vigie security -f ./k8s/ --baseline baseline.json --fail-on medium` à chaque build.
+
+En mode manifests, les combinaisons toxiques ne couvrent que les Deployments et les pods isolés.
 
 ## Raccourcis clavier
 

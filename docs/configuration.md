@@ -187,6 +187,8 @@ Comme dans une ValidatingAdmissionPolicy, l'expression décrit ce qui est **corr
 
 Un fichier de `ruleFiles` contient une liste de règles, ou une clé `rules:` avec cette liste. Un chemin relatif est résolu par rapport au dossier du fichier de config.
 
+Ces règles tournent dans l'interface et dans `vigie security`.
+
 ## `keys`
 
 Associe un nom de raccourci, un identifiant d'action ou un verbe d'action à une liste de touches.
