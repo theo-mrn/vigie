@@ -55,6 +55,18 @@ security:
   allowedRegistries: []  # e.g. [ "ghcr.io/myorg", "registry.internal" ]
   excludeNamespaces: []  # e.g. [ kube-system ] — skipped by posture rules
   disabledRules: []      # e.g. [ VIG-POD-009 ]
+  customRules: []        # CEL rules (true passes, false produces a finding)
+#    - id: TEAM-001
+#      title: Deployments must carry an owner label
+#      severity: medium  # info | low | medium | high | critical
+#      kinds: [deployments]
+#      expression: 'has(object.metadata.labels) && has(object.metadata.labels.owner)'
+#      message: Add metadata.labels.owner to identify the owning team.
+#      fix: |
+#        metadata:
+#          labels:
+#            owner: team-platform
+  ruleFiles: []          # e.g. [ "~/.config/vigie/rules/*.yaml" ]
   trivy:
     enabled: auto        # auto (if trivy is in PATH) | true | false
     cacheTTL: 24h

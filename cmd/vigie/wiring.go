@@ -23,6 +23,7 @@ import (
 	"github.com/theo-mrn/vigie/internal/core/plugin/store"
 	"github.com/theo-mrn/vigie/internal/core/portforward"
 	"github.com/theo-mrn/vigie/internal/core/resource"
+	"github.com/theo-mrn/vigie/internal/core/security/celrule"
 )
 
 // app holds everything built from the flags and the config file.
@@ -139,6 +140,8 @@ func buildApp(ctx context.Context, o options) (*app, error) {
 			AllowedRegistries: cfg.Security.AllowedRegistries,
 			ExcludeNamespaces: cfg.Security.ExcludeNamespaces,
 			DisabledRules:     cfg.Security.DisabledRules,
+			CustomRules:       convertCustomRules(cfg.Security.CustomRules),
+			RuleFiles:         cfg.Security.RuleFiles,
 			Trivy:             engine.TrivyOptions{Enabled: cfg.Security.Trivy.Enabled, CacheTTL: cfg.Security.Trivy.CacheTTL},
 		},
 	})
@@ -291,4 +294,23 @@ func (l lazyAccess) exportBundle(ctx context.Context, _ string, ref resource.Ref
 		return bundle.Result{}, errEngineNotReady
 	}
 	return (*e).ExportIncidentBundle(ctx, ref)
+}
+
+func convertCustomRules(in []config.CustomRule) []celrule.RuleSpec {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]celrule.RuleSpec, len(in))
+	for i, r := range in {
+		out[i] = celrule.RuleSpec{
+			ID:         r.ID,
+			Title:      r.Title,
+			Severity:   r.Severity,
+			Kinds:      r.Kinds,
+			Expression: r.Expression,
+			Message:    r.Message,
+			Fix:        r.Fix,
+		}
+	}
+	return out
 }

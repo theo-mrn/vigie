@@ -347,6 +347,8 @@ Règles de posture (sévérité de base ; certains findings sont relevés ou aba
 
 Les règles `VIG-POD-*` et `VIG-PSS-*` s'appliquent aux pods et aux templates de pods des Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs et CronJobs : le finding vise l'objet qui porte la spec. Pour désactiver une règle ou exclure des namespaces : `security.disabledRules` et `security.excludeNamespaces`.
 
+**Vos propres règles** s'écrivent en CEL, le langage des ValidatingAdmissionPolicies : voir [`security.customRules`](configuration.md#règles-de-posture-en-cel).
+
 ### Combinaisons toxiques (`VIG-TOX-001`)
 
 En tête de `:security`, en critique : les workloads **exposés hors du cluster** qui cumulent au moins un facteur aggravant — CVE critique, conteneur privilégié ou accès à l'hôte, ServiceAccount dangereux. Ce sont les premiers à corriger. Les CVE ne comptent que si les images ont été analysées (Trivy Operator, ou scan local).

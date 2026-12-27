@@ -21,6 +21,7 @@ import (
 	"github.com/theo-mrn/vigie/internal/core/render"
 	"github.com/theo-mrn/vigie/internal/core/resource"
 	"github.com/theo-mrn/vigie/internal/core/security"
+	"github.com/theo-mrn/vigie/internal/core/security/celrule"
 	"github.com/theo-mrn/vigie/internal/core/security/images"
 	"github.com/theo-mrn/vigie/internal/core/security/posture"
 	"github.com/theo-mrn/vigie/internal/core/security/rbac"
@@ -164,6 +165,25 @@ func (e *engine) newSecState(st *state) *secState {
 	})
 	if err := ss.rules.Register(rules...); err != nil {
 		slog.Error("security: register posture rules", "err", err)
+	}
+	if len(so.CustomRules) > 0 || len(so.RuleFiles) > 0 {
+		specs := append([]celrule.RuleSpec(nil), so.CustomRules...)
+		if len(so.RuleFiles) > 0 {
+			loaded, err := celrule.LoadFiles(so.RuleFiles)
+			if err != nil {
+				slog.Warn("security: load custom rule files", "err", err)
+			} else {
+				specs = append(specs, loaded...)
+			}
+		}
+		if len(specs) > 0 {
+			celRules, err := celrule.Compile(specs, so.ExcludeNamespaces, so.DisabledRules)
+			if err != nil {
+				slog.Warn("security: compile custom CEL rules", "err", err)
+			} else if err := ss.rules.Register(celRules...); err != nil {
+				slog.Error("security: register custom CEL rules", "err", err)
+			}
+		}
 	}
 	e.attachPluginSecurity(ss)
 	ss.eval = security.NewEvaluator(ss.rules, security.WithNormalizer(posture.Typed))

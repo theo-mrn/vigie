@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/theo-mrn/vigie/internal/core/config"
+	"github.com/theo-mrn/vigie/internal/core/security/celrule"
 )
 
 // errConfigExists is returned by `config init` when the file already exists
@@ -112,6 +113,17 @@ func newConfigViewCmd(o *options) *cobra.Command {
 	}
 }
 
+// checkRuleFiles reads and compiles the rule files, which Vigie would only
+// report in its log.
+func checkRuleFiles(s config.Security) error {
+	specs, err := celrule.LoadFiles(s.RuleFiles)
+	if err != nil || len(specs) == 0 {
+		return err
+	}
+	_, err = celrule.Compile(specs, s.ExcludeNamespaces, s.DisabledRules)
+	return err
+}
+
 // writeConfigFile writes data to path with mode 0600, creating the parent
 // directory with mode 0700. Without force an existing file is an error;
 // with force the file is replaced atomically.
@@ -176,8 +188,11 @@ func validateConfig(stdin io.Reader, out io.Writer, path string) error {
 	if len(data) > config.MaxFileSize {
 		return fmt.Errorf("%s: file larger than %d bytes", name, config.MaxFileSize)
 	}
-	_, perr := config.Parse(data, name)
+	cfg, perr := config.Parse(data, name)
 	if perr == nil {
+		if err := checkRuleFiles(cfg.Security); err != nil {
+			return fmt.Errorf("%s: security.ruleFiles: %w", name, err)
+		}
 		_, err := fmt.Fprintf(out, "%s: OK\n", name)
 		return err
 	}

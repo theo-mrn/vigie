@@ -93,6 +93,8 @@ const (
 	SourceRBAC = "rbac"
 	// SourceRBACPath tags findings produced by multi-hop RBAC attack path analysis.
 	SourceRBACPath = "rbac-path"
+	// SourceCustom tags findings produced by user-declared CEL posture rules.
+	SourceCustom = "custom"
 	// SourceToxic tags critical toxic combinations (externally exposed + severe risk).
 	SourceToxic = "toxic"
 )

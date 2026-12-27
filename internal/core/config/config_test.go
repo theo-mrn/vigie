@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,6 +84,14 @@ debug:
   nodeNamespace: ops-debug
 security:
   allowedRegistries: [ "ghcr.io/myorg", "registry.internal" ]
+  customRules:
+    - id: TEAM-001
+      title: Require owner label
+      severity: high
+      kinds: [deployments]
+      expression: "has(object.metadata.labels) && has(object.metadata.labels.owner)"
+      message: "Missing owner label"
+  ruleFiles: [ "rules/*.yaml" ]
   trivy: { enabled: true, cacheTTL: 12h }
 keys:
   delete: ["d", "ctrl+d"]
@@ -131,7 +140,16 @@ func TestLoadFullConfig(t *testing.T) {
 		},
 		Security: Security{
 			AllowedRegistries: []string{"ghcr.io/myorg", "registry.internal"},
-			Trivy:             Trivy{Enabled: TrivyEnabled, CacheTTL: 12 * time.Hour},
+			CustomRules: []CustomRule{{
+				ID:         "TEAM-001",
+				Title:      "Require owner label",
+				Severity:   "high",
+				Kinds:      []string{"deployments"},
+				Expression: "has(object.metadata.labels) && has(object.metadata.labels.owner)",
+				Message:    "Missing owner label",
+			}},
+			RuleFiles: []string{filepath.Join(filepath.Dir(p), "rules/*.yaml")},
+			Trivy:     Trivy{Enabled: TrivyEnabled, CacheTTL: 12 * time.Hour},
 		},
 		Keys:    map[string][]string{"delete": {"d", "ctrl+d"}},
 		Aliases: map[string]string{"dp": "deployments"},
@@ -513,5 +531,48 @@ contexts:
 `
 	if _, err := Parse([]byte(bad), "config.yaml"); err == nil || !strings.Contains(err.Error(), "duplicate local port") {
 		t.Fatalf("expected duplicate local port error, got %v", err)
+	}
+}
+
+func TestCustomRuleValidation(t *testing.T) {
+	bad := `
+security:
+  customRules:
+    - id: TEAM-1
+      title: Ok
+      severity: critical
+      kinds: [pods]
+      expression: "object.metadata.("
+    - id: TEAM-1
+      title: ""
+      severity: bogus
+      kinds: []
+      expression: "true"
+`
+	_, err := Parse([]byte(bad), "config.yaml")
+	if err == nil {
+		t.Fatal("expected validation errors for invalid customRules")
+	}
+	msg := err.Error()
+	for _, want := range []string{"invalid CEL expression", "duplicate rule ID", "title must not be empty", "must be info, low, medium, high or critical", "at least one kind"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("expected error containing %q, got:\n%s", want, msg)
+		}
+	}
+}
+
+func TestRuleFilesRelativeToConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("security:\n  ruleFiles: [ \"rules/*.yaml\", \"~/r.yaml\", \"/abs/r.yaml\" ]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{filepath.Join(dir, "rules/*.yaml"), "~/r.yaml", "/abs/r.yaml"}
+	if !slices.Equal(cfg.Security.RuleFiles, want) {
+		t.Fatalf("ruleFiles = %q, want %q", cfg.Security.RuleFiles, want)
 	}
 }

@@ -148,6 +148,25 @@ func (e *engine) SecurityOverview(namespace string) SecurityReport {
 			}
 		}
 	}
+	for _, k := range ss.extraOverviewKinds(st, namespace) {
+		ns := namespace
+		if !k.Namespaced {
+			ns = AllNamespaces
+		}
+		objs, cst := c.ListWithStatus(k, ns)
+		if !cst.Synced && !cst.Forbidden {
+			rep.Synced = false
+		}
+		ents := ss.entriesFor(k, objs)
+		for i, o := range objs {
+			m, err := meta.Accessor(o)
+			if err != nil || ents[i] == nil {
+				continue
+			}
+			byUID[m.GetUID()] = len(items)
+			items = append(items, overviewItem{m: m, ent: ents[i]})
+		}
+	}
 	ss.flushTouched(true)
 	// Volatile rules read these kinds (no NetworkPolicy, default
 	// ServiceAccount…): until they are synced, those findings are unknown.
@@ -250,6 +269,44 @@ func (ss *secState) ancestorRules(it *overviewItem, items []overviewItem, byUID 
 	}
 	memo[or.UID] = rules
 	return rules
+}
+
+// extraOverviewKinds returns registry kinds matched by custom CEL rules that
+// are not already covered by overviewKinds or overviewClusterKinds.
+func (ss *secState) extraOverviewKinds(st *state, namespace string) []resource.Kind {
+	var hasCustom bool
+	for _, r := range ss.rules.All() {
+		if string(r.Source()) == security.SourceCustom {
+			hasCustom = true
+			break
+		}
+	}
+	if !hasCustom {
+		return nil
+	}
+	covered := make(map[string]bool, len(overviewKinds)+len(overviewClusterKinds))
+	for _, k := range overviewKinds {
+		covered[k.ID()] = true
+	}
+	for _, k := range overviewClusterKinds {
+		covered[k.ID()] = true
+	}
+	var out []resource.Kind
+	for _, k := range st.sess.Registry().All() {
+		if covered[k.ID()] || !k.Can("list") || !k.Can("watch") {
+			continue
+		}
+		if !k.Namespaced && namespace != AllNamespaces {
+			continue
+		}
+		for _, r := range ss.rules.For(k) {
+			if string(r.Source()) == security.SourceCustom {
+				out = append(out, k)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // exposureRouteKinds are the Gateway API kinds leading traffic to Services.
