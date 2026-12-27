@@ -184,4 +184,7 @@ type Renderer interface {
 type Registry interface {
 	For(k resource.Kind) Renderer
 	Register(kindID string, r Renderer)
+	// HasDedicated reports whether kindID has a built-in dedicated renderer
+	// (distinct from dynamically registered CRD printer-column renderers).
+	HasDedicated(kindID string) bool
 }

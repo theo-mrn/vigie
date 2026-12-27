@@ -360,7 +360,7 @@ func (e *engine) Subscribe(q Query) (<-chan Change, func()) {
 // a renderer built from their additionalPrinterColumns, fetched once in the
 // background; until then the registry's fallback is used.
 func (e *engine) renderer(st *state, k resource.Kind) (render.Renderer, uint64) {
-	if !k.CRD {
+	if !k.CRD || e.renderers.HasDedicated(k.ID()) {
 		return e.renderers.For(k), 0
 	}
 	id := k.ID()

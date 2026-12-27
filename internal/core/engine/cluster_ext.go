@@ -591,6 +591,7 @@ func (e *engine) saturationInput(st *state, nodes []*corev1.Node, namespace stri
 			seen[k] = true
 			vols = append(vols, problems.VolumeUsage{
 				Namespace: v.Namespace, PVC: v.PVC, UsedBytes: v.UsedBytes, CapacityBytes: v.CapacityBytes,
+				OnNodeDisk: cs.disks[name].fs != nil && cs.disks[name].fs.CapacityBytes == v.CapacityBytes,
 			})
 		}
 	}

@@ -22,7 +22,7 @@ var (
 	}
 	logScope = []string{
 		Up, Down, Top, Bottom, PageDown, PageUp, Back, Filter,
-		LogPause, LogFilter, LogNext, LogPrev, LogTimestamps, LogWrap, LogPrevious, LogPrefix, LogCopy,
+		LogPause, LogFilter, LogNext, LogPrev, LogTimestamps, LogWrap, LogPrevious, LogPrefix, LogCopy, LogEvents, LogExport,
 	}
 )
 

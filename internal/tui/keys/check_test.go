@@ -14,7 +14,9 @@ var builtinActions = []action.Descriptor{
 	{ID: "workload.restart", Title: "Restart", Key: "r"}, {ID: "secret.copy", Title: "Copy", Key: "C"},
 	{ID: "node.uncordon", Title: "Uncordon", Key: "U"}, {ID: "node.drain", Title: "Drain", Key: "D"},
 	{ID: "pod.port-forward", Title: "Port-forward", Key: "p"}, {ID: "pod.edit", Title: "Edit", Key: "e"},
-	{ID: "pod.terminal", Title: "Terminal", Key: "t"},
+	{ID: "pod.terminal", Title: "Terminal", Key: "t"}, {ID: "pod.debug", Title: "Debug container", Key: "x"},
+	{ID: "workload.rollback", Title: "Rollback", Key: "u"}, {ID: "workload.resume", Title: "Resume rollout", Key: "R"},
+	{ID: "resource.incident-bundle", Title: "Export incident bundle", Key: "E"},
 }
 
 func TestDefaultKeymapHasNoConflicts(t *testing.T) {

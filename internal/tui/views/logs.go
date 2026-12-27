@@ -79,7 +79,7 @@ func (v *LogsView) Update(msg tea.Msg) (View, tea.Cmd) {
 			case v.pane.needle != "":
 				v.pane.setSearch("")
 				return v, nil
-			case v.pane.filterRe != nil:
+			case v.pane.hasFilter():
 				v.pane.setFilter("")
 				return v, nil
 			}
@@ -240,7 +240,7 @@ func (t *logsTab) HandleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		case t.pane.needle != "":
 			t.pane.setSearch("")
 			return true, nil
-		case t.pane.filterRe != nil:
+		case t.pane.hasFilter():
 			t.pane.setFilter("")
 			return true, nil
 		}

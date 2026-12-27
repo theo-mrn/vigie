@@ -169,7 +169,8 @@ func negativeCondition(t string) bool {
 		"ReplicaFailure", "Failed", "FailureTarget", "Stalled", "Degraded",
 		"KernelDeadlock", "ReadonlyFilesystem", "FrequentKubeletRestart",
 		"FrequentDockerRestart", "FrequentContainerdRestart", "CorruptDockerOverlay2",
-		"DisruptionTarget", "Error":
+		"DisruptionTarget", "Error",
+		"NoPodsMatched", "ConfigUnsupported", "ConfigDeprecated", "LowConfidence":
 		return true
 	}
 	return strings.HasPrefix(t, "Namespace") // NamespaceDeletion*Failure, Namespace*Remaining
@@ -184,7 +185,7 @@ func conditionHealth(t, status string) Health {
 			return HealthDone
 		}
 		return HealthUnknown
-	case "Suspended":
+	case "Suspended", "ScalingLimited", "FetchingHistory":
 		if status == "True" {
 			return HealthWarn
 		}

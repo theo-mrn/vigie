@@ -23,8 +23,10 @@ var (
 	DaemonSets   = apps("daemonsets", "DaemonSet", "ds")
 	ReplicaSets  = apps("replicasets", "ReplicaSet", "rs")
 
-	Jobs     = kind("batch", "v1", "jobs", "Job", true, "job")
-	CronJobs = kind("batch", "v1", "cronjobs", "CronJob", true, "cj")
+	Jobs                     = kind("batch", "v1", "jobs", "Job", true, "job")
+	CronJobs                 = kind("batch", "v1", "cronjobs", "CronJob", true, "cj")
+	HorizontalPodAutoscalers = kind("autoscaling", "v2", "horizontalpodautoscalers", "HorizontalPodAutoscaler", true, "hpa")
+	PodDisruptionBudgets     = kind("policy", "v1", "poddisruptionbudgets", "PodDisruptionBudget", true, "pdb")
 
 	Ingresses       = kind("networking.k8s.io", "v1", "ingresses", "Ingress", true, "ing")
 	NetworkPolicies = kind("networking.k8s.io", "v1", "networkpolicies", "NetworkPolicy", true, "netpol")
@@ -38,10 +40,15 @@ var (
 	CRDs           = kind("apiextensions.k8s.io", "v1", "customresourcedefinitions", "CustomResourceDefinition", false, "crd", "crds")
 )
 
+// VPAKindID is the kind ID of VerticalPodAutoscaler (an optional CRD discovered
+// dynamically, intentionally excluded from Builtins).
+const VPAKindID = "verticalpodautoscalers.autoscaling.k8s.io"
+
 // Builtins returns the well-known kinds, in display order.
 func Builtins() []Kind {
 	return []Kind{
 		Pods, Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs, CronJobs,
+		HorizontalPodAutoscalers, PodDisruptionBudgets,
 		Services, Ingresses, Endpoints, NetworkPolicies, ConfigMaps, Secrets,
 		PersistentVolumeClaims, PersistentVolumes, StorageClasses,
 		Nodes, Namespaces, Events, ServiceAccounts,

@@ -34,6 +34,7 @@ import (
 	"k8s.io/client-go/tools/remotecommand"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
+	"github.com/theo-mrn/vigie/internal/core/bundle"
 	"github.com/theo-mrn/vigie/internal/core/cluster"
 	"github.com/theo-mrn/vigie/internal/core/config"
 	"github.com/theo-mrn/vigie/internal/core/contrib"
@@ -51,28 +52,29 @@ func IsInternal(id string) bool { return strings.HasPrefix(id, InternalPrefix) }
 
 // Action IDs.
 const (
-	IDDelete        = "resource.delete"
-	IDDeleteForce   = "pod.delete-force"
-	IDScale         = "workload.scale"
-	IDRestart       = "workload.restart"
-	IDCordon        = "node.cordon"
-	IDUncordon      = "node.uncordon"
-	IDDrain         = "node.drain"
-	IDEdit          = "resource.edit"
-	IDEditApply     = InternalPrefix + "resource.edit-apply"
-	IDShell         = "pod.shell"
-	IDPodDebug      = "pod.debug"
-	IDNodeDebug     = "node.debug"
-	IDPodCP         = "pod.cp"
-	IDRollback      = "workload.rollback"
-	IDPause         = "workload.pause"
-	IDResume        = "workload.resume"
-	IDPortForward   = "pod.port-forward"
-	IDCopyName      = "resource.copy-name"
-	IDCopyYAML      = "resource.copy-yaml"
-	IDCopySecret    = "secret.copy-value"
-	IDTriggerCron   = "cronjob.trigger"
-	CommandIDPrefix = "cmd." // T1 command plugins: "cmd.<id>"
+	IDDelete         = "resource.delete"
+	IDDeleteForce    = "pod.delete-force"
+	IDScale          = "workload.scale"
+	IDRestart        = "workload.restart"
+	IDCordon         = "node.cordon"
+	IDUncordon       = "node.uncordon"
+	IDDrain          = "node.drain"
+	IDEdit           = "resource.edit"
+	IDEditApply      = InternalPrefix + "resource.edit-apply"
+	IDShell          = "pod.shell"
+	IDPodDebug       = "pod.debug"
+	IDNodeDebug      = "node.debug"
+	IDPodCP          = "pod.cp"
+	IDRollback       = "workload.rollback"
+	IDPause          = "workload.pause"
+	IDResume         = "workload.resume"
+	IDPortForward    = "pod.port-forward"
+	IDCopyName       = "resource.copy-name"
+	IDCopyYAML       = "resource.copy-yaml"
+	IDCopySecret     = "secret.copy-value"
+	IDIncidentBundle = "resource.incident-bundle"
+	IDTriggerCron    = "cronjob.trigger"
+	CommandIDPrefix  = "cmd." // T1 command plugins: "cmd.<id>"
 )
 
 // Default timeouts.
@@ -114,12 +116,17 @@ type ExecFactory func(sess *cluster.Session, namespace, pod string, opts *corev1
 // default uses the WebSocket executor with SPDY fallback, like kubectl.
 type AttachFactory func(sess *cluster.Session, namespace, pod string, opts *corev1.PodAttachOptions) (remotecommand.Executor, error)
 
+// BundleExporter builds a secret-free incident bundle for ref in contextName.
+type BundleExporter func(ctx context.Context, contextName string, ref resource.Ref) (bundle.Result, error)
+
 // Deps are the dependencies of the built-in actions.
 type Deps struct {
 	// Sessions resolves Target.Context (required).
 	Sessions Sessions
 	// PortForwards starts port-forwards; nil = pod.port-forward is not registered.
 	PortForwards Forwarder
+	// Bundle exports secret-free incident bundles; nil = resource.incident-bundle is not registered.
+	Bundle BundleExporter
 	// Commands are the T1 command plugins (config.Plugins.Commands).
 	Commands []config.CommandPlugin
 
@@ -207,6 +214,9 @@ func Register(reg action.Registry, d Deps) error {
 	}
 	if d.PortForwards != nil {
 		actions = append(actions, &portForwardAction{env: e, fwd: d.PortForwards})
+	}
+	if d.Bundle != nil {
+		actions = append(actions, &incidentBundleAction{env: e, export: d.Bundle})
 	}
 	var errs []error
 	for _, a := range actions {

@@ -54,11 +54,16 @@ func (m *Model) startAction(d action.Descriptor, explicit *action.Target) tea.Cm
 	if explicit != nil {
 		t = *explicit
 	} else {
-		v := m.top()
-		if v == nil {
-			return nil
+		var sel views.Selection
+		if m.drawer.Focused() {
+			sel = m.drawer.Selection()
+		} else {
+			v := m.top()
+			if v == nil {
+				return nil
+			}
+			sel = v.Selection()
 		}
-		sel := v.Selection()
 		if !sel.HasKind || len(sel.Refs) == 0 {
 			return m.toast(toast.Warn, "Select an object first")
 		}

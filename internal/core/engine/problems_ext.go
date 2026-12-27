@@ -6,8 +6,10 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -76,6 +78,8 @@ func (e *engine) computeProblems(st *state, id uint64, namespace string, now tim
 		StatefulSets: typedList[appsv1.StatefulSet](list(resource.StatefulSets, namespace)),
 		DaemonSets:   typedList[appsv1.DaemonSet](list(resource.DaemonSets, namespace)),
 		Jobs:         typedList[batchv1.Job](list(resource.Jobs, namespace)),
+		HPAs:         typedList[autoscalingv2.HorizontalPodAutoscaler](list(resource.HorizontalPodAutoscalers, namespace)),
+		PDBs:         typedList[policyv1.PodDisruptionBudget](list(resource.PodDisruptionBudgets, namespace)),
 		// A NotReady node explains failures in every namespace.
 		Nodes:  typedList[corev1.Node](list(resource.Nodes, AllNamespaces)),
 		PVCs:   typedList[corev1.PersistentVolumeClaim](list(resource.PersistentVolumeClaims, namespace)),

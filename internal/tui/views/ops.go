@@ -142,6 +142,10 @@ func kindShort(id string) string {
 		return "job"
 	case resource.CronJobs.ID():
 		return "cj"
+	case resource.HorizontalPodAutoscalers.ID():
+		return "hpa"
+	case resource.PodDisruptionBudgets.ID():
+		return "pdb"
 	case resource.ReplicaSets.ID():
 		return "rs"
 	case resource.PersistentVolumeClaims.ID():

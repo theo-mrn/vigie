@@ -123,6 +123,7 @@ type Engine interface {
 
 	// Details returns the structured details of one object (from cache).
 	Details(ref resource.Ref) (render.Details, error)
+	IncidentBundler
 	// YAML returns the object as YAML, Secret values masked (from cache).
 	YAML(ref resource.Ref) (string, error)
 	// Describe returns a kubectl-describe-like text (network: events…).

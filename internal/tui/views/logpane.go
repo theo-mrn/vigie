@@ -2,16 +2,17 @@ package views
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
-	"unicode"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/theo-mrn/vigie/internal/core/engine"
 	"github.com/theo-mrn/vigie/internal/core/logs"
+	"github.com/theo-mrn/vigie/internal/core/render"
 	"github.com/theo-mrn/vigie/internal/tui/components/input"
 	"github.com/theo-mrn/vigie/internal/tui/components/textutil"
 	"github.com/theo-mrn/vigie/internal/tui/msgs"
@@ -40,13 +41,15 @@ type (
 		pane, gen int
 		closed    bool
 	}
-	logReadMsg struct{ pane, gen int }
+	logReadMsg     struct{ pane, gen int }
+	logEventSubMsg struct{ pane, gen int }
 )
 
 const (
 	logInputNone = iota
 	logInputSearch
 	logInputFilter
+	logInputExport
 )
 
 // logPane streams a logs.Request and renders it: bounded buffer, follow
@@ -83,10 +86,16 @@ type logPane struct {
 	prefix  bool
 	prefSet bool // the user toggled prefixes explicitly
 
-	filterRe  *regexp.Regexp
+	filter    *logs.Filter
 	filterSrc string
 	filterErr string
 	vis       []int // indices of lines matching the filter (nil = no filter)
+
+	showEvents bool
+	eventLines []logs.Line
+	evUnsubs   []func()
+	evCh       []<-chan engine.Change
+	evGen      int
 
 	search string
 	needle string // lowercased search
@@ -138,16 +147,30 @@ func (p *logPane) stop() {
 		p.stream.Close()
 		p.stream = nil
 	}
+	p.stopEventsSub()
 	p.starting, p.reading = false, false
 }
 
+func (p *logPane) stopEventsSub() {
+	p.evGen++
+	for _, unsub := range p.evUnsubs {
+		if unsub != nil {
+			unsub()
+		}
+	}
+	p.evUnsubs = nil
+	p.evCh = nil
+}
+
+func (p *logPane) hasFilter() bool { return p.filter != nil }
+
 func (p *logPane) reset() {
-	p.lines, p.held, p.vis, p.sources = nil, nil, nil, nil
+	p.lines, p.held, p.vis, p.sources, p.eventLines = nil, nil, nil, nil, nil
 	p.seq, p.dropped, p.unseen, p.top = 0, 0, 0, 0
 	p.err, p.ended = nil, false
 	p.match = -1
 	p.follow = true
-	if p.filterRe != nil {
+	if p.hasFilter() {
 		p.vis = []int{}
 	}
 }
@@ -213,6 +236,12 @@ func (p *logPane) update(msg tea.Msg) tea.Cmd {
 		p.reading = false
 		p.read()
 		return p.wait()
+	case logEventSubMsg:
+		if m.pane != p.id || m.gen != p.evGen || !p.showEvents {
+			return nil
+		}
+		p.reloadEvents()
+		return p.waitEvents()
 	}
 	return nil
 }
@@ -251,7 +280,7 @@ func (p *logPane) appendLines(lines []logs.Line) {
 	base := len(p.lines)
 	p.lines = append(p.lines, lines...)
 	added := len(lines)
-	if p.filterRe != nil {
+	if p.hasFilter() {
 		added = 0
 		for i := range lines {
 			if p.keep(&lines[i]) {
@@ -295,7 +324,7 @@ func (p *logPane) trim(k int) {
 }
 
 func (p *logPane) keep(l *logs.Line) bool {
-	return p.filterRe == nil || p.filterRe.MatchString(l.Text)
+	return p.filter == nil || p.filter.Match(l.Text)
 }
 
 // ---- visible lines ----------------------------------------------------------
@@ -334,39 +363,26 @@ func (p *logPane) visIndexOf(li int) int {
 // unless the pattern has an upper-case letter. Invalid patterns keep the
 // previous filter and report the error inline.
 func (p *logPane) setFilter(src string) {
-	if src == "" {
-		p.filterRe, p.filterSrc, p.filterErr, p.vis = nil, "", "", nil
+	if strings.TrimSpace(src) == "" {
+		p.filter, p.filterSrc, p.filterErr, p.vis = nil, "", "", nil
 		p.top = 0
 		return
 	}
-	expr := src
-	if !hasUpper(src) {
-		expr = "(?i)" + src
-	}
-	re, err := regexp.Compile(expr)
+	f, err := logs.CompileFilter(src)
 	if err != nil {
 		p.filterErr = strings.TrimPrefix(err.Error(), "error parsing regexp: ")
 		return
 	}
-	p.filterRe, p.filterSrc, p.filterErr = re, src, ""
+	p.filter, p.filterSrc, p.filterErr = f, src, ""
 	p.vis = make([]int, 0, 256)
 	for i := range p.lines {
-		if re.MatchString(p.lines[i].Text) {
+		if f.Match(p.lines[i].Text) {
 			p.vis = append(p.vis, i)
 		}
 	}
 	p.top = 0
 	p.follow = true
 	p.unseen = 0
-}
-
-func hasUpper(s string) bool {
-	for _, r := range s {
-		if unicode.IsUpper(r) {
-			return true
-		}
-	}
-	return false
 }
 
 func (p *logPane) matches(li int) bool {
@@ -493,7 +509,7 @@ func (p *logPane) capturing() bool { return p.inputMode != logInputNone }
 func (p *logPane) claims(msg tea.KeyPressMsg) bool {
 	km := p.env.Keys
 	return p.capturing() || key.Matches(msg, km.LogNext, km.LogPrev, km.LogCopy, km.LogWrap, km.LogTimestamps,
-		km.LogPrevious, km.LogPrefix, km.LogPause, km.LogFilter)
+		km.LogPrevious, km.LogPrefix, km.LogPause, km.LogFilter, km.LogEvents, km.LogExport)
 }
 
 // handleKey applies a key; ok is false when the pane does not use it.
@@ -509,8 +525,14 @@ func (p *logPane) handleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 		p.input.SetValue(p.search)
 	case key.Matches(msg, km.LogFilter):
 		p.inputMode = logInputFilter
-		p.input = input.New(p.env.Theme, "& ", "regex filter: keep matching lines…")
+		p.input = input.New(p.env.Theme, "& ", "regex or field=value filter…")
 		p.input.SetValue(p.filterSrc)
+	case key.Matches(msg, km.LogEvents):
+		return true, p.toggleEvents()
+	case key.Matches(msg, km.LogExport):
+		p.inputMode = logInputExport
+		p.input = input.New(p.env.Theme, "export: ", "file path…")
+		p.input.SetValue(p.defaultExportPath())
 	case key.Matches(msg, km.LogNext):
 		p.nextMatch(1)
 	case key.Matches(msg, km.LogPrev):
@@ -550,9 +572,10 @@ func (p *logPane) handleKey(msg tea.KeyPressMsg) (bool, tea.Cmd) {
 func (p *logPane) inputKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "esc":
-		if p.inputMode == logInputSearch {
+		switch p.inputMode {
+		case logInputSearch:
 			p.setSearch("")
-		} else {
+		case logInputFilter:
 			p.setFilter("")
 		}
 		p.inputMode = logInputNone
@@ -561,13 +584,19 @@ func (p *logPane) inputKey(msg tea.KeyPressMsg) tea.Cmd {
 		if p.inputMode == logInputFilter && p.filterErr != "" {
 			return nil // keep editing an invalid pattern
 		}
+		if p.inputMode == logInputExport {
+			path := strings.TrimSpace(p.input.Value())
+			p.inputMode = logInputNone
+			return p.exportLogs(path)
+		}
 		p.inputMode = logInputNone
 		return nil
 	}
 	if p.input.Update(msg) {
-		if p.inputMode == logInputSearch {
+		switch p.inputMode {
+		case logInputSearch:
 			p.setSearch(p.input.Value())
-		} else {
+		case logInputFilter:
 			p.setFilter(p.input.Value())
 		}
 	}
@@ -579,9 +608,10 @@ func (p *logPane) paste(msg tea.PasteMsg) {
 		return
 	}
 	if p.input.Update(msg) {
-		if p.inputMode == logInputSearch {
+		switch p.inputMode {
+		case logInputSearch:
 			p.setSearch(p.input.Value())
-		} else {
+		case logInputFilter:
 			p.setFilter(p.input.Value())
 		}
 	}
@@ -615,7 +645,7 @@ func (p *logPane) copyLines() tea.Cmd {
 		parts[i], parts[j] = parts[j], parts[i]
 	}
 	what := "lines"
-	if p.filterRe != nil {
+	if p.hasFilter() {
 		what = "filtered lines"
 	}
 	return tea.Batch(tea.SetClipboard(strings.Join(parts, "\n")+"\n"),
@@ -729,8 +759,11 @@ func (p *logPane) flags() []string {
 	if p.req.Previous {
 		out = append(out, "previous")
 	}
-	if p.filterRe != nil {
+	if p.hasFilter() {
 		out = append(out, p.env.Theme.Icons.Filter+p.filterSrc+p.env.Theme.Icons.Filter)
+	}
+	if p.showEvents {
+		out = append(out, "events")
 	}
 	if p.ts {
 		out = append(out, "timestamps")
@@ -844,12 +877,7 @@ func (p *logPane) view(w, h int) string {
 	rowsOf := func(li int) []string {
 		l := &p.lines[li]
 		text := expandTabs(l.Text)
-		var parts []string
-		if p.wrap {
-			parts = textutil.Wrap(text, textW)
-		} else {
-			parts = []string{textutil.Truncate(text, textW, th.Icons.Ellipsis)}
-		}
+		parts := p.renderLineParts(l, li, text, textW)
 		if len(parts) == 0 {
 			parts = []string{""}
 		}
@@ -872,12 +900,72 @@ func (p *logPane) view(w, h int) string {
 				g.WriteString(th.LogSourceStyle(l.Source).Render(textutil.Pad(label, pw, false, "")))
 				g.WriteString(" " + s.Faint.Render(th.Icons.Box.V) + " ")
 			}
-			rows[k] = g.String() + p.styleText(l, li, part)
+			rows[k] = g.String() + part
 		}
 		return rows
 	}
 
 	var rows []string
+	if p.showEvents && len(p.eventLines) > 0 {
+		merged := p.mergeEventsForView()
+		renderEv := func(el *logs.Line) []string {
+			text := expandTabs(el.Text)
+			parts := p.renderLineParts(el, -2, text, textW)
+			outRows := make([]string, len(parts))
+			for k, part := range parts {
+				var g strings.Builder
+				if p.ts {
+					if k == 0 && !el.Time.IsZero() {
+						g.WriteString(s.Faint.Render(el.Time.In(p.env.Now().Location()).Format("15:04:05.000")))
+						g.WriteByte(' ')
+					} else {
+						g.WriteString(strings.Repeat(" ", tsW))
+					}
+				}
+				if showPrefix {
+					lbl := ""
+					if k == 0 {
+						lbl = "event"
+					}
+					g.WriteString(th.HealthStyle(render.HealthWarn).Render(textutil.Pad(lbl, pw, false, "")))
+					g.WriteString(" " + s.Faint.Render(th.Icons.Box.V) + " ")
+				}
+				outRows[k] = g.String() + part
+			}
+			return outRows
+		}
+		allRows := make([][]string, 0, len(merged))
+		for _, item := range merged {
+			if item.ev != nil {
+				allRows = append(allRows, renderEv(item.ev))
+			} else {
+				allRows = append(allRows, rowsOf(item.li))
+			}
+		}
+		if p.follow {
+			total := 0
+			for i := len(allRows) - 1; i >= 0 && total < bodyH; i-- {
+				total += len(allRows[i])
+				rows = append(allRows[i], rows...)
+			}
+			if over := len(rows) - bodyH; over > 0 {
+				rows = rows[over:]
+			}
+			p.shownTop, p.shownEnd = max(0, n-bodyH), n
+			p.top = p.shownTop
+		} else {
+			flat := make([]string, 0, bodyH)
+			for _, grp := range allRows {
+				flat = append(flat, grp...)
+			}
+			start := min(p.top, max(0, len(flat)-1))
+			end := min(len(flat), start+bodyH)
+			rows = flat[start:end]
+			p.shownTop, p.shownEnd = p.top, min(n, p.top+len(rows))
+		}
+		out = append(out, rows...)
+		return textutil.Fit(strings.Join(out, "\n"), w, h)
+	}
 	if p.follow {
 		// Bottom-anchored: walk back from the last line until the screen is full.
 		start := n
@@ -953,11 +1041,13 @@ func (p *logPane) emptyLines(w, h int) []string {
 	s := &th.S
 	var head, text string
 	switch {
+	case errors.Is(p.err, engine.ErrNoLogTarget):
+		head, text = s.Muted.Render("No logs"), "It selects no pods."
 	case p.err != nil:
 		head, text = s.Danger.Render(th.Icons.Error+" Cannot stream logs"), p.err.Error()
 	case p.starting:
 		head = s.Accent.Render(p.env.SpinnerFrame()) + " " + s.Muted.Render("Connecting…")
-	case p.filterRe != nil && len(p.lines) > 0:
+	case p.hasFilter() && len(p.lines) > 0:
 		head = s.Muted.Render(fmt.Sprintf("No line matches %s (%d hidden)", p.filterSrc, len(p.lines)))
 	case p.ended:
 		head = s.Muted.Render("The stream ended without output")
