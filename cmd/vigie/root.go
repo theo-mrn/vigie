@@ -174,6 +174,7 @@ func runTUI(ctx context.Context, o options, logFile string) error {
 		Icons:           icons,
 		Keys:            cfg.Keys,
 		Aliases:         cfg.Aliases,
+		PinnedContexts:  cfg.UI.PinnedContexts,
 		Wide:            cfg.UI.Wide,
 		Version:         version.Get().Version,
 		RefreshInterval: cfg.UI.Refresh(),

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -77,7 +78,9 @@ type Model struct {
 	saved    persistKey
 	saveSeq  uint64
 	lastKind map[string]string // context → kind ID listed last
-	startup  []startupNote     // toasts for Init
+	pinned   []string
+	wdCrit   map[string]int // last synced critical count per pinned context
+	startup  []startupNote  // toasts for Init
 
 	frame     int
 	ticks     int
@@ -159,6 +162,9 @@ func newModel(ctx context.Context, eng engine.Engine, opts Options, now func() t
 		m.stack = []views.View{m.startView(s.Context)}
 	}
 	m.drawer = views.NewProblemsDrawer(m.env)
+	if len(m.pinned) > 0 {
+		eng.WatchdogStatus(m.pinned) // starts watching them
+	}
 	m.saved = m.persistKey() // nothing to write until something changes
 	m.uiEvents = eng.UIEvents()
 	m.segments = eng.StatusSegments()
@@ -291,7 +297,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.ticks++
 		m.segments = m.eng.StatusSegments()
 		m.drawer.Refresh()
-		return tea.Batch(m.tick(), m.updateTop(views.TickMsg{Now: time.Time(msg)}), m.watchTheme(), m.expireConfirms())
+		var wdCmd tea.Cmd
+		if len(m.pinned) > 0 {
+			wdCmd = m.refreshWatchdog()
+		}
+		return tea.Batch(m.tick(), m.updateTop(views.TickMsg{Now: time.Time(msg)}), m.watchTheme(), m.expireConfirms(), wdCmd)
 	case themeFileMsg:
 		return m.themeFileChanged(msg)
 	case stateSavedMsg:
@@ -401,6 +411,23 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.startImpersonate(msg.User, msg.Groups)
 	case msgs.ClearImpersonation:
 		return m.clearImpersonation()
+	case msgs.PinContext:
+		if msg.Name == "" || slices.Contains(m.pinned, msg.Name) {
+			return nil
+		}
+		if len(m.pinned) >= 5 {
+			return m.toast(toast.Warn, "Watchdog supports at most 5 pinned contexts")
+		}
+		m.pinned = append(m.pinned, msg.Name)
+		m.eng.WatchdogStatus(m.pinned) // starts watching it
+		return m.toast(toast.Success, "Pinned "+msg.Name+" to Watchdog")
+	case msgs.UnpinContext:
+		if i := slices.Index(m.pinned, msg.Name); i >= 0 {
+			m.pinned = slices.Delete(m.pinned, i, i+1)
+			delete(m.wdCrit, msg.Name)
+			return m.toast(toast.Info, "Unpinned "+msg.Name+" from Watchdog")
+		}
+		return nil
 	case msgs.StartPortForwardProfile:
 		name := msg.Name
 		eng, ctx := m.eng, m.env.Ctx
@@ -882,4 +909,30 @@ func (m *Model) clearImpersonation() tea.Cmd {
 		return switchedMsg{name: base, info: info, err: err}
 	}
 	return tea.Batch(run, m.startSpin())
+}
+
+func (m *Model) refreshWatchdog() tea.Cmd {
+	health := m.eng.WatchdogStatus(m.pinned)
+	if m.wdCrit == nil {
+		m.wdCrit = map[string]int{}
+	}
+	var alerts []string
+	for _, h := range health {
+		if !h.Connected || !h.Synced {
+			continue
+		}
+		prev, seen := m.wdCrit[h.Context]
+		m.wdCrit[h.Context] = h.Critical
+		// The first reading is the baseline: the alert
+		// is for a cluster that turns red while Vigie runs.
+		if seen && prev == 0 && h.Critical > 0 {
+			alerts = append(alerts, fmt.Sprintf("%s: %d critical", h.Context, h.Critical))
+		}
+	}
+	if len(alerts) == 0 {
+		return nil
+	}
+	// The bell goes through the program: stderr is the log file (fd 2 is
+	// redirected while the TUI owns the terminal).
+	return tea.Batch(tea.Raw("\a"), m.toast(toast.Error, "Watchdog alert — "+strings.Join(alerts, ", ")))
 }

@@ -85,6 +85,12 @@ type Impersonate struct {
 // the real user on the active context.
 type ClearImpersonation struct{}
 
+// PinContext pins a context to the Watchdog.
+type PinContext struct{ Name string }
+
+// UnpinContext removes a context from the Watchdog.
+type UnpinContext struct{ Name string }
+
 // StartPortForwardProfile starts every tunnel in the named config profile.
 type StartPortForwardProfile struct{ Name string }
 

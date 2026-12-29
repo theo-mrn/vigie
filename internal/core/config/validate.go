@@ -69,6 +69,21 @@ func (v *validator) ui(u *UI) {
 	if u.MetricsInterval < MinMetricsInterval || u.MetricsInterval > MaxMetricsInterval {
 		v.add("ui.metricsInterval", fmt.Sprintf("must be between %s and %s, got %s", MinMetricsInterval, MaxMetricsInterval, u.MetricsInterval))
 	}
+	if len(u.PinnedContexts) > 5 {
+		v.add("ui.pinnedContexts", fmt.Sprintf("at most 5 pinned contexts are allowed, got %d", len(u.PinnedContexts)))
+	}
+	seenPin := map[string]bool{}
+	for i, c := range u.PinnedContexts {
+		name := strings.TrimSpace(c)
+		switch {
+		case name == "":
+			v.add(joinIndex("ui.pinnedContexts", i), "context name must not be empty")
+		case seenPin[name]:
+			v.add(joinIndex("ui.pinnedContexts", i), fmt.Sprintf("duplicate pinned context %q", name))
+		default:
+			seenPin[name] = true
+		}
+	}
 }
 
 // theme accepts a built-in name or an existing file, which it makes absolute.

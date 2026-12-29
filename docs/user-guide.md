@@ -6,6 +6,7 @@ Ce guide couvre l'utilisation quotidienne de Vigie. La configuration est détail
 - [L'écran](#lécran)
 - [Problèmes : ce qui est en échec](#problèmes--ce-qui-est-en-échec)
 - [Monitoring du cluster](#monitoring-du-cluster)
+- [Plusieurs clusters](#plusieurs-clusters)
 - [Voir le cluster comme quelqu'un d'autre](#voir-le-cluster-comme-quelquun-dautre)
 - [Naviguer](#naviguer)
 - [La palette](#la-palette)
@@ -152,6 +153,16 @@ D'où viennent les chiffres :
 
 Les saturations (mémoire, CPU ou disque d'un nœud, PVC presque plein) apparaissent aussi dans le [tiroir des problèmes](#problèmes--ce-qui-est-en-échec).
 
+## Plusieurs clusters
+
+### Watchdog
+
+Épinglez jusqu'à **5 contextes** pour garder un œil sur eux pendant que vous travaillez ailleurs : `Ctrl+K`, puis « Watchdog: pin prod-eu » (« unpin » pour retirer). `ui.pinnedContexts` fixe la liste dans la configuration.
+
+Quand un contexte épinglé **passe au rouge**, Vigie affiche une notification et fait sonner le terminal, une fois par passage. Ce qui était déjà en échec au lancement n'est pas signalé : ouvrez le contexte pour le voir.
+
+Épingler un contexte ouvre une connexion à ce cluster et surveille les types de ressources qui servent au tiroir des problèmes.
+
 ## Voir le cluster comme quelqu'un d'autre
 
 Pour vérifier ce qu'un ServiceAccount ou un utilisateur voit vraiment :
@@ -165,6 +176,7 @@ Dans l'interface : `Ctrl+K`, « Impersonate ServiceAccount / User… ». L'en-t�
 
 - La session est **toujours en lecture seule**, plugins compris.
 - C'est l'API server qui applique les droits : la réponse est celle du cluster, pas un calcul de Vigie. Votre compte doit avoir le verbe `impersonate`.
+- Le watchdog continue sous votre propre identité.
 
 ## Naviguer
 

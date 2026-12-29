@@ -55,6 +55,8 @@ type Context struct {
 	HasKind   bool
 	Selection []resource.Ref
 	Keys      *keys.KeyMap
+	// Pinned are the contexts watched in the background.
+	Pinned []string
 	// Aliases are the user aliases (config `aliases`), alias → target.
 	Aliases map[string]string
 	// CommandHint returns the key shown for a global command ("" = its
@@ -108,6 +110,7 @@ func DefaultRegistry(views []View, cmds []Command) *Registry {
 	r.Register(NamespacesSource{})
 	r.Register(ContextsSource{})
 	r.Register(CommandsSource{Commands: cmds})
+	r.Register(WatchdogSource{})
 	r.Register(PortForwardProfilesSource{})
 	r.Register(ContribViewsSource{})
 	r.Register(ContribCommandsSource{})
@@ -392,6 +395,44 @@ func (ContribViewsSource) Entries(ctx Context) []Entry {
 			ID: "contrib-view:" + v.ID, Title: v.Title, Category: CatViews,
 			Keywords: kw, Source: v.Source, Msg: msgs.OpenContribView{ID: v.ID, Title: v.Title, Source: v.Source},
 		})
+	}
+	return out
+}
+
+// WatchdogSource pins contexts to the watchdog, or unpins them. It is apart
+// from ContextsSource so that the context picker lists contexts only.
+type WatchdogSource struct{}
+
+// ID implements Source.
+func (WatchdogSource) ID() string { return "watchdog" }
+
+// Entries implements Source.
+func (WatchdogSource) Entries(ctx Context) []Entry {
+	cs, err := ctx.Engine.Contexts()
+	if err != nil {
+		return nil
+	}
+	known := make(map[string]bool, len(cs))
+	out := make([]Entry, 0, len(cs))
+	add := func(name string) {
+		e := Entry{
+			ID: "ctx:pin:" + name, Title: "Watchdog: pin " + name, Category: CatCommands,
+			Keywords: []string{"watchdog", "pin", "monitor"}, Msg: msgs.PinContext{Name: name},
+		}
+		if slices.Contains(ctx.Pinned, name) {
+			e.ID, e.Title, e.Msg = "ctx:unpin:"+name, "Watchdog: unpin "+name, msgs.UnpinContext{Name: name}
+			e.Keywords = []string{"watchdog", "unpin", "remove"}
+		}
+		out = append(out, e)
+	}
+	for _, c := range cs {
+		known[c.Name] = true
+		add(c.Name)
+	}
+	for _, name := range ctx.Pinned {
+		if !known[name] { // gone from the kubeconfig: still removable
+			add(name)
+		}
 	}
 	return out
 }

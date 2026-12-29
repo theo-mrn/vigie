@@ -187,9 +187,10 @@ type Fake struct {
 	// Phase 6 (plugins.go): nil unless WithPlugins.
 	plug *pluginSet
 
-	// Impersonation.
+	// Impersonation and watchdog.
 	impersonateUser   string
 	impersonateGroups []string
+	watchdog          map[string]engine.ContextHealth
 }
 
 var _ engine.Engine = (*Fake)(nil)

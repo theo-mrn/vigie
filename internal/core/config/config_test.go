@@ -227,7 +227,7 @@ func TestDecodeErrors(t *testing.T) {
 			name: "unknown keys aggregated",
 			in:   "ui:\n  them: dark\n  refreshms: 10\nfoo: 1\n",
 			want: []problem{
-				{"ui.them", 2, "unknown key (known keys: theme, icons, refreshMs, wide, metricsInterval)"},
+				{"ui.them", 2, "unknown key (known keys: theme, icons, refreshMs, wide, metricsInterval, pinnedContexts)"},
 				{"ui.refreshms", 3, `did you mean "refreshMs"?`},
 				{"foo", 4, "unknown key"},
 			},

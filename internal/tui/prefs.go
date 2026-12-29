@@ -34,6 +34,7 @@ type persistKey struct {
 	orient        views.Orientation
 	wide          bool
 	ctx, kind     string
+	pinned        string
 }
 
 // stateSavedMsg reports a failed write (successful writes send nothing).
@@ -59,6 +60,11 @@ func (m *Model) loadState() {
 	if m.lastKind == nil {
 		m.lastKind = map[string]string{}
 	}
+	if len(st.PinnedContexts) > 0 {
+		m.pinned = append([]string(nil), st.PinnedContexts...)
+	} else if len(m.opts.PinnedContexts) > 0 {
+		m.pinned = append([]string(nil), m.opts.PinnedContexts...)
+	}
 }
 
 // startKind is the kind to list first: the one listed last on this
@@ -80,6 +86,7 @@ func (m *Model) persistKey() persistKey {
 	k := persistKey{
 		gen: m.history.Gen(), split: lay.Split, splitV: lay.SplitV, orient: lay.Orientation,
 		wide: m.env.Wide, ctx: m.env.Session.Context,
+		pinned: strings.Join(m.pinned, ","),
 	}
 	if m.noSession == nil && len(m.stack) > 0 {
 		if views.IsProblemsView(m.stack[0]) {
@@ -105,6 +112,9 @@ func (m *Model) snapshot() state.State {
 		for c, k := range m.lastKind {
 			st.LastKind[c] = k
 		}
+	}
+	if len(m.pinned) > 0 {
+		st.PinnedContexts = append([]string(nil), m.pinned...)
 	}
 	return st
 }
@@ -318,7 +328,7 @@ func (m *Model) keymapProblems() tea.Cmd {
 func (m *Model) paletteContext() palette.Context {
 	ctx := palette.Context{
 		Engine: m.eng, Session: m.env.Session, Namespace: m.env.Namespace, Keys: m.env.Keys,
-		Aliases: m.opts.Aliases, CommandHint: m.commandHint,
+		Aliases: m.opts.Aliases, CommandHint: m.commandHint, Pinned: m.pinned,
 	}
 	if m.drawer.Focused() {
 		sel := m.drawer.Selection()

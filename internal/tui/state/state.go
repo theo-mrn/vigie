@@ -51,6 +51,8 @@ type State struct {
 	Wide *bool `json:"wide,omitempty"`
 	// LastKind is the kind ID listed last, by kubeconfig context.
 	LastKind map[string]string `json:"lastKind,omitempty"`
+	// PinnedContexts lists up to 5 contexts pinned in the Watchdog.
+	PinnedContexts []string `json:"pinnedContexts,omitempty"`
 }
 
 // Path returns the state file path in dir.
@@ -128,6 +130,19 @@ func (s *State) sanitize() {
 			break
 		}
 	}
+	var pins []string
+	seenPin := map[string]bool{}
+	for _, p := range s.PinnedContexts {
+		if p == "" || len(p) > maxIDLen || seenPin[p] {
+			continue
+		}
+		seenPin[p] = true
+		pins = append(pins, p)
+		if len(pins) == 5 {
+			break
+		}
+	}
+	s.PinnedContexts = pins
 }
 
 // clampRatio keeps a split ratio in a sane range; 0 means "default".

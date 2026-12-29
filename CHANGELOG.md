@@ -19,6 +19,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Règles de sécurité en CEL** : vos propres règles, dans la config ou dans des fichiers partagés.
 - **`vigie security`** : audit d'un cluster ou de manifests (`-f`, entrée standard), sorties table, JSON, SARIF et Markdown, `--fail-on` et baseline pour la CI.
 - **Impersonation** : `--as`, `--as-group` ou la palette, toujours en lecture seule.
+- **Watchdog** : jusqu'à 5 contextes épinglés, surveillés en arrière-plan, avec une alerte quand l'un passe au rouge.
 - **Volumes sur le disque du nœud** (`local-path`, `hostPath`) : un disque plein est signalé une fois, pour le nœud, et non plus pour chaque PVC.
 
 ### Corrigé

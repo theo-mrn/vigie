@@ -46,8 +46,9 @@ type engine struct {
 	states   map[string]*state // by context name
 	closed   bool
 
-	acts actionsState // port-forwards… (actions_ext.go)
-	plug pluginsState // plugin host (plugin_backend.go)
+	acts     actionsState  // port-forwards… (actions_ext.go)
+	plug     pluginsState  // plugin host (plugin_backend.go)
+	watchdog watchdogState // pinned context health (watchdog.go)
 }
 
 // state is the engine's per-session data: row caches and CRD renderers.

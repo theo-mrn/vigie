@@ -46,6 +46,8 @@ type Options struct {
 	// Aliases are palette aliases from the config ("dp: deployments"):
 	// ":dp" opens what the alias names (a kind, a view or a command).
 	Aliases map[string]string
+	// PinnedContexts lists contexts pinned by default in the Watchdog.
+	PinnedContexts []string
 	// StateDir holds state.json (palette history, panel split, wide mode,
 	// last kind per context). Run defaults it to $XDG_STATE_HOME/vigie;
 	// NewModel leaves "" as is, which disables persistence. "-" disables

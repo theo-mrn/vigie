@@ -90,6 +90,9 @@ type Engine interface {
 	Contexts() ([]ContextInfo, error)
 	// SwitchContext opens (or reuses a warm) session and makes it active.
 	SwitchContext(ctx context.Context, name string) (SessionInfo, error)
+	// WatchdogStatus returns non-blocking cached problem counts for contexts
+	// pinned in the Watchdog, lazily refreshing them in the background.
+	WatchdogStatus(contexts []string) []ContextHealth
 	// Impersonate opens a temporary read-only session on the active context
 	// impersonating user/groups (accepts "ns/sa" or "sa:ns/sa" shorthand).
 	Impersonate(ctx context.Context, user string, groups []string) (SessionInfo, error)
