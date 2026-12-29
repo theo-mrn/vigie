@@ -177,6 +177,19 @@ func TestMisbehaviour(t *testing.T) {
 		}
 		waitFor(t, "kill counted as crash", func() bool { _, _, n := in.Status(); return n == 1 })
 	})
+	t.Run("busy: timeouts, left alone", func(t *testing.T) {
+		e := newEnv(t)
+		e.shared.limits.TimeoutsMs[protocol.MethodColumnsCompute] = 100
+		in := e.misbehaving(t, "busy")
+		for i := range 2 * MaxConsecutiveTimeouts {
+			if _, err := compute(t.Context(), in); codeOf(err) != protocol.CodeTimeout {
+				t.Fatalf("call %d: %v", i, err)
+			}
+		}
+		if _, _, n := in.Status(); n != 0 || stateOf(in) != StateRunning {
+			t.Fatalf("%d crashes, %v", n, stateOf(in))
+		}
+	})
 	t.Run("hang at initialize", func(t *testing.T) {
 		e := newEnv(t)
 		in := e.misbehaving(t, "hang-init")

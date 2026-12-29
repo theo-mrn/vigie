@@ -92,6 +92,7 @@ type TextLine struct {
 type ViewInfo struct {
 	ID     string
 	Title  string
+	Alias  string // its name in the palette (":alias"), "" = none
 	Source contrib.Source
 }
 

@@ -52,6 +52,11 @@ type Snapshot struct {
 	Namespace string
 	Columns   []render.Column
 	Rows      []render.Row
+	// Refs, in a contributed view, are the objects behind the rows (by row
+	// UID). When Kind is the pseudo-kind of the view's rows
+	// (resource.Kind.IsViewRow), actions and detail tabs apply to the rows
+	// themselves.
+	Refs map[types.UID]resource.Ref
 	// Synced is false while the initial list is still loading.
 	Synced bool
 	// Forbidden is true when RBAC denies listing this kind in this scope:
@@ -175,6 +180,10 @@ type Engine interface {
 	// SecretValue fetches one Secret value from the API server on explicit
 	// user request (never from cache; never logged) (§7.4).
 	SecretValue(ctx context.Context, ref resource.Ref, key string) (string, error)
+
+	// SetNamespace tells the engine the namespace the user looks at
+	// (AllNamespaces = every one): plugins are asked about that one.
+	SetNamespace(namespace string)
 
 	// Findings returns the security findings of one object: posture rules,
 	// RBAC analysis and providers (from cache, evaluated incrementally).

@@ -141,6 +141,13 @@ func (d *decoder) decode(n *yaml.Node, v reflect.Value, key string) {
 			return
 		}
 		v.SetBool(b)
+	case reflect.Interface: // free-form: the settings of a plugin
+		var free any
+		if err := n.Decode(&free); err != nil {
+			d.errorf(n, key, "invalid value: %v", err)
+			return
+		}
+		v.Set(reflect.ValueOf(free))
 	default:
 		d.errorf(n, key, "unsupported setting type %s", v.Type())
 	}

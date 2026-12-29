@@ -167,6 +167,7 @@ var contribOrder = []struct{ key, one, many string }{
 	{"columns", "column", "columns"}, {"actions", "action", "actions"}, {"commands", "command", "commands"},
 	{"detailTabs", "tab", "tabs"}, {"views", "view", "views"}, {"statusSegments", "status", "status"},
 	{"rules", "rule", "rules"}, {"findingsProviders", "findings", "findings"},
+	{"problemDetectors", "problem detector", "problem detectors"},
 }
 
 // ContributionSummary is "1 column · 2 actions" (known kinds first, then
@@ -200,7 +201,7 @@ func ContributionSummary(cs map[string]int, sep string) []string {
 // spells them out).
 var shortWords = map[string]string{
 	"columns": "col", "actions": "act", "commands": "cmd", "detailTabs": "tab",
-	"views": "view", "statusSegments": "status", "rules": "rule", "findingsProviders": "find",
+	"views": "view", "statusSegments": "status", "rules": "rule", "findingsProviders": "find", "problemDetectors": "prob",
 }
 
 // shortContributions is "1col 2act 2cmd" for the table.

@@ -14,10 +14,13 @@
 package plugin
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -26,6 +29,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/contrib"
@@ -44,6 +49,7 @@ const (
 	ContribDetailTabs        = "detailTabs"
 	ContribRules             = "rules"
 	ContribFindingsProviders = "findingsProviders"
+	ContribProblemDetectors  = "problemDetectors"
 	ContribCommands          = "commands"
 	ContribViews             = "views"
 	ContribStatusSegments    = "statusSegments"
@@ -69,8 +75,9 @@ type Backend interface {
 	NotifyKind(contextName, kindID string)
 	// FindingsChanged tells the engine that plugin findings of a context
 	// changed (security/check results or a provider refresh): the SEC
-	// badges are re-evaluated. It must not block.
-	FindingsChanged(contextName string)
+	// badges of the objects are re-evaluated, all of them when objects is
+	// nil. It must not block.
+	FindingsChanged(contextName string, objects []types.UID)
 	// Namespace returns the namespace the user is looking at ("" = all).
 	Namespace() string
 }
@@ -97,6 +104,9 @@ type Options struct {
 	RequireSigned bool
 	// Disabled lists plugins disabled in config.yaml (plugins.disabled).
 	Disabled []string
+	// Settings are the plugins' own settings (config plugins.settings), each
+	// a JSON object. SetSettings changes them.
+	Settings map[string]json.RawMessage
 	// Builtins are the in-process plugins shipped with Vigie.
 	Builtins []Builtin
 	// IdleTimeout stops idle plugins (default host.DefaultIdleTimeout).
@@ -145,6 +155,9 @@ type Manager struct {
 	checks    *checkCache
 	providers *providerCache
 	segments  *segmentCache
+	problems  *problemsCache
+	turns     turns
+	rows      rowCache
 }
 
 // entry is one known plugin (installed or built-in).
@@ -195,6 +208,7 @@ func New(opts Options) *Manager {
 	m.checks = newCheckCache(m)
 	m.providers = newProviderCache(m)
 	m.segments = newSegmentCache(m)
+	m.problems = newProblemsCache(m)
 	return m
 }
 
@@ -213,6 +227,22 @@ func (m *Manager) Attach(b Backend) error {
 		VigieVersion: m.opts.VigieVersion, Limits: m.opts.Limits, Exec: m.opts.Exec, Sigstore: m.opts.Sigstore, Logger: m.opts.Logger,
 	})
 	m.mu.Unlock()
+	_, err := m.Discover()
+	m.rebuild()
+	return err
+}
+
+// SetSettings replaces the plugins' own settings (config.yaml was edited):
+// the plugins whose settings changed are restarted.
+func (m *Manager) SetSettings(settings map[string]json.RawMessage) error {
+	m.mu.Lock()
+	same := maps.EqualFunc(m.opts.Settings, settings, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
+	m.opts.Settings = settings
+	attached := m.attached
+	m.mu.Unlock()
+	if same || !attached {
+		return nil
+	}
 	_, err := m.Discover()
 	m.rebuild()
 	return err
@@ -322,6 +352,7 @@ func (m *Manager) classify(ins store.Installed) *entry {
 	e.fingerprint = strings.Join([]string{
 		ins.Dir, ins.Entrypoint, ins.Lock.Version, ins.Lock.ManifestSHA256, ins.Lock.BinarySHA256,
 		strings.Join(ins.Lock.Granted, ","), fmt.Sprint(ins.Status, ins.Lock.Enabled, ins.Lock.Signed),
+		string(m.opts.Settings[ins.Name]),
 	}, "\x00")
 	set := func(k entryKind, detail string) { e.kind, e.detail = k, detail }
 	mf := ins.Manifest
@@ -422,7 +453,7 @@ func (m *Manager) newInstanceLocked(e *entry) error {
 	}
 	in, err := host.NewInstance(host.Config{
 		Manifest: e.manifest, Granted: e.granted, Launcher: launcher,
-		Env: host.FilterEnv(m.opts.Environ(), envOpts), StateDir: stateDir,
+		Env: host.FilterEnv(m.opts.Environ(), envOpts), StateDir: stateDir, Settings: m.opts.Settings[e.name],
 		IdleTimeout: m.opts.IdleTimeout, Shared: m.shared,
 	})
 	if err != nil {
@@ -509,6 +540,29 @@ func (m *Manager) Call(ctx context.Context, plugin, method, id string, params, r
 		return err
 	}
 	return in.Call(ctx, method, id, params, result)
+}
+
+// callInTurn is Call for what Vigie asks by itself from time to time. The
+// plugins that start on demand are asked one after the other: each takes
+// tens of megabytes while it runs, which adds up when all wake up together.
+func (m *Manager) callInTurn(ctx context.Context, plugin, method, id string, params, result any) error {
+	if !m.current().onDemand[plugin] {
+		return m.Call(ctx, plugin, method, id, params, result)
+	}
+	if err := m.turns.enter(ctx, plugin); err != nil {
+		return err
+	}
+	err := m.Call(ctx, plugin, method, id, params, result)
+	// The answer is not kept waiting for the end of the turn.
+	if !m.goBackground(func(ctx context.Context) {
+		defer m.turns.leave()
+		if in, err := m.instance(plugin); err == nil {
+			in.Rest(ctx, turnRest)
+		}
+	}) {
+		m.turns.leave()
+	}
+	return err
 }
 
 // Enable enables a plugin (persisted in plugins.lock), clears its crash

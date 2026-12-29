@@ -8,6 +8,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -199,6 +200,23 @@ type Plugins struct {
 	Commands []CommandPlugin `yaml:"commands"`
 	// Disabled lists installed plugins that must not be loaded.
 	Disabled []string `yaml:"disabled"`
+	// Settings are the plugins' own settings, by plugin name. Vigie only
+	// passes them on: each plugin documents and checks its own.
+	Settings map[string]map[string]any `yaml:"settings"`
+	// Index is the team's plugin index `vigie plugin search` reads instead
+	// of GitHub: an https:// URL or a file (relative to the config file).
+	Index string `yaml:"index"`
+}
+
+// SettingsJSON returns Settings as what plugins receive: a JSON object each.
+func (p Plugins) SettingsJSON() map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(p.Settings))
+	for name, s := range p.Settings {
+		if raw, err := json.Marshal(s); err == nil && len(s) > 0 { // validated: it encodes
+			out[name] = raw
+		}
+	}
+	return out
 }
 
 // CommandPlugin is a T1 plugin: an external command run on the selection,
@@ -259,6 +277,7 @@ func Default() *Config {
 		},
 		Keys:    map[string][]string{},
 		Aliases: map[string]string{},
+		Plugins: Plugins{Settings: map[string]map[string]any{}},
 	}
 }
 

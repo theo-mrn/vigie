@@ -125,6 +125,7 @@ func runProblems(ctx context.Context, out io.Writer, o options, pf problemsFlags
 // waitProblems polls the report until every list is loaded (the informers
 // start on the first call), or the timeout.
 func waitProblems(ctx context.Context, eng engine.Engine, ns string, timeout time.Duration) engine.ProblemReport {
+	eng.SetNamespace(ns)
 	deadline := time.Now().Add(timeout)
 	for {
 		rep := eng.Problems(ns)

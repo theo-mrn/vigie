@@ -270,7 +270,7 @@ func withTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
 // isAPIKind is false for pseudo-kinds that are not API resources
 // (containers rows).
 func isAPIKind(k resource.Kind) bool {
-	return k.ID() != resource.Containers.ID() && k.GVR.Resource != ""
+	return k.ID() != resource.Containers.ID() && k.GVR.Resource != "" && !k.IsViewRow()
 }
 
 // is reports whether k is the given builtin kind.

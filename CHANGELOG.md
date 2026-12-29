@@ -21,10 +21,13 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Impersonation** : `--as`, `--as-group` ou la palette, toujours en lecture seule.
 - **Watchdog** : jusqu'à 5 contextes épinglés, surveillés en arrière-plan, avec une alerte quand l'un passe au rouge.
 - **Comparaison de contextes** : `:diff` montre ce qui change entre deux clusters, pour un objet ou tout un namespace.
+- **Plugins lents** : une liste de plugin déjà affichée reste à l'écran quand le plugin tarde, avec un avertissement, au lieu d'être remplacée par une erreur. Un plugin proche de sa limite de mémoire en récupère avant de s'arrêter.
 - **Volumes sur le disque du nœud** (`local-path`, `hostPath`) : un disque plein est signalé une fois, pour le nœud, et non plus pour chaque PVC.
 - **Plugins WASM (T3)** : exécutés dans un bac à sable réel (`wazero`), sans disque, réseau ni environnement hors de leurs permissions ; HTTP par l'hôte (`net/fetch`, `sdkhttp`) ; un seul fichier pour tous les systèmes. `vigie plugin new --runtime wasm` en génère un.
+- **Plugins, protocole** : `k8s:secrets:type=<type>` pour ne démasquer qu'un type de Secret, `problems/detect` pour alimenter le tiroir des problèmes, actions et onglets sur les lignes des vues de plugins.
 - **Plugins, écritures** : une action de plugin qui change plusieurs objets se confirme une seule fois, sur le diff de chacun ; toute écriture qui diffère de l'aperçu redemande confirmation. Nouvelles options : lecture directe de l'API server (`live`), écriture du statut (`subresource`), liste sans le contenu (`metadataOnly`).
 - **Plugins, protocole (suite)** : réglages des plugins dans `config.yaml` (`plugins.settings`), logs d'un conteneur (`k8s/logs`), GET vers un pod ou un service par l'API server (`k8s/proxy`), objets réduits aux champs utiles (`fields`, sur `k8s/list`, les colonnes et les règles), onglets de détail rafraîchis tant qu'ils sont affichés (`refreshSeconds`).
+- **Plugins à la demande** : un plugin qui déclare `activation.onDemand` s'arrête entre deux usages. Les plugins se réveillent l'un après l'autre.
 - **SDK** : `github.com/theo-mrn/vigie/pkg/sdk` est un module Go à part, versionné par les tags `pkg/sdk/vX.Y.Z`.
 
 ### Corrigé

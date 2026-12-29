@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"io"
@@ -67,6 +68,11 @@ func main() {
 			time.Sleep(time.Second)
 		case "hang":
 			select {}
+		case "busy":
+			for i := 0; ; i++ {
+				_ = ctx.Host().Notify(context.Background(), sdk.LevelInfo, fmt.Sprintf("page %d", i))
+				time.Sleep(20 * time.Millisecond)
+			}
 		case "notify-flood":
 			for i := 0; i < 50; i++ {
 				_ = ctx.Host().Notify(ctx, sdk.LevelInfo, fmt.Sprintf("spam %d", i))

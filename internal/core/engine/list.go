@@ -301,9 +301,6 @@ func (e *engine) Subscribe(q Query) (<-chan Change, func()) {
 		return out, func() {}
 	}
 	k := st.kind(q.Kind)
-	if q.LabelSelector == "" && q.OwnerUID == "" && q.NodeName == "" {
-		e.notePluginNamespace(q.Namespace)
-	}
 	e.renderer(st, k) // start fetching CRD printer columns early
 	cacheIn, cacheUnsub := st.sess.Cache().Subscribe(k, q.Namespace)
 	// A pod or node list subscription keeps the metrics poller alive.

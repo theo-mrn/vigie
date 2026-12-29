@@ -84,6 +84,13 @@ aliases: {}
 plugins:
   requireSigned: false   # true = refuse unsigned T2/T3 plugins
   disabled: []           # installed plugins that must not be loaded
+  index: ""              # team index for "vigie plugin search": https:// URL or file
+  # Settings of installed plugins, by name: see the README of each plugin.
+  settings: {}
+#    cost:
+#      currency: EUR
+#      cpuHour: 0.0316
+#      memoryGiBHour: 0.0042
   # T1 command plugins. Arguments are templates passed as an array, never
   # through a shell. Variables: .Context .Namespace .Name .Kind .Labels
   # .Selection (multi-selection). Audited when confirm or destructive is true.

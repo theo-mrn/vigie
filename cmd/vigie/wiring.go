@@ -36,6 +36,7 @@ type app struct {
 	// commands are the T1 command plugins, swapped on config reload.
 	commands *builtin.CommandSet
 	engine   engine.Engine
+	plugins  *plugin.Manager
 }
 
 // configPath resolves the config file: --config, then $XDG_CONFIG_HOME, then
@@ -98,6 +99,7 @@ func buildApp(ctx context.Context, o options) (*app, error) {
 	})
 
 	plugins := buildPlugins(cfg, a.actions, exec, o.kubeconfig)
+	a.plugins = plugins
 	e, err := engine.New(engine.Options{
 		Plugins:            plugins,
 		Kubeconfig:         o.kubeconfig,
@@ -181,6 +183,7 @@ func buildPlugins(cfg *config.Config, reg action.Registry, exec action.Executor,
 		Executor:      exec,
 		RequireSigned: cfg.Plugins.RequireSigned,
 		Disabled:      cfg.Plugins.Disabled,
+		Settings:      cfg.Plugins.SettingsJSON(),
 		Builtins:      builtins,
 		Kubeconfig:    kubeconfig,
 		CacheDir:      wasmCacheDir(),
@@ -218,6 +221,7 @@ func (a *app) watchConfig(ctx context.Context, onError func(error)) {
 			case u.Config != nil:
 				a.cfg.Set(u.Config)
 				a.reloadCommands(u.Config)
+				a.reloadPluginSettings(u.Config)
 				slog.Info("config reloaded", "path", a.cfgPath)
 			}
 		}
@@ -263,6 +267,16 @@ func (a *app) reloadCommands(cfg *config.Config) {
 	}
 	if err := a.commands.Replace(cfg.Plugins.Commands); err != nil {
 		slog.Warn("some plugin commands could not be registered", "err", err)
+	}
+}
+
+// reloadPluginSettings restarts the plugins whose settings changed.
+func (a *app) reloadPluginSettings(cfg *config.Config) {
+	if a.plugins == nil {
+		return
+	}
+	if err := a.plugins.SetSettings(cfg.Plugins.SettingsJSON()); err != nil {
+		slog.Warn("plugin settings not applied", "err", err)
 	}
 }
 

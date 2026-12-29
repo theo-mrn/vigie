@@ -118,6 +118,7 @@ func declared(mf *manifest.Manifest) map[string]int {
 	add(ContribDetailTabs, len(c.DetailTabs))
 	add(ContribRules, len(c.Rules))
 	add(ContribFindingsProviders, len(c.FindingsProviders))
+	add(ContribProblemDetectors, len(c.ProblemDetectors))
 	add(ContribCommands, len(c.Commands))
 	add(ContribViews, len(c.Views))
 	add(ContribStatusSegments, len(c.StatusSegments))

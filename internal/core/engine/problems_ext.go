@@ -19,9 +19,23 @@ import (
 	"github.com/theo-mrn/vigie/internal/core/resource"
 )
 
-// problemsTTL bounds how often a report is recomputed: the UI asks for it
+// problemsTTL bounds how often a report is rebuilt: the UI asks for it
 // several times per frame (table, status bar, selection) and once per tick.
 const problemsTTL = 900 * time.Millisecond
+
+// problemsStale is how long the detection is reused while no cached object
+// changes. Only time (a pod pending for too long, an old event) and node
+// metrics change it then, and both are coarse.
+const problemsStale = 15 * time.Second
+
+// problemsChanged is the shortest interval between two detections while
+// objects change: a crash shows up at most this late.
+const problemsChanged = 2 * time.Second
+
+// problemsRest scales the shortest interval between two detections with
+// the time one takes: on a large busy cluster, objects change all the time
+// and detecting without a pause would keep the UI loop busy.
+const problemsRest = 10
 
 // problemsMemo caches the last report per namespace of a session.
 type problemsMemo struct {
@@ -30,11 +44,19 @@ type problemsMemo struct {
 }
 
 type memoReport struct {
-	at  time.Time
-	rep ProblemReport
+	at       time.Time // of rep
+	rep      ProblemReport
+	base     ProblemReport      // rep before plugin problems
+	detected time.Time          // of base
+	took     time.Duration      // to detect base
+	rev      uint64             // cache revision base was detected at
+	extra    []problems.Problem // plugin problems merged in rep
+	merged   time.Time          // detected when rep was merged
 }
 
-// Problems implements Engine.
+// Problems implements Engine. The built-in detection runs again only when
+// cached objects changed (or after problemsStale); plugin problems, served
+// from their own cache, are merged at each refresh.
 func (e *engine) Problems(namespace string) ProblemReport {
 	st, id := e.current()
 	if st == nil {
@@ -44,18 +66,30 @@ func (e *engine) Problems(namespace string) ProblemReport {
 	m := &st.problems
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if r, ok := m.reports[namespace]; ok && now.Sub(r.at) < problemsTTL {
+	r, ok := m.reports[namespace]
+	if ok && now.Sub(r.at) < problemsTTL {
 		return r.rep
 	}
-	rep := e.computeProblems(st, id, namespace, now)
+	rev := st.sess.Cache().Revision()
+	age := now.Sub(r.detected)
+	if !ok || age >= problemsStale || (rev != r.rev && age >= max(problemsChanged, problemsRest*r.took)) {
+		r.base = e.detectProblems(st, id, namespace, now)
+		r.detected, r.rev, r.took = now, rev, time.Since(now)
+	}
+	extra := e.pluginProblems(st, namespace)
+	if r.merged != r.detected || !sameProblems(extra, r.extra) {
+		r.rep, r.extra, r.merged = withProblems(r.base, extra), extra, r.detected
+	}
+	r.at = now
 	if m.reports == nil {
 		m.reports = map[string]memoReport{}
 	}
-	m.reports[namespace] = memoReport{at: now, rep: rep}
-	return rep
+	m.reports[namespace] = r
+	return r.rep
 }
 
-func (e *engine) computeProblems(st *state, id uint64, namespace string, now time.Time) ProblemReport {
+// detectProblems runs the built-in detection.
+func (e *engine) detectProblems(st *state, id uint64, namespace string, now time.Time) ProblemReport {
 	rep := ProblemReport{SessionID: id, Namespace: namespace, Synced: true}
 	c := st.sess.Cache()
 	unlisted := map[string]bool{}
@@ -107,10 +141,43 @@ func (e *engine) computeProblems(st *state, id uint64, namespace string, now tim
 	e.fillWebhookProblems(st, &in, unlisted, &rep)
 	in.NodeUsage, in.Volumes = e.saturationInput(st, in.Nodes, namespace)
 	rep.Problems = problems.Detect(in, problems.Options{})
-	rep.Summary = problems.Summarize(rep.Problems)
 	slices.Sort(rep.Unreadable)
 	rep.Unreadable = slices.Compact(rep.Unreadable)
 	return rep
+}
+
+// pluginProblems returns the problems plugins found on objects of the
+// cluster.
+func (e *engine) pluginProblems(st *state, namespace string) []problems.Problem {
+	if e.plug.mgr == nil {
+		return nil
+	}
+	return slices.DeleteFunc(e.plug.mgr.Problems(st.name, namespace), func(p problems.Problem) bool {
+		k, ok := st.sess.Registry().ByID(p.Ref.Kind)
+		return !ok || k.Namespaced != (p.Ref.Namespace != "") // not an object of this cluster
+	})
+}
+
+// withPluginProblems returns base with the problems plugins found.
+func (e *engine) withPluginProblems(st *state, base ProblemReport) ProblemReport {
+	return withProblems(base, e.pluginProblems(st, base.Namespace))
+}
+
+// withProblems returns base with extra problems, and its summary (base is
+// not modified).
+func withProblems(base ProblemReport, extra []problems.Problem) ProblemReport {
+	rep := base
+	rep.Problems = problems.Merge(base.Problems, extra) // a copy when extra is not empty
+	rep.Summary = problems.Summarize(rep.Problems)
+	return rep
+}
+
+func sameProblems(a, b []problems.Problem) bool {
+	return slices.EqualFunc(a, b, func(p, q problems.Problem) bool {
+		return p.Ref == q.Ref && p.Severity == q.Severity && p.Status == q.Status && p.Message == q.Message &&
+			p.Since.Equal(q.Since) && p.Owner == q.Owner && p.Restarts == q.Restarts &&
+			p.ResourceVersion == q.ResourceVersion && p.Source == q.Source
+	})
 }
 
 // fillWebhookProblems attaches admission webhooks and, only when at least one

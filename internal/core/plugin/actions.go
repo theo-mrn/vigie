@@ -88,7 +88,9 @@ func (a *pluginAction) Descriptor() action.Descriptor {
 }
 
 // Applies implements action.Action.
-func (a *pluginAction) Applies(k resource.Kind) bool { return appliesTo(a.def.Kinds, k.ID()) }
+func (a *pluginAction) Applies(k resource.Kind) bool {
+	return a.m.current().targets(a.plugin, a.def.Kinds, a.def.Views, k.ID())
+}
 
 func (a *pluginAction) params(ctx context.Context, t action.Target) (*host.Instance, protocol.ActionParams, error) {
 	in, err := a.m.instance(a.plugin)
@@ -99,11 +101,19 @@ func (a *pluginAction) params(ctx context.Context, t action.Target) (*host.Insta
 	if err != nil {
 		return nil, protocol.ActionParams{}, err
 	}
-	objs, err := wireRefs(ctx, sess, t.Kind, t.Refs, in.Permissions())
-	if err != nil {
-		return nil, protocol.ActionParams{}, err
+	p := protocol.ActionParams{Action: a.def.ID, Context: sess.Context}
+	if viewID, ok := resource.ParseViewRowKind(t.Kind.ID()); ok {
+		if p.Rows, err = a.m.rows.get(viewID, sess.Context, t.Refs); err != nil {
+			return nil, protocol.ActionParams{}, err
+		}
+		p.View = viewID
+		p.Targets, p.Kind = behindRows(ctx, sess, p.Rows, in.Permissions())
+	} else {
+		p.Kind = t.Kind.ID()
+		if p.Targets, err = wireRefs(ctx, sess, t.Kind, t.Refs, in.Permissions()); err != nil {
+			return nil, protocol.ActionParams{}, err
+		}
 	}
-	p := protocol.ActionParams{Action: a.def.ID, Context: sess.Context, Kind: t.Kind.ID(), Targets: objs}
 	if len(t.Params) > 0 {
 		p.Params = make(map[string]string, len(t.Params))
 		for k, v := range t.Params {
@@ -121,12 +131,17 @@ func (a *pluginAction) Preview(ctx context.Context, t action.Target) (action.Pre
 	}
 	res, err := in.Preview(ctx, p)
 	if err != nil {
-		return action.Preview{}, fmt.Errorf("plugin %s: %w", a.plugin, err)
+		return action.Preview{}, hookError{a.plugin, err}
 	}
 	pv, diffs := res.Preview, res.Diffs
 	out := action.Preview{Summary: protocol.SanitizeBlock(pv.Summary, 64<<10)}
 	if out.Summary == "" {
 		out.Summary = fmt.Sprintf("%s (plugin %s) on %d object(s)", a.def.Title, a.plugin, len(t.Refs))
+	}
+	if p.View != "" && a.def.WritesCluster() {
+		if s := behindSummary(p.Targets); s != "" {
+			out.Summary += "\n" + s
+		}
 	}
 	// The diff shown is the one Vigie computed for the plugin's dry-run
 	// writes; the plugin's own diff is informational.
@@ -174,7 +189,7 @@ func (a *pluginAction) run(ctx context.Context, t action.Target, previewed []str
 	p.RunToken = token
 	var res protocol.RunResult
 	if err := in.Call(ctx, protocol.MethodActionRun, a.def.ID, p, &res); err != nil {
-		return action.Result{}, fmt.Errorf("plugin %s: %w", a.plugin, err)
+		return action.Result{}, hookError{a.plugin, err}
 	}
 	return action.Result{
 		Message: protocol.SanitizeLine(res.Message, protocol.MaxCellRunes),

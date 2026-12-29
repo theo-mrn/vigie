@@ -66,7 +66,7 @@ func (e *engine) pluginDecorator(st *state, k resource.Kind, cols []render.Colum
 		}
 	}
 	for _, c := range m.Columns(k.ID()) {
-		if !taken[c.ID] {
+		if !taken[c.ID] && !m.Dormant(c.Plugin, st.name) {
 			taken[c.ID] = true
 			d.cols = append(d.cols, c)
 		}

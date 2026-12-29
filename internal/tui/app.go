@@ -158,6 +158,7 @@ func newModel(ctx context.Context, eng engine.Engine, opts Options, now func() t
 	default:
 		m.env.Namespace = "default"
 	}
+	eng.SetNamespace(m.env.Namespace)
 	if err == nil {
 		m.stack = []views.View{m.startView(s.Context)}
 	}
@@ -799,6 +800,7 @@ func (m *Model) command(id string) tea.Cmd {
 
 func (m *Model) switchNamespace(ns string) tea.Cmd {
 	m.env.Namespace = ns
+	m.eng.SetNamespace(ns)
 	defer m.drawer.Refresh()
 	if m.noSession != nil {
 		return nil
@@ -854,6 +856,7 @@ func (m *Model) contextSwitched(msg switchedMsg) tea.Cmd {
 	default:
 		m.env.Namespace = "default"
 	}
+	m.eng.SetNamespace(m.env.Namespace)
 	if k, ok := m.eng.LookupKind(kind.ID()); ok {
 		kind = k
 	} else {

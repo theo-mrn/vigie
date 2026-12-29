@@ -166,6 +166,7 @@ func contributionSummary(m *manifest.Manifest) string {
 	add(len(c.DetailTabs), "detail tab")
 	add(len(c.Rules), "security rule")
 	add(len(c.FindingsProviders), "findings provider")
+	add(len(c.ProblemDetectors), "problem detector")
 	add(len(c.Commands), "command")
 	add(len(c.Views), "view")
 	add(len(c.StatusSegments), "status segment")
@@ -535,6 +536,16 @@ func newPluginInfoCmd(o *options) *cobra.Command {
 	}
 }
 
+// targetsOf lists what an action or a tab applies to: kinds, then rows of
+// the plugin's views.
+func targetsOf(kinds, views []string) string {
+	out := slices.Clone(kinds)
+	for _, v := range views {
+		out = append(out, "rows of "+v)
+	}
+	return strings.Join(out, ", ")
+}
+
 func writeContributions(w io.Writer, m *manifest.Manifest) {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	c := m.Contributes
@@ -548,16 +559,19 @@ func writeContributions(w io.Writer, m *manifest.Manifest) {
 		} else if x.Writes {
 			flags = " [writes]"
 		}
-		_, _ = fmt.Fprintf(tw, "  action\t%s\t%s (%s)%s\n", x.ID, x.Title, strings.Join(x.Kinds, ", "), flags)
+		_, _ = fmt.Fprintf(tw, "  action\t%s\t%s (%s)%s\n", x.ID, x.Title, targetsOf(x.Kinds, x.Views), flags)
 	}
 	for _, x := range c.DetailTabs {
-		_, _ = fmt.Fprintf(tw, "  detail tab\t%s\t%s (%s)\n", x.ID, x.Title, strings.Join(x.Kinds, ", "))
+		_, _ = fmt.Fprintf(tw, "  detail tab\t%s\t%s (%s)\n", x.ID, x.Title, targetsOf(x.Kinds, x.Views))
 	}
 	for _, x := range c.Rules {
 		_, _ = fmt.Fprintf(tw, "  rule\t%s\t%s [%s]\n", x.ID, x.Title, x.Severity)
 	}
 	for _, x := range c.FindingsProviders {
 		_, _ = fmt.Fprintf(tw, "  findings\t%s\t%s\n", x.ID, x.Title)
+	}
+	for _, x := range c.ProblemDetectors {
+		_, _ = fmt.Fprintf(tw, "  problems\t%s\t%s\n", x.ID, x.Title)
 	}
 	for _, x := range c.Commands {
 		_, _ = fmt.Fprintf(tw, "  command\t%s\t%s\n", x.ID, x.Title)

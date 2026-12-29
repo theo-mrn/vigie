@@ -317,7 +317,7 @@ func (b *Backend) NotifyKind(contextName, kindID string) {
 }
 
 // FindingsChanged implements plugin.Backend.
-func (b *Backend) FindingsChanged(contextName string) {
+func (b *Backend) FindingsChanged(contextName string, _ []types.UID) {
 	b.mu.Lock()
 	b.Findings[contextName]++
 	b.mu.Unlock()

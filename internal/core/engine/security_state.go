@@ -37,6 +37,8 @@ const (
 	// secBatch is the number of objects a worker evaluates between two
 	// checks of the queue (and of cancellation).
 	secBatch = 128
+	// pluginFindingsEvery is how often the findings of plugins are refreshed.
+	pluginFindingsEvery = 30 * time.Second
 	// secNotifyEvery throttles the "rows changed" notifications of workers.
 	secNotifyEvery = 200 * time.Millisecond
 )
@@ -103,6 +105,8 @@ type secState struct {
 	scanned map[string][]images.Report // by ref key: last scan results (CLI)
 
 	versionOnce sync.Once
+
+	swept time.Time // used by tick only
 }
 
 // secEntry is the cached security state of one object.
@@ -115,6 +119,7 @@ type secEntry struct {
 	summary security.Summary   // posture + providers
 	cell    render.Cell
 	ver     uint64 // changes whenever cell changes; 0 is never used
+	stale   bool   // to evaluate again, see objectsChanged
 }
 
 type secJob struct {
@@ -204,8 +209,8 @@ func (e *engine) newSecState(st *state) *secState {
 		kinds:    []resource.Kind{resource.ServiceAccounts, resource.NetworkPolicies},
 		debounce: depsDebounce,
 		onChange: ss.dependenciesChanged,
-		every:    secSweepEvery,
-		onTick:   ss.sweep,
+		every:    pluginFindingsEvery,
+		onTick:   ss.tick,
 	})
 	return ss
 }
@@ -268,6 +273,25 @@ func (ss *secState) dependenciesChanged() {
 	ss.notifyAll()
 }
 
+// objectsChanged invalidates the results of a few objects only.
+func (ss *secState) objectsChanged(uids []types.UID) {
+	c := ss.st.sess.Cache()
+	kinds := map[string]resource.Kind{}
+	ss.mu.Lock()
+	for _, uid := range uids {
+		if ent := ss.entries[uid]; ent != nil {
+			old := *ent // entries are read without the lock
+			old.stale = true
+			ss.entries[uid] = &old
+			kinds[ent.kind.ID()] = ent.kind
+		}
+	}
+	ss.mu.Unlock()
+	for _, k := range kinds {
+		c.Notify(k)
+	}
+}
+
 // notifyAll wakes up the subscribers of every kind showing a SEC column.
 func (ss *secState) notifyAll() {
 	c := ss.st.sess.Cache()
@@ -279,6 +303,19 @@ func (ss *secState) notifyAll() {
 	ss.mu.Unlock()
 	for _, k := range kinds {
 		c.Notify(k)
+	}
+}
+
+// tick refreshes the findings of plugins, and sweeps once in a while.
+func (ss *secState) tick() {
+	if m := ss.e.plug.mgr; m != nil {
+		if cur, _ := ss.e.current(); cur == ss.st {
+			m.RefreshFindings(ss.st.name)
+		}
+	}
+	if now := time.Now(); now.Sub(ss.swept) >= secSweepEvery {
+		ss.swept = now
+		ss.sweep()
 	}
 }
 
@@ -322,7 +359,7 @@ func (ss *secState) sweep() {
 
 // fresh reports whether ent is up to date for an object at resourceVersion rv.
 func (ss *secState) fresh(ent *secEntry, rv string, epoch, gen uint64) bool {
-	return ent != nil && ent.rv == rv && ent.epoch == epoch && ent.gen == gen
+	return ent != nil && !ent.stale && ent.rv == rv && ent.epoch == epoch && ent.gen == gen
 }
 
 // compute evaluates the posture rules and the providers on one object.
@@ -513,7 +550,7 @@ func (e *engine) watchKinds(st *state, w watchSpec) {
 	chans := make([]<-chan struct{}, 0, len(w.kinds))
 	unsubs := make([]func(), 0, len(w.kinds))
 	for _, k := range w.kinds {
-		ch, unsub := c.Subscribe(st.kind(k), "")
+		ch, unsub := c.SubscribeData(st.kind(k), "") // onChange may call Notify
 		chans = append(chans, ch)
 		unsubs = append(unsubs, unsub)
 	}

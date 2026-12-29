@@ -18,6 +18,7 @@ import (
 	"github.com/theo-mrn/vigie/internal/tui/components/textutil"
 	"github.com/theo-mrn/vigie/internal/tui/msgs"
 	"github.com/theo-mrn/vigie/internal/tui/theme"
+	"github.com/theo-mrn/vigie/pkg/sdk/protocol"
 )
 
 // Contributions served by the engine (§9.3): detail tabs (eng.DetailTabs →
@@ -38,7 +39,7 @@ const ViewRefreshTicks = 5
 
 // contribTabs is the TabRegistry provider of the engine's detail tabs.
 func contribTabs(env *Env, tg Target) []Tab {
-	if !tg.Valid || tg.Pseudo || tg.Kind.GVR.Resource == "" || env.Engine == nil {
+	if !tg.Valid || (tg.Pseudo && !tg.Kind.IsViewRow()) || tg.Kind.GVR.Resource == "" || env.Engine == nil {
 		return nil
 	}
 	infos := env.Engine.DetailTabs(tg.Kind)
@@ -58,7 +59,9 @@ type contribTabDef struct{ info engine.TabInfo }
 func (d contribTabDef) ID() string             { return contribTabID(d.info.ID) }
 func (d contribTabDef) Title() string          { return textutil.Clean(d.info.Title) }
 func (d contribTabDef) Source() contrib.Source { return d.info.Source }
-func (d contribTabDef) Applies(tg Target) bool { return tg.Valid && !tg.Pseudo }
+func (d contribTabDef) Applies(tg Target) bool {
+	return tg.Valid && (!tg.Pseudo || tg.Kind.IsViewRow())
+}
 func (d contribTabDef) New(e *Env) TabInstance {
 	return &contribTab{env: e, id: e.NewID(), info: d.info, sel: -1}
 }
@@ -83,6 +86,7 @@ type contribTab struct {
 	seq     int
 	cancel  context.CancelFunc
 	loading bool
+	active  bool
 	loaded  string // key (uid/resourceVersion) of the content shown
 	content engine.TabContent
 	err     error
@@ -97,7 +101,7 @@ func (t *contribTab) key() string {
 }
 
 func (t *contribTab) SetTarget(tg Target, changed, active bool) tea.Cmd {
-	t.target = tg
+	t.target, t.active = tg, active
 	if changed {
 		t.stop()
 		t.loaded, t.err, t.content = "", nil, engine.TabContent{}
@@ -144,16 +148,27 @@ func (t *contribTab) start(force bool) tea.Cmd {
 
 var errTabTimeout = errors.New("timed out")
 
-func (t *contribTab) Activate() tea.Cmd { return t.start(false) }
+// contribTabRefreshMsg renders the tab again: its content asked for it.
+type contribTabRefreshMsg struct{ tab, seq int }
+
+func (t *contribTab) Activate() tea.Cmd {
+	t.active = true
+	// A content that changes by itself is out of date after a while hidden.
+	return t.start(t.content.Details.RefreshAfter > 0)
+}
 
 // Deactivate stops a pending render: hidden tabs do not call plugins.
 func (t *contribTab) Deactivate() {
+	t.active = false
 	if t.loading {
 		t.stop()
 	}
 }
 
 func (t *contribTab) Update(msg tea.Msg) tea.Cmd {
+	if m, ok := msg.(contribTabRefreshMsg); ok && m.tab == t.id && m.seq == t.seq && t.active && !t.loading {
+		return t.start(true)
+	}
 	m, ok := msg.(contribTabMsg)
 	if !ok || m.tab != t.id || m.seq != t.seq || m.session != t.env.Session.ID {
 		return nil // stale: another selection, or another session
@@ -171,6 +186,10 @@ func (t *contribTab) Update(msg tea.Msg) tea.Cmd {
 	t.err = nil
 	t.loaded = m.key
 	t.content = m.content
+	if after := m.content.Details.RefreshAfter; after > 0 {
+		refresh := contribTabRefreshMsg{tab: t.id, seq: t.seq}
+		return tea.Tick(after, func(time.Time) tea.Msg { return refresh })
+	}
 	return nil
 }
 
@@ -366,12 +385,22 @@ type contribViewState struct {
 	snap    engine.Snapshot
 	err     error
 	ticks   int
+	late    bool // the last refresh got no answer: snap is older
+}
+
+// errLate is the answer of a plugin that did not come in time.
+var errLate = errors.New("timed out")
+
+func late(err error) bool {
+	return errors.Is(err, errLate) || errors.Is(err, protocol.NewError(protocol.CodeTimeout, ""))
 }
 
 // NewContribView returns a contributed view: a table fed by eng.ViewRows,
 // refreshed with r and every ViewRefreshTicks seconds while it is on top.
-// Rows that name an object (Snapshot.Kind) open it with Enter and give it
-// the object's actions in the palette.
+// Enter opens the object behind a row (Snapshot.Refs, or the row itself
+// when Snapshot.Kind is an API kind). Actions apply to that object, or to
+// the rows when the plugin has actions or tabs for them (Snapshot.Kind is
+// then the pseudo-kind of the rows); such tabs show in a detail panel.
 func NewContribView(env *Env, info engine.ViewInfo) *TableView {
 	st := &contribViewState{info: info}
 	v := newTableView(env, tableSpec{
@@ -395,6 +424,11 @@ func NewContribView(env *Env, info engine.ViewInfo) *TableView {
 				if errors.Is(m.err, context.Canceled) {
 					return nil
 				}
+				st.late = m.err != nil && st.loaded && st.err == nil && late(m.err)
+				if st.late {
+					v.reload() // the rows of last time are better than none
+					return nil
+				}
 				st.loaded = true
 				st.err = m.err
 				if m.err == nil {
@@ -412,31 +446,29 @@ func NewContribView(env *Env, info engine.ViewInfo) *TableView {
 		},
 		help: func(v *TableView) []key.Binding {
 			out := []key.Binding{key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh"))}
-			if st.navigable() {
+			if r, ok := v.table.Selected(); ok {
+				if _, opens := st.object(r); !opens {
+					return out
+				}
 				out = append([]key.Binding{key.NewBinding(key.WithKeys("enter"), key.WithHelp(v.env.Keys.Label("enter"), "open"))}, out...)
 			}
 			return out
 		},
 		enter: func(v *TableView, r render.Row) tea.Cmd {
-			if !st.navigable() || r.Name == "" {
-				return nil
+			ref, ok := st.object(r)
+			if !ok {
+				return v.focusPanel() // no object: the row's own details
 			}
-			k := st.snap.Kind
-			if lk, ok := v.env.Engine.LookupKind(k.ID()); ok {
-				k = lk
-			}
-			ns := r.Namespace
-			if !k.Namespaced || ns == "" {
-				ns = engine.AllNamespaces
-			}
-			return msgs.Cmd(msgs.OpenQuery{Query: engine.Query{Kind: k, Namespace: ns}, SelectNamespace: r.Namespace, Select: r.Name})
+			return openObject(v.env, ref, "")
 		},
-		selection: func(v *TableView, r render.Row) Selection {
-			if !st.navigable() || r.Name == "" {
-				return Selection{}
+		selection: func(v *TableView, r render.Row) Selection { return st.selection(v, r) },
+		detail: func(v *TableView, r render.Row) (Target, bool) {
+			k := st.snap.Kind
+			if !k.IsViewRow() || len(v.env.Engine.DetailTabs(k)) == 0 {
+				return Target{}, false
 			}
-			ref := r.Ref(st.snap.Kind)
-			return Selection{Kind: st.snap.Kind, HasKind: true, Refs: []resource.Ref{ref}, Current: &ref}
+			r.ResourceVersion = rowVersion(r)
+			return Target{Kind: k, Ref: r.Ref(k), Row: r, Columns: st.snap.Columns, Pseudo: true, Valid: true}, true
 		},
 		closer: func(*TableView) {
 			if st.cancel != nil {
@@ -447,7 +479,62 @@ func NewContribView(env *Env, info engine.ViewInfo) *TableView {
 	return v
 }
 
-func (st *contribViewState) navigable() bool { return st.snap.Kind.GVR.Resource != "" }
+// object is the Kubernetes object behind a row, if any.
+func (st *contribViewState) object(r render.Row) (resource.Ref, bool) {
+	if ref, ok := st.snap.Refs[r.UID]; ok {
+		return ref, true
+	}
+	k := st.snap.Kind
+	if k.GVR.Resource == "" || k.IsViewRow() || r.Name == "" {
+		return resource.Ref{}, false
+	}
+	return r.Ref(k), true
+}
+
+// selection is what actions apply to: the marked rows, else the selected
+// one. Rows standing for objects of several kinds only give those of the
+// selected row's kind.
+func (st *contribViewState) selection(v *TableView, cur render.Row) Selection {
+	marked := v.table.Marked()
+	if len(marked) == 0 {
+		marked = []render.Row{cur}
+	}
+	if k := st.snap.Kind; k.IsViewRow() {
+		ref := cur.Ref(k)
+		sel := Selection{Kind: k, HasKind: true, Current: &ref}
+		for _, r := range marked {
+			sel.Refs = append(sel.Refs, r.Ref(k))
+		}
+		return sel
+	}
+	ref, ok := st.object(cur)
+	if !ok {
+		return Selection{}
+	}
+	k, ok := v.env.Engine.LookupKind(ref.Kind)
+	if !ok {
+		if k = st.snap.Kind; k.ID() != ref.Kind {
+			return Selection{} // a kind this cluster does not serve
+		}
+	}
+	sel := Selection{Kind: k, HasKind: true, Current: &ref}
+	for _, r := range marked {
+		if o, ok := st.object(r); ok && o.Kind == ref.Kind {
+			sel.Refs = append(sel.Refs, o)
+		}
+	}
+	return sel
+}
+
+// rowVersion changes when the row does: its tabs are then rendered again.
+func rowVersion(r render.Row) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%v", r.Health)
+	for _, c := range r.Cells {
+		fmt.Fprintf(&b, "|%s%v%d", c.Text, c.Health, c.Time.Unix())
+	}
+	return b.String()
+}
 
 func (st *contribViewState) fetch(v *TableView) tea.Cmd {
 	if st.cancel != nil {
@@ -467,7 +554,7 @@ func (st *contribViewState) fetch(v *TableView) tea.Cmd {
 			if name != "" {
 				who = name
 			}
-			err = fmt.Errorf("timed out: %s did not answer within %s", who, ViewTimeout)
+			err = fmt.Errorf("%w: %s did not answer within %s", errLate, who, ViewTimeout)
 		}
 		return contribViewMsg{view: id, seq: seq, snap: snap, err: err}
 	}
@@ -490,7 +577,10 @@ func (st *contribViewState) data(v *TableView) tableData {
 		r.Cells = cleanCells(r.Cells)
 		d.rows[i] = r
 	}
-	if st.loading && st.loaded {
+	switch {
+	case st.late:
+		d.right = v.env.Theme.HealthStyle(render.HealthWarn).Render(v.env.Theme.Icons.Warn + " not refreshed: the plugin is busy")
+	case st.loading && st.loaded:
 		d.right = v.env.Theme.S.Faint.Render(v.env.SpinnerFrame() + " refreshing")
 	}
 	return d

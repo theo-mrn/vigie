@@ -1,0 +1,32 @@
+apiVersion: vigie.dev/v1
+name: releases
+version: 1.0.0
+description: Test plugin, a WebAssembly module with a view, row actions, a row tab and a problem detector.
+protocol: 1
+runtime:
+  type: wasm
+  entrypoint: plugin.wasm
+permissions:
+  - k8s:write:deployments.apps
+  - k8s:read:pods.metrics.k8s.io
+contributes:
+  actions:
+    - {id: releases.touch, title: Touch release, views: [releases.list], key: T, writes: true, multi: true}
+    - {id: releases.announced, title: Write what was shown, views: [releases.list], writes: true}
+    - {id: releases.stray, title: Write elsewhere, views: [releases.list], writes: true}
+  commands:
+    - {id: releases.usage, title: Pod usage}
+  detailTabs:
+    - {id: releases.info, title: Release, views: [releases.list]}
+  problemDetectors:
+    - {id: releases.failed, title: Failed releases}
+  views:
+    - id: releases.list
+      title: Releases
+      alias: releases
+      columns:
+        - {id: name, title: NAME, flex: 2}
+        - {id: rev, title: REV}
+    - id: releases.plain
+      title: Plain
+      columns: [{id: name, title: NAME}]
