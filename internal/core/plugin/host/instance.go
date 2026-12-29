@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -688,24 +689,58 @@ func (in *Instance) ask(ctx context.Context, ev Event) (bool, error) {
 // previewCollector gathers the diffs of the dry-run writes a plugin makes
 // while handling action/preview (protocol §13.1 step 3).
 type previewCollector struct {
-	mu    sync.Mutex
-	diffs []string
+	mu     sync.Mutex
+	diffs  []string
+	size   int
+	writes []string
 }
 
-func (in *Instance) addPreviewDiff(target protocol.Ref, diff string) {
+// addPreviewDiff records a dry-run write for the preview being computed.
+// A write whose diff does not fit in what the user is shown is listed but
+// not covered: it will be confirmed on its own. A deletion is fully
+// described by its target: the content of large objects is left out.
+func (in *Instance) addPreviewDiff(target protocol.Ref, diff, fingerprint string, isDelete bool) {
+	if isDelete && len(diff) > maxDeletedBytes {
+		diff = fmt.Sprintf("deleted (%d lines not shown)\n", strings.Count(diff, "\n"))
+	}
 	in.mu.Lock()
 	cols := slices.Clone(in.previews)
 	in.mu.Unlock()
 	for _, c := range cols {
 		c.mu.Lock()
-		c.diffs = append(c.diffs, "# "+target.String()+"\n"+diff)
+		text := "# " + target.String() + "\n" + diff
+		if c.size+len(text)+1 > maxPreviewBytes {
+			text = "# " + target.String() + ": too large to show here, confirmed separately\n"
+		} else if fingerprint != "" {
+			c.writes = append(c.writes, fingerprint)
+		}
+		c.size += len(text) + 1
+		c.diffs = append(c.diffs, text)
 		c.mu.Unlock()
 	}
 }
 
+// maxPreviewBytes bounds the diffs shown in one confirmation, leaving room
+// for the writes listed without their diff.
+const maxPreviewBytes = protocol.MaxBlockBytes * 3 / 4
+
+// maxDeletedBytes bounds the content shown for one deleted object.
+const maxDeletedBytes = 8 << 10
+
+// Previewed is the outcome of action/preview.
+type Previewed struct {
+	// Preview is what the plugin says.
+	Preview protocol.Preview
+	// Diffs are what Vigie computed for the plugin's dry-run writes.
+	Diffs []string
+	// Writes are the fingerprints of the writes shown in Diffs, to put in
+	// the RunScope of the run the user confirms.
+	Writes []string
+}
+
 // Preview calls action/preview and returns the plugin's preview with the
 // diffs Vigie computed for the dry-run writes made meanwhile.
-func (in *Instance) Preview(ctx context.Context, params protocol.ActionParams) (protocol.Preview, []string, error) {
+func (in *Instance) Preview(ctx context.Context, params protocol.ActionParams) (Previewed, error) {
 	c := &previewCollector{}
 	in.mu.Lock()
 	in.previews = append(in.previews, c)
@@ -718,9 +753,9 @@ func (in *Instance) Preview(ctx context.Context, params protocol.ActionParams) (
 	var p protocol.Preview
 	err := in.Call(ctx, protocol.MethodActionPreview, params.Action, params, &p)
 	c.mu.Lock()
-	diffs := slices.Clone(c.diffs)
+	out := Previewed{Preview: p, Diffs: slices.Clone(c.diffs), Writes: slices.Clone(c.writes)}
 	c.mu.Unlock()
-	return p, diffs, err
+	return out, err
 }
 
 // ContextChanged closes the watches of the previous context and, when the

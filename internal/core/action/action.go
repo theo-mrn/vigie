@@ -63,6 +63,17 @@ type Target struct {
 type Preview struct {
 	Summary string // one or more human lines
 	Diff    string // optional unified diff (edit, scale…)
+	// Token ties a run to what this very preview showed, for actions that
+	// implement PreviewedRunner. Opaque to everyone else.
+	Token string
+}
+
+// PreviewedRunner is implemented by actions whose run depends on what their
+// preview showed the user (plugin actions: the previewed writes are covered
+// by the confirmation). The executor calls RunPreviewed instead of Run when
+// the confirmed plan carries a Preview.Token.
+type PreviewedRunner interface {
+	RunPreviewed(ctx context.Context, t Target, token string) (Result, error)
 }
 
 // TerminalCommand is a process the UI runs with the terminal handed over

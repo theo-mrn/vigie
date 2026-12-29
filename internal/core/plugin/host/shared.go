@@ -126,6 +126,9 @@ type RunScope struct {
 	Targets     []protocol.Ref
 	Writes      bool
 	Destructive bool
+	// Previewed are the fingerprints of the writes whose diff the user saw
+	// before confirming (protocol.WriteFingerprint).
+	Previewed []string
 }
 
 // by is the contribution recorded in the audit log for writes under this
@@ -138,10 +141,14 @@ func (r *RunScope) by() string {
 }
 
 // covers reports whether a write is covered by the confirmation of this
-// scope (protocol §13.1 step 5).
-func (r *RunScope) covers(plugin, contextName string, target protocol.Ref, isDelete bool) bool {
+// scope (protocol §13.1 step 5): it targets a confirmed object, or it is
+// exactly one of the previewed writes.
+func (r *RunScope) covers(plugin, contextName string, target protocol.Ref, isDelete bool, fingerprint string) bool {
 	if r.Plugin != plugin || r.Context != contextName || !r.Writes || (isDelete && !r.Destructive) {
 		return false
+	}
+	if fingerprint != "" && slices.Contains(r.Previewed, fingerprint) {
+		return true
 	}
 	return slices.ContainsFunc(r.Targets, func(t protocol.Ref) bool {
 		return t.Kind == target.Kind && t.Namespace == target.Namespace && t.Name == target.Name
@@ -157,6 +164,7 @@ func (s *Shared) NewRunToken(scope RunScope) (token string, release func(), err 
 	}
 	sc := scope
 	sc.Targets = slices.Clone(scope.Targets)
+	sc.Previewed = slices.Clone(scope.Previewed)
 	s.mu.Lock()
 	s.tokens[token] = &sc
 	s.mu.Unlock()

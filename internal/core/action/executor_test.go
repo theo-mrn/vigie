@@ -824,3 +824,37 @@ func TestWriteIntentBlockedInReadOnly(t *testing.T) {
 		})
 	}
 }
+
+// previewedAction ties its run to the confirmed preview.
+type previewedAction struct {
+	fakeAction
+	tokens []string
+}
+
+func (a *previewedAction) RunPreviewed(_ context.Context, _ Target, token string) (Result, error) {
+	a.tokens = append(a.tokens, token)
+	return Result{}, nil
+}
+
+func TestExecutePassesThePreviewToken(t *testing.T) {
+	h := newHarness(t, false)
+	a := &previewedAction{fakeAction: fakeAction{desc: Descriptor{ID: "p", Writes: true}}}
+	a.previewFn = func(context.Context, Target) (Preview, error) { return Preview{Token: "t1"}, nil }
+	if err := h.reg.Register(a); err != nil {
+		t.Fatal(err)
+	}
+	p, err := h.exec.Plan(t.Context(), "p", podTarget("dev", "a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.exec.Execute(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	p.Preview.Token = "" // nothing previewed: the plain Run
+	if _, err := h.exec.Execute(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.tokens) != 1 || a.tokens[0] != "t1" || a.runs.Load() != 1 {
+		t.Fatalf("tokens = %v, plain runs = %d", a.tokens, a.runs.Load())
+	}
+}
