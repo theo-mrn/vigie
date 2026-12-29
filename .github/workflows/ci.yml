@@ -104,6 +104,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # GoReleaser prefers a tag on the commit itself, even one of the SDK
+      # (pkg/sdk/v*): name the last version of Vigie.
+      - run: echo "GORELEASER_CURRENT_TAG=$(git describe --tags --abbrev=0 --match 'v*')" >> "$GITHUB_ENV"
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:

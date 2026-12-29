@@ -12,6 +12,11 @@ version: 2
 
 project_name: vigie
 
+git:
+  # The Go SDK has its own tags (pkg/sdk/v0.5.0): not versions of Vigie.
+  ignore_tags:
+    - pkg/sdk/*
+
 before:
   hooks:
     # Fail early if a dependency in the module cache does not match go.sum.
