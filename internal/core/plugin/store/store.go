@@ -29,16 +29,23 @@ type Lock struct {
 
 // LockEntry is one plugin in plugins.lock.
 type LockEntry struct {
-	Version        string    `yaml:"version"`
-	Source         string    `yaml:"source"` // github.com/x/y@v1.2.0 | oci://… | dir:/abs/path
-	ManifestSHA256 string    `yaml:"manifestSha256"`
-	BinarySHA256   string    `yaml:"binarySha256,omitempty"`
-	Granted        []string  `yaml:"granted"` // permissions the user consented to
-	Enabled        bool      `yaml:"enabled"`
-	Signed         bool      `yaml:"signed"`
-	SignedBy       string    `yaml:"signedBy,omitempty"` // cosign certificate identity
-	Dev            bool      `yaml:"dev,omitempty"`      // --dev: local dir, hot reload
-	InstalledAt    time.Time `yaml:"installedAt"`
+	Version        string `yaml:"version"`
+	Source         string `yaml:"source"` // github.com/x/y@v1.2.0 | oci://… | dir:/abs/path
+	ManifestSHA256 string `yaml:"manifestSha256"`
+	BinarySHA256   string `yaml:"binarySha256,omitempty"`
+	// Platform is the os/arch BinarySHA256 was computed for; empty for a
+	// WebAssembly module, the same file everywhere.
+	Platform string `yaml:"platform,omitempty"`
+	// ReleaseSHA256 identifies the release on every platform (see
+	// install.Package.Digest): it lets a lock written on one platform be
+	// checked on another.
+	ReleaseSHA256 string    `yaml:"releaseSha256,omitempty"`
+	Granted       []string  `yaml:"granted"` // permissions the user consented to
+	Enabled       bool      `yaml:"enabled"`
+	Signed        bool      `yaml:"signed"`
+	SignedBy      string    `yaml:"signedBy,omitempty"` // cosign certificate identity
+	Dev           bool      `yaml:"dev,omitempty"`      // --dev: local dir, hot reload
+	InstalledAt   time.Time `yaml:"installedAt"`
 }
 
 // Status is the result of checking an installed plugin against the lock.
@@ -76,6 +83,13 @@ type InstallOptions struct {
 	// have signed the plugin ("github.com/owner/repo"). By default it is
 	// derived from the source (the repository, or ghcr.io/<owner>/<repo>).
 	Signer string
+	// Pin, when set, is the entry of a shared plugins.lock this install must
+	// reproduce: same version, same files, and a signature by the same
+	// repository when the pin is signed.
+	Pin *LockEntry
+	// Replace allows replacing an installed version, by an older one too.
+	// The plugin's state and whether it is enabled are kept.
+	Replace bool
 	// Consent is called with the parsed manifest and verification result
 	// before anything is written; returning false aborts the install.
 	Consent func(m *manifest.Manifest, v Verification) (bool, error)

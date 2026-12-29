@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 )
@@ -22,13 +23,18 @@ import (
 // release archive. The layer of a platform is the one annotated
 // "vigie.dev/platform: <os>/<arch>", or else the one whose
 // org.opencontainers.image.title ends with _<os>_<arch>.tar.gz (what
-// `oras push` writes for file names).
+// `oras push` writes for file names). A WebAssembly plugin has one layer for
+// every platform, annotated "vigie.dev/platform: wasm" or whose title ends
+// with _wasm.tar.gz.
 const (
 	ArtifactType       = "application/vnd.vigie.plugin.v1+json"
 	ConfigMediaType    = "application/vnd.vigie.plugin.config.v1+json"
 	LayerMediaType     = "application/vnd.vigie.plugin.layer.v1.tar+gzip"
 	PlatformAnnotation = "vigie.dev/platform"
 	TitleAnnotation    = "org.opencontainers.image.title"
+
+	// PlatformWASM is the PlatformAnnotation of a WebAssembly plugin.
+	PlatformWASM = "wasm"
 
 	// SigstoreBundleType is the artifact type of cosign signatures
 	// stored as OCI referrers (cosign v3, or v2 with --new-bundle-format).
@@ -289,24 +295,30 @@ func (r *registry) signatures(ctx context.Context, digest string) ([][]byte, err
 	return bundles, nil
 }
 
-// platformLayer picks the layer for goos/goarch.
+// platformLayer picks the layer of a WebAssembly plugin, or else the one
+// for goos/goarch.
 func platformLayer(m *ociManifest, goos, goarch string) (ociDescriptor, error) {
 	want := goos + "/" + goarch
-	var byTitle []ociDescriptor
-	for _, l := range m.Layers {
-		if l.MediaType != LayerMediaType {
-			continue
+	pick := func(platform, suffix string) []ociDescriptor {
+		var byTitle []ociDescriptor
+		for _, l := range m.Layers {
+			switch {
+			case l.MediaType != LayerMediaType:
+			case l.Annotations[PlatformAnnotation] == platform:
+				return []ociDescriptor{l}
+			case strings.HasSuffix(l.Annotations[TitleAnnotation], suffix+".tar.gz"):
+				byTitle = append(byTitle, l)
+			}
 		}
-		if l.Annotations[PlatformAnnotation] == want {
-			return l, nil
-		}
-		if strings.HasSuffix(l.Annotations[TitleAnnotation], "_"+goos+"_"+goarch+".tar.gz") {
-			byTitle = append(byTitle, l)
-		}
+		return byTitle
 	}
-	switch len(byTitle) {
+	found := pick(PlatformWASM, wasmSuffix)
+	if len(found) == 0 {
+		found = pick(want, "_"+goos+"_"+goarch)
+	}
+	switch len(found) {
 	case 1:
-		return byTitle[0], nil
+		return found[0], nil
 	case 0:
 		return ociDescriptor{}, fmt.Errorf("no %s layer for %s", LayerMediaType, want)
 	default:
@@ -314,53 +326,73 @@ func platformLayer(m *ociManifest, goos, goarch string) (ociDescriptor, error) {
 	}
 }
 
-func (f *Fetcher) fetchOCI(ctx context.Context, src Source, req Request) (*Package, error) {
-	r := &registry{f: f, host: src.Registry, repo: src.Repository}
+// ociPlugin is the manifest of a plugin artifact, its layer for this
+// platform and its verified signature.
+type ociPlugin struct {
+	manifest     *ociManifest
+	layer        ociDescriptor
+	digest       string
+	verification Verification
+}
+
+func (f *Fetcher) ociPlugin(ctx context.Context, r *registry, src Source, signer string) (ociPlugin, error) {
 	m, digest, err := r.manifest(ctx, src.Reference)
 	if err != nil {
-		return nil, err
+		return ociPlugin{}, err
 	}
 	if m.MediaType == mediaIndex || len(m.Manifests) > 0 {
-		return nil, fmt.Errorf("%s is an image index; a Vigie plugin is a single manifest with one layer per platform", src)
+		return ociPlugin{}, fmt.Errorf("%s is an image index; a Vigie plugin is a single manifest with one layer per platform", src)
 	}
 	if m.ArtifactType != ArtifactType && m.Config.MediaType != ConfigMediaType {
-		return nil, fmt.Errorf("%s is not a Vigie plugin (artifactType %q, want %s)", src, m.ArtifactType, ArtifactType)
+		return ociPlugin{}, fmt.Errorf("%s is not a Vigie plugin (artifactType %q, want %s)", src, m.ArtifactType, ArtifactType)
 	}
 	layer, err := platformLayer(m, f.goos, f.goarch)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", src, err)
+		return ociPlugin{}, fmt.Errorf("%s: %w", src, err)
 	}
-	pkg := &Package{Source: src, Digest: digest}
-
+	out := ociPlugin{manifest: m, layer: layer, digest: digest}
 	bundles, err := r.signatures(ctx, digest)
+	if err != nil || len(bundles) == 0 {
+		return out, err
+	}
+	tagRE := ""
+	if !strings.HasPrefix(src.Reference, "sha256:") && src.Reference != "latest" {
+		tagRE = TagRegexp(src.Reference)
+		// ghcr.io/<owner>/<repo>/<plugin>: a repository holding several
+		// plugins tags its releases <plugin>/vX.Y.Z.
+		if parts := strings.Split(src.Repository, "/"); len(parts) == 3 {
+			tagRE = `(` + regexp.QuoteMeta(parts[2]) + `/)?` + tagRE
+		}
+	}
+	id, err := f.identity(src, signer, tagRE)
+	if err != nil {
+		return out, err
+	}
+	for _, b := range bundles {
+		v := f.verifier.VerifyDigest(ctx, b, digest, id)
+		if v.Err == nil || out.verification.Err == nil {
+			out.verification = v
+		}
+		if v.Signed {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (f *Fetcher) fetchOCI(ctx context.Context, src Source, req Request) (*Package, error) {
+	r := &registry{f: f, host: src.Registry, repo: src.Repository}
+	p, err := f.ociPlugin(ctx, r, src, req.Signer)
 	if err != nil {
 		return nil, err
 	}
-	if len(bundles) > 0 {
-		tagRE := ""
-		if !strings.HasPrefix(src.Reference, "sha256:") && src.Reference != "latest" {
-			tagRE = TagRegexp(src.Reference)
-		}
-		id, err := f.identity(src, req.Signer, tagRE)
-		if err != nil {
-			return nil, err
-		}
-		for _, b := range bundles {
-			v := f.verifier.VerifyDigest(ctx, b, digest, id)
-			if v.Err == nil || pkg.Verification.Err == nil {
-				pkg.Verification = v
-			}
-			if v.Signed {
-				break
-			}
-		}
-		if pkg.Verification.Err != nil {
-			return pkg, nil
-		}
+	pkg := &Package{Source: src, Digest: p.digest, Verification: p.verification}
+	if pkg.Verification.Err != nil {
+		return pkg, nil
 	}
 
 	archive := filepath.Join(req.StagingDir, "layer.tar.gz")
-	if err := r.blobToFile(ctx, layer, archive); err != nil {
+	if err := r.blobToFile(ctx, p.layer, archive); err != nil {
 		return nil, fmt.Errorf("%s: %w", src, err)
 	}
 	dir := filepath.Join(req.StagingDir, "pkg")

@@ -519,10 +519,10 @@ func (s *fsStore) Grant(name string) error {
 		if !e.Dev && e.ManifestSHA256 != "" && (mSum != e.ManifestSHA256 || bSum != e.BinarySHA256 || e.Version != inst.Manifest.Version) {
 			// The files are not the ones that were verified: the signature
 			// no longer applies to them.
-			e.Signed, e.SignedBy = false, ""
+			e.Signed, e.SignedBy, e.ReleaseSHA256 = false, "", ""
 		}
 		e.Version = inst.Manifest.Version
-		e.ManifestSHA256, e.BinarySHA256 = mSum, bSum
+		e.ManifestSHA256, e.BinarySHA256, e.Platform = mSum, bSum, s.platform(inst.Manifest)
 		e.Granted = canonicalPerms(inst.Manifest.Permissions)
 		l.Plugins[name] = e
 		return true, nil
@@ -576,6 +576,28 @@ func (s *fsStore) Remove(name string) error {
 // ---------------------------------------------------------------------------
 // Install and update
 
+// platform is the os/arch the entrypoint of m is for ("" for a WebAssembly
+// module).
+func (s *fsStore) platform(m *manifest.Manifest) string {
+	if m.Runtime.Type == manifest.RuntimeWASM {
+		return ""
+	}
+	return s.goos + "/" + s.goarch
+}
+
+// signerOf returns the Signer to ask for so that src is signed by the
+// repository that signed identity ("" when it is the default one).
+func signerOf(src install.Source, identity string) string {
+	o, r, ok := install.RepoFromIdentity(identity)
+	if !ok {
+		return ""
+	}
+	if so, sr, derived := src.GitHubRepo(); derived && strings.EqualFold(so+"/"+sr, o+"/"+r) {
+		return ""
+	}
+	return "github.com/" + o + "/" + r
+}
+
 func toVerification(v install.Verification) Verification {
 	return Verification{Signed: v.Signed, Identity: v.Identity, Issuer: v.Issuer, Err: v.Err}
 }
@@ -627,6 +649,9 @@ func (s *fsStore) Install(ctx context.Context, opts InstallOptions) (Installed, 
 	}
 	requireSigned := opts.RequireSigned || s.requireSigned
 	req := install.Request{Source: src, Dev: opts.Dev, Signer: opts.Signer}
+	if opts.Pin != nil && opts.Pin.Signed {
+		req.Signer = signerOf(src, opts.Pin.SignedBy)
+	}
 	if !opts.Dev {
 		dir, cleanup, err := s.stagingDir()
 		if err != nil {
@@ -655,15 +680,39 @@ func (s *fsStore) Install(ctx context.Context, opts InstallOptions) (Installed, 
 	if err != nil {
 		return Installed{}, err
 	}
+	name := m.Name
+	entry := LockEntry{
+		Version:        m.Version,
+		Source:         pkg.Source.String(),
+		ManifestSHA256: mSum,
+		BinarySHA256:   bSum,
+		Platform:       s.platform(m),
+		ReleaseSHA256:  strings.TrimPrefix(pkg.Digest, "sha256:"),
+		Granted:        canonicalPerms(m.Permissions),
+		Enabled:        opts.Pin == nil || opts.Pin.Enabled,
+		Signed:         v.Signed,
+		SignedBy:       v.Identity,
+		Dev:            pkg.Dev,
+	}
+	if opts.Pin != nil {
+		if err := checkPinned(name, *opts.Pin, entry); err != nil {
+			return Installed{}, err
+		}
+	}
 	l, err := readLock(s.lockPath)
 	if err != nil {
 		return Installed{}, err
 	}
-	if err := s.checkNotInstalled(l, m.Name); err != nil {
+	cur, replacing, err := s.checkReplace(l, name, opts.Replace)
+	if err != nil {
 		return Installed{}, err
 	}
-	if err := checkPin(l, m, mSum, bSum); err != nil {
-		return Installed{}, err
+	if !replacing {
+		if err := checkPin(l, entry, name); err != nil {
+			return Installed{}, err
+		}
+	} else if cur.Signed && !v.Signed {
+		return Installed{}, fmt.Errorf("%w: %s %s was signed by %s but %s %s is not signed", ErrSignature, name, cur.Version, cur.SignedBy, name, m.Version)
 	}
 	ok, err := opts.Consent(m, v)
 	if err != nil {
@@ -673,51 +722,85 @@ func (s *fsStore) Install(ctx context.Context, opts InstallOptions) (Installed, 
 		return Installed{}, ErrConsentDenied
 	}
 
-	name := m.Name
 	err = s.mutate(func(l *Lock) (bool, error) {
-		if err := s.checkNotInstalled(*l, name); err != nil {
+		now, still, err := s.checkReplace(*l, name, opts.Replace)
+		if err != nil {
 			return false, err
+		}
+		if still != replacing || now.Version != cur.Version || now.ManifestSHA256 != cur.ManifestSHA256 {
+			return false, fmt.Errorf("%s changed during the installation: retry", name)
 		}
 		if err := os.MkdirAll(s.StateDir(name), 0o700); err != nil {
 			return false, err
 		}
-		e := LockEntry{
-			Version:        m.Version,
-			Source:         pkg.Source.String(),
-			ManifestSHA256: mSum,
-			BinarySHA256:   bSum,
-			Granted:        canonicalPerms(m.Permissions),
-			Enabled:        true,
-			Signed:         v.Signed,
-			SignedBy:       v.Identity,
-			Dev:            pkg.Dev,
-			InstalledAt:    s.now(),
+		entry.InstalledAt = s.now()
+		if replacing {
+			entry.Enabled = now.Enabled
 		}
 		if !pkg.Dev {
 			dest := filepath.Join(s.root, name, m.Version)
-			if err := os.RemoveAll(dest); err != nil {
-				return false, err
-			}
-			if err := os.Rename(pkg.Dir, dest); err != nil {
-				return false, fmt.Errorf("install %s: %w", dest, err)
-			}
-			// Re-hash what is now in place.
-			ms, bs, err := hashes(filepath.Join(dest, manifest.FileName), relocate(ep, pkg.Dir, dest))
+			sw, err := s.swap(pkg.Dir, dest)
 			if err != nil {
 				return false, err
 			}
-			if ms != mSum || bs != bSum {
-				_ = os.RemoveAll(dest)
-				return false, errors.New("install: files changed between consent and installation")
+			// Re-hash what is now in place.
+			ms, bs, err := hashes(filepath.Join(dest, manifest.FileName), relocate(ep, pkg.Dir, dest))
+			if err == nil && (ms != mSum || bs != bSum) {
+				err = errors.New("install: files changed between consent and installation")
+			}
+			if err != nil {
+				sw.undo()
+				return false, err
+			}
+			sw.done()
+			if replacing && now.Version != m.Version {
+				_ = os.RemoveAll(filepath.Join(s.root, name, now.Version))
 			}
 		}
-		l.Plugins[name] = e
+		l.Plugins[name] = entry
 		return true, nil
 	})
 	if err != nil {
 		return Installed{}, err
 	}
 	return s.Get(name)
+}
+
+// swapped is a directory moved into place over a previous one.
+type swapped struct{ dest, trash string }
+
+// swap moves dir to dest, keeping what was there until done.
+func (s *fsStore) swap(dir, dest string) (swapped, error) {
+	sw := swapped{dest: dest}
+	if err := os.MkdirAll(filepath.Dir(dest), 0o700); err != nil {
+		return sw, err
+	}
+	if _, err := os.Lstat(dest); err == nil {
+		sw.trash = dest + ".old-" + fmt.Sprint(s.now().UnixNano())
+		if err := os.Rename(dest, sw.trash); err != nil {
+			return sw, err
+		}
+	}
+	if err := os.Rename(dir, dest); err != nil {
+		if sw.trash != "" {
+			_ = os.Rename(sw.trash, dest)
+		}
+		return sw, fmt.Errorf("install %s: %w", dest, err)
+	}
+	return sw, nil
+}
+
+func (w swapped) undo() {
+	_ = os.RemoveAll(w.dest)
+	if w.trash != "" {
+		_ = os.Rename(w.trash, w.dest)
+	}
+}
+
+func (w swapped) done() {
+	if w.trash != "" {
+		_ = os.RemoveAll(w.trash)
+	}
 }
 
 // relocate maps a path under from to the same path under to.
@@ -732,27 +815,44 @@ func relocate(p, from, to string) string {
 	return filepath.Join(to, rel)
 }
 
-// checkNotInstalled refuses to install over files already present. A lock
-// entry without files (a plugins.lock shared by a team) is not an install.
-func (s *fsStore) checkNotInstalled(l Lock, name string) error {
+// checkReplace refuses to install over files already present, unless
+// replace is set; it returns the entry being replaced. A lock entry without
+// files (a plugins.lock shared by a team) is not an install.
+func (s *fsStore) checkReplace(l Lock, name string, replace bool) (cur LockEntry, replacing bool, err error) {
 	e, has := l.Plugins[name]
-	if s.pluginDir(name, e, has) != "" {
-		return fmt.Errorf("%w: %s (use `vigie plugin update %s`, or remove it first)", ErrAlreadyInstalled, name, name)
+	if s.pluginDir(name, e, has) == "" {
+		return LockEntry{}, false, nil
+	}
+	if !replace {
+		return LockEntry{}, false, fmt.Errorf("%w: %s (use `vigie plugin update %s`, or remove it first)", ErrAlreadyInstalled, name, name)
+	}
+	if e.Dev {
+		return LockEntry{}, false, fmt.Errorf("%w: %s is linked in development mode (`vigie plugin remove %s` first)", ErrAlreadyInstalled, name, name)
+	}
+	return e, true, nil
+}
+
+// checkPin compares a package with the entry the user's plugins.lock holds
+// for the same version of a plugin that is not installed here.
+func checkPin(l Lock, got LockEntry, name string) error {
+	e, has := l.Plugins[name]
+	if !has || e.Dev || e.Version != got.Version || e.ManifestSHA256 == "" {
+		return nil
+	}
+	if err := e.Check(got); err != nil {
+		return fmt.Errorf("%s %s does not match the hashes pinned in plugins.lock: %w: refusing; "+
+			"if the new files are legitimate, remove the entry with `vigie plugin remove %s` first", name, got.Version, err, name)
 	}
 	return nil
 }
 
-// checkPin compares a package with the hashes a shared plugins.lock pins
-// for the same version.
-func checkPin(l Lock, m *manifest.Manifest, mSum, bSum string) error {
-	e, has := l.Plugins[m.Name]
-	if !has || e.Dev || e.Version != m.Version || e.ManifestSHA256 == "" {
-		return nil
+// checkPinned compares a package with InstallOptions.Pin.
+func checkPinned(name string, pin, got LockEntry) error {
+	if err := pin.Check(got); err != nil {
+		return fmt.Errorf("%s does not match the shared plugins.lock: %w: refusing", name, err)
 	}
-	if e.ManifestSHA256 != mSum || e.BinarySHA256 != bSum {
-		return fmt.Errorf("%s %s does not match the hashes pinned in plugins.lock (manifest %s, binary %s): refusing; "+
-			"if the new files are legitimate, remove the entry with `vigie plugin remove %s` first",
-			m.Name, m.Version, short(e.ManifestSHA256), short(e.BinarySHA256), m.Name)
+	if pin.Signed && !got.Signed {
+		return fmt.Errorf("%w: the shared plugins.lock says %s %s is signed by %s, but it is not signed", ErrSignature, name, pin.Version, pin.SignedBy)
 	}
 	return nil
 }
@@ -787,11 +887,7 @@ func (s *fsStore) Update(ctx context.Context, name, ver string, consent func(*ma
 	req := install.Request{Source: src}
 	if cur.Signed {
 		// The update must be signed by the same repository.
-		if o, r, ok := install.RepoFromIdentity(cur.SignedBy); ok {
-			if so, sr, derived := src.GitHubRepo(); !derived || !strings.EqualFold(so+"/"+sr, o+"/"+r) {
-				req.Signer = "github.com/" + o + "/" + r
-			}
-		}
+		req.Signer = signerOf(src, cur.SignedBy)
 	}
 	dir, cleanup, err := s.stagingDir()
 	if err != nil {
@@ -855,23 +951,11 @@ func (s *fsStore) Update(ctx context.Context, name, ver string, consent func(*ma
 		if !has || e.Version != cur.Version || e.ManifestSHA256 != cur.ManifestSHA256 {
 			return false, fmt.Errorf("%s changed during the update: retry", name)
 		}
-		dest := filepath.Join(s.root, name, m.Version)
-		var trash string
-		if _, err := os.Lstat(dest); err == nil {
-			trash = dest + ".old-" + fmt.Sprint(s.now().UnixNano())
-			if err := os.Rename(dest, trash); err != nil {
-				return false, err
-			}
+		sw, err := s.swap(pkg.Dir, filepath.Join(s.root, name, m.Version))
+		if err != nil {
+			return false, err
 		}
-		if err := os.Rename(pkg.Dir, dest); err != nil {
-			if trash != "" {
-				_ = os.Rename(trash, dest)
-			}
-			return false, fmt.Errorf("install %s: %w", dest, err)
-		}
-		if trash != "" {
-			_ = os.RemoveAll(trash)
-		}
+		sw.done()
 		if old := filepath.Join(s.root, name, cur.Version); cur.Version != m.Version {
 			_ = os.RemoveAll(old)
 		}
@@ -880,7 +964,8 @@ func (s *fsStore) Update(ctx context.Context, name, ver string, consent func(*ma
 		}
 		e.Version = m.Version
 		e.Source = pkg.Source.String()
-		e.ManifestSHA256, e.BinarySHA256 = mSum, bSum
+		e.ManifestSHA256, e.BinarySHA256, e.Platform = mSum, bSum, s.platform(m)
+		e.ReleaseSHA256 = strings.TrimPrefix(pkg.Digest, "sha256:")
 		e.Granted = canonicalPerms(m.Permissions)
 		e.Signed, e.SignedBy = v.Signed, v.Identity
 		e.InstalledAt = s.now()

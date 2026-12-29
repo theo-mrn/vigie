@@ -21,6 +21,8 @@ func TestParseSource(t *testing.T) {
 	}{
 		{"github.com/acme/vigie-argo@v1.2.0", "github.com/acme/vigie-argo@v1.2.0", KindGitHub},
 		{"https://github.com/acme/vigie-argo", "github.com/acme/vigie-argo", KindGitHub},
+		{"github.com/acme/plugins/helm@v1.2.0", "github.com/acme/plugins/helm@v1.2.0", KindGitHub},
+		{"github.com/acme/plugins/helm", "github.com/acme/plugins/helm", KindGitHub},
 		{"github.com/acme/vigie-argo.git@v1.0.0-rc.1", "github.com/acme/vigie-argo@v1.0.0-rc.1", KindGitHub},
 		{"oci://ghcr.io/acme/vigie-argo:1.2.0", "oci://ghcr.io/acme/vigie-argo:1.2.0", KindOCI},
 		{"oci://ghcr.io/acme/vigie-argo", "oci://ghcr.io/acme/vigie-argo:latest", KindOCI},
@@ -42,7 +44,7 @@ func TestParseSource(t *testing.T) {
 			t.Errorf("%s: round trip %v %v", tc.in, back, err)
 		}
 	}
-	for _, bad := range []string{"", "acme/vigie", "github.com/acme", "github.com/../x", "github.com/a/b@bad/tag",
+	for _, bad := range []string{"", "acme/vigie", "github.com/acme", "github.com/../x", "github.com/a/b/c/d", "github.com/a/b/Bad_Name", "github.com/a/b/../c", "github.com/a/b@bad/tag",
 		"oci://ghcr.io/ACME/x:1", "oci://ghcr.io/a/b@sha256:short", "oci://ghcr.io", "http://example.com/x"} {
 		if _, err := ParseSource(bad); err == nil {
 			t.Errorf("accepted %q", bad)

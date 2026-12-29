@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/theo-mrn/vigie/pkg/sdk/manifest"
 )
 
 // Kind is the kind of a plugin source.
@@ -20,7 +22,7 @@ type Kind int
 
 // Source kinds.
 const (
-	KindGitHub Kind = iota + 1 // github.com/owner/repo[@tag]
+	KindGitHub Kind = iota + 1 // github.com/owner/repo[/plugin][@tag]
 	KindOCI                    // oci://registry/repository[:tag|@sha256:…]
 	KindDir                    // local directory
 )
@@ -44,6 +46,10 @@ type Source struct {
 	Kind Kind
 	// GitHub: repository and release tag ("" = latest release).
 	Owner, Repo, Tag string
+	// Plugin selects one plugin of a repository holding several, whose
+	// release tags are "<plugin>/vX.Y.Z" (Tag holds only "vX.Y.Z"). "" for
+	// a repository with a single plugin.
+	Plugin string
 	// OCI: registry host[:port], repository path and reference (a tag, or
 	// a digest "sha256:<hex>").
 	Registry, Repository, Reference string
@@ -55,6 +61,7 @@ var (
 	ghOwnerRE = regexp.MustCompile(`^[A-Za-z0-9](-?[A-Za-z0-9]){0,38}$`)
 	ghRepoRE  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 	ghTagRE   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+-]{0,127}$`)
+	pluginRE  = regexp.MustCompile(manifest.NamePattern)
 	// OCI distribution spec grammar.
 	ociRegistryRE = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$`)
 	ociRepoRE     = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$`)
@@ -69,6 +76,7 @@ var ErrUnknownSource = errors.New("unknown plugin source")
 // ParseSource parses a plugin source:
 //
 //	github.com/owner/repo@v1.2.0     GitHub release (latest release without @tag)
+//	github.com/owner/repo/name@v1.2.0  release name/v1.2.0 of a repository with several plugins
 //	oci://ghcr.io/owner/repo:1.2.0   OCI artifact (tag "latest" when absent, or @sha256:…)
 //	./dir, /abs/dir, ~/dir, dir:/abs local directory
 func ParseSource(s string) (Source, error) {
@@ -98,13 +106,17 @@ func parseGitHub(s string) (Source, error) {
 	repoPart, tag, hasTag := strings.Cut(s, "@")
 	repoPart = strings.TrimSuffix(strings.TrimSuffix(repoPart, "/"), ".git")
 	owner, repo, ok := strings.Cut(repoPart, "/")
+	repo, plugin, several := strings.Cut(repo, "/")
+	if several && !pluginRE.MatchString(plugin) {
+		return Source{}, fmt.Errorf("invalid plugin name %q in %q: want github.com/owner/repo/plugin@vX.Y.Z", plugin, "github.com/"+s)
+	}
 	if !ok || !ghOwnerRE.MatchString(owner) || !ghRepoRE.MatchString(repo) || repo == "." || repo == ".." {
 		return Source{}, fmt.Errorf("invalid GitHub source %q: want github.com/owner/repo@vX.Y.Z", "github.com/"+s)
 	}
 	if hasTag && !ghTagRE.MatchString(tag) {
 		return Source{}, fmt.Errorf("invalid release tag %q", tag)
 	}
-	return Source{Kind: KindGitHub, Owner: owner, Repo: repo, Tag: tag}, nil
+	return Source{Kind: KindGitHub, Owner: owner, Repo: repo, Plugin: plugin, Tag: tag}, nil
 }
 
 func parseOCI(s string) (Source, error) {
@@ -152,6 +164,9 @@ func (s Source) String() string {
 	switch s.Kind {
 	case KindGitHub:
 		out := "github.com/" + s.Owner + "/" + s.Repo
+		if s.Plugin != "" {
+			out += "/" + s.Plugin
+		}
 		if s.Tag != "" {
 			out += "@" + s.Tag
 		}
@@ -167,6 +182,21 @@ func (s Source) String() string {
 	default:
 		return ""
 	}
+}
+
+// SameOrigin reports whether two sources are versions of the same plugin
+// from the same place.
+func (s Source) SameOrigin(o Source) bool {
+	return s.Kind == o.Kind && strings.EqualFold(s.Owner+"/"+s.Repo, o.Owner+"/"+o.Repo) && s.Plugin == o.Plugin &&
+		s.Registry == o.Registry && s.Repository == o.Repository && s.Path == o.Path
+}
+
+// releaseTag is the git tag of a GitHub source ("" = latest).
+func (s Source) releaseTag() string {
+	if s.Plugin == "" || s.Tag == "" {
+		return s.Tag
+	}
+	return s.Plugin + "/" + s.Tag
 }
 
 // AtVersion returns the source pointing at another version: the release

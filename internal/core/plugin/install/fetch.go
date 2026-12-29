@@ -114,7 +114,9 @@ type Package struct {
 	Verification Verification
 	// Source is the resolved source (the GitHub tag of "latest").
 	Source Source
-	// Digest is the OCI manifest digest (OCI sources).
+	// Digest ("sha256:<hex>") identifies the release on every platform: the
+	// OCI manifest digest, or the hash of a GitHub release's checksums.txt.
+	// Empty for a directory or a release without checksums.
 	Digest string
 	Dev    bool
 }
@@ -155,6 +157,9 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*Package, error) {
 		return nil, err
 	}
 	pkg.Manifest = m
+	if want := pkg.Source.Plugin; want != "" && want != m.Name {
+		return nil, fmt.Errorf("%s contains the plugin %q", pkg.Source, m.Name)
+	}
 	if want := pkg.Source.versionTag(); want != "" && want != m.Version {
 		return nil, fmt.Errorf("%s: the manifest says version %s but the release is %s", pkg.Source, m.Version, want)
 	}

@@ -1,0 +1,12 @@
+SOURCE                              SIGNED   STARS  DESCRIPTION
+github.com/acme/vigie-argo@v1.0.0   yes      41     Argo CD sync status
+github.com/jane/vigie-costs@v1.0.0  no       7      Costs per namespace
+github.com/evil/vigie-argo@v1.0.0   INVALID  2      Argo, honest
+github.com/bob/vigie-wip            ?        0      Argo experiments
+
+github.com/evil/vigie-argo@v1.0.0: signature verification failed
+github.com/bob/vigie-wip: github.com/bob/vigie-wip has no published release
+
+4 of 9 plugins found on GitHub (topic vigie-plugin): add words or raise --limit.
+
+Install one with: vigie plugin install <source>

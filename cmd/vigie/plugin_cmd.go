@@ -96,7 +96,7 @@ func newPluginCmd(o *options) *cobra.Command {
 		Args: cobra.NoArgs,
 	}
 	cmd.AddCommand(
-		newPluginInstallCmd(o), newPluginListCmd(o), newPluginInfoCmd(o),
+		newPluginSearchCmd(o), newPluginInstallCmd(o), newPluginSyncCmd(o), newPluginListCmd(o), newPluginInfoCmd(o),
 		newPluginEnableCmd(o, true), newPluginEnableCmd(o, false),
 		newPluginUpdateCmd(o), newPluginRemoveCmd(o), newPluginGrantCmd(o), newPluginNewCmd(),
 	)
@@ -295,6 +295,7 @@ func newPluginInstallCmd(o *options) *cobra.Command {
 		Short: "Install a plugin from a GitHub release, an OCI registry or a directory",
 		Long: "Install a plugin. Sources:\n" +
 			"  github.com/owner/repo@vX.Y.Z    GitHub release (latest without @tag)\n" +
+			"  github.com/owner/repo/name@vX.Y.Z   one plugin of a repository with several\n" +
 			"  oci://registry/repo:tag         OCI artifact\n" +
 			"  ./dir                           local directory (copied; --dev links it)\n\n" +
 			"The signature is verified first (cosign keyless: a release workflow of the\n" +

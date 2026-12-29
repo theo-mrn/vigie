@@ -86,7 +86,7 @@ func parseLock(path string, data []byte) (Lock, error) {
 				problems = append(problems, fmt.Sprintf("%s: invalid version %q", name, e.Version))
 			}
 		}
-		for _, h := range []string{e.ManifestSHA256, e.BinarySHA256} {
+		for _, h := range []string{e.ManifestSHA256, e.BinarySHA256, e.ReleaseSHA256} {
 			if h != "" && !validSHA256(h) {
 				problems = append(problems, fmt.Sprintf("%s: invalid sha256 %q", name, h))
 			}
@@ -98,6 +98,40 @@ func parseLock(path string, data []byte) (Lock, error) {
 		return l, &LockError{Path: path, Err: errors.New(strings.Join(problems, "; "))}
 	}
 	return l, nil
+}
+
+// ReadLockFile reads the plugins.lock of a team. Unlike the user's own
+// lock, the file must exist.
+func ReadLockFile(path string) (Lock, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Lock{}, err
+	}
+	return parseLock(path, data)
+}
+
+// Check reports why got, an entry describing actual files, is not what e
+// pins: the version and the manifest must be the same, and so must the
+// binary. When the two entries are for different platforms the binaries
+// differ legitimately: they must then come from the same release.
+func (e LockEntry) Check(got LockEntry) error {
+	switch {
+	case e.ManifestSHA256 == "":
+		return errors.New("the lock entry has no hash: install the plugin once and share the resulting plugins.lock")
+	case e.Version != got.Version:
+		return fmt.Errorf("version %s, want %s", got.Version, e.Version)
+	case e.ManifestSHA256 != got.ManifestSHA256:
+		return fmt.Errorf("the manifest differs (sha256 %s, want %s)", short(got.ManifestSHA256), short(e.ManifestSHA256))
+	case e.BinarySHA256 == got.BinarySHA256:
+		return nil
+	case e.Platform == "" || got.Platform == "" || e.Platform == got.Platform:
+		return fmt.Errorf("the binary differs (sha256 %s, want %s)", short(got.BinarySHA256), short(e.BinarySHA256))
+	case e.ReleaseSHA256 == "" || got.ReleaseSHA256 == "":
+		return fmt.Errorf("the binary is pinned for %s only, and the release has no checksums.txt to check the one for %s", e.Platform, got.Platform)
+	case e.ReleaseSHA256 != got.ReleaseSHA256:
+		return fmt.Errorf("the release was published again with other files (sha256 %s, want %s)", short(got.ReleaseSHA256), short(e.ReleaseSHA256))
+	}
+	return nil
 }
 
 func validSHA256(s string) bool {

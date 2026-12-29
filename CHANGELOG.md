@@ -28,6 +28,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Plugins, écritures** : une action de plugin qui change plusieurs objets se confirme une seule fois, sur le diff de chacun ; toute écriture qui diffère de l'aperçu redemande confirmation. Nouvelles options : lecture directe de l'API server (`live`), écriture du statut (`subresource`), liste sans le contenu (`metadataOnly`).
 - **Plugins, protocole (suite)** : réglages des plugins dans `config.yaml` (`plugins.settings`), logs d'un conteneur (`k8s/logs`), GET vers un pod ou un service par l'API server (`k8s/proxy`), objets réduits aux champs utiles (`fields`, sur `k8s/list`, les colonnes et les règles), onglets de détail rafraîchis tant qu'ils sont affichés (`refreshSeconds`).
 - **Plugins à la demande** : un plugin qui déclare `activation.onDemand` s'arrête entre deux usages. Les plugins se réveillent l'un après l'autre.
+- **Plugins en équipe** : `vigie plugin sync` installe et vérifie les plugins d'un `plugins.lock` partagé, quel que soit le système ; `vigie plugin search` cherche sur GitHub ou dans l'index de l'équipe (`plugins.index`) avec l'état des signatures ; un dépôt peut contenir plusieurs plugins.
 - **SDK** : `github.com/theo-mrn/vigie/pkg/sdk` est un module Go à part, versionné par les tags `pkg/sdk/vX.Y.Z`.
 
 ### Corrigé
