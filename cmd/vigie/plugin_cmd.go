@@ -96,7 +96,7 @@ func newPluginCmd(o *options) *cobra.Command {
 		Args: cobra.NoArgs,
 	}
 	cmd.AddCommand(
-		newPluginInstallCmd(o), newPluginListCmd(o), newPluginInfoCmd(o),
+		newPluginSearchCmd(o), newPluginInstallCmd(o), newPluginSyncCmd(o), newPluginListCmd(o), newPluginInfoCmd(o),
 		newPluginEnableCmd(o, true), newPluginEnableCmd(o, false),
 		newPluginUpdateCmd(o), newPluginRemoveCmd(o), newPluginGrantCmd(o), newPluginNewCmd(),
 	)
@@ -166,6 +166,7 @@ func contributionSummary(m *manifest.Manifest) string {
 	add(len(c.DetailTabs), "detail tab")
 	add(len(c.Rules), "security rule")
 	add(len(c.FindingsProviders), "findings provider")
+	add(len(c.ProblemDetectors), "problem detector")
 	add(len(c.Commands), "command")
 	add(len(c.Views), "view")
 	add(len(c.StatusSegments), "status segment")
@@ -217,9 +218,14 @@ your RBAC, previews and audit for writes), not what the process does on its
 own. Signature and permissions are a matter of trust.
 `
 
+const sandboxNote = `Note: wasm plugins run in a sandbox inside Vigie: the permissions above are
+all they can do. No other file, no network connection of their own, no
+process, no kubeconfig.
+`
+
 func writeHonesty(w io.Writer, m *manifest.Manifest) {
 	if m.Runtime.Type == manifest.RuntimeWASM {
-		_, _ = fmt.Fprintln(w, "Note: WASM plugins run in a sandbox: permissions are enforced by the runtime.")
+		_, _ = fmt.Fprint(w, sandboxNote)
 		return
 	}
 	_, _ = fmt.Fprintf(w, honestyNote, m.Runtime.Type)
@@ -289,6 +295,7 @@ func newPluginInstallCmd(o *options) *cobra.Command {
 		Short: "Install a plugin from a GitHub release, an OCI registry or a directory",
 		Long: "Install a plugin. Sources:\n" +
 			"  github.com/owner/repo@vX.Y.Z    GitHub release (latest without @tag)\n" +
+			"  github.com/owner/repo/name@vX.Y.Z   one plugin of a repository with several\n" +
 			"  oci://registry/repo:tag         OCI artifact\n" +
 			"  ./dir                           local directory (copied; --dev links it)\n\n" +
 			"The signature is verified first (cosign keyless: a release workflow of the\n" +
@@ -530,6 +537,16 @@ func newPluginInfoCmd(o *options) *cobra.Command {
 	}
 }
 
+// targetsOf lists what an action or a tab applies to: kinds, then rows of
+// the plugin's views.
+func targetsOf(kinds, views []string) string {
+	out := slices.Clone(kinds)
+	for _, v := range views {
+		out = append(out, "rows of "+v)
+	}
+	return strings.Join(out, ", ")
+}
+
 func writeContributions(w io.Writer, m *manifest.Manifest) {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	c := m.Contributes
@@ -543,16 +560,19 @@ func writeContributions(w io.Writer, m *manifest.Manifest) {
 		} else if x.Writes {
 			flags = " [writes]"
 		}
-		_, _ = fmt.Fprintf(tw, "  action\t%s\t%s (%s)%s\n", x.ID, x.Title, strings.Join(x.Kinds, ", "), flags)
+		_, _ = fmt.Fprintf(tw, "  action\t%s\t%s (%s)%s\n", x.ID, x.Title, targetsOf(x.Kinds, x.Views), flags)
 	}
 	for _, x := range c.DetailTabs {
-		_, _ = fmt.Fprintf(tw, "  detail tab\t%s\t%s (%s)\n", x.ID, x.Title, strings.Join(x.Kinds, ", "))
+		_, _ = fmt.Fprintf(tw, "  detail tab\t%s\t%s (%s)\n", x.ID, x.Title, targetsOf(x.Kinds, x.Views))
 	}
 	for _, x := range c.Rules {
 		_, _ = fmt.Fprintf(tw, "  rule\t%s\t%s [%s]\n", x.ID, x.Title, x.Severity)
 	}
 	for _, x := range c.FindingsProviders {
 		_, _ = fmt.Fprintf(tw, "  findings\t%s\t%s\n", x.ID, x.Title)
+	}
+	for _, x := range c.ProblemDetectors {
+		_, _ = fmt.Fprintf(tw, "  problems\t%s\t%s\n", x.ID, x.Title)
 	}
 	for _, x := range c.Commands {
 		_, _ = fmt.Fprintf(tw, "  command\t%s\t%s\n", x.ID, x.Title)
@@ -792,7 +812,7 @@ func newPluginGrantCmd(o *options) *cobra.Command {
 
 func newPluginNewCmd() *cobra.Command {
 	var (
-		dir, module, replace string
+		dir, module, replace, rt string
 	)
 	cmd := &cobra.Command{
 		Use:   "new <name>",
@@ -809,7 +829,7 @@ func newPluginNewCmd() *cobra.Command {
 			if dir == "" {
 				dir = args[0]
 			}
-			files, err := scaffold.Generate(scaffold.Options{Name: args[0], Dir: dir, Module: module, SDKVersion: sdk, Replace: replace})
+			files, err := scaffold.Generate(scaffold.Options{Name: args[0], Dir: dir, Module: module, SDKVersion: sdk, Replace: replace, Runtime: rt})
 			if err != nil {
 				return err
 			}
@@ -827,6 +847,7 @@ func newPluginNewCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&dir, "dir", "", "output directory (default: ./<name>)")
 	cmd.Flags().StringVar(&module, "module", "", "Go module path (default: github.com/your-org/vigie-<name>)")
+	cmd.Flags().StringVar(&rt, "runtime", manifest.RuntimeRPC, "rpc: a native process; wasm: a sandboxed module, one file for every platform")
 	cmd.Flags().StringVar(&replace, "sdk-replace", "", "use a local Vigie checkout for the SDK (replace directive)")
 	return cmd
 }

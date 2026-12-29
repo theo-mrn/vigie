@@ -52,6 +52,9 @@ type tableSpec struct {
 	enter func(v *TableView, row render.Row) tea.Cmd
 	// selection maps the selected row to a selection (security line).
 	selection func(v *TableView, row render.Row) Selection
+	// detail, when set, shows a detail panel for the rows it returns a
+	// target for (beside the table, or under it when the view is narrow).
+	detail func(v *TableView, row render.Row) (Target, bool)
 	// query, when set, is an always-available input above the table ("verb
 	// resource [namespace]"); submit runs on enter.
 	query  *queryInput
@@ -77,6 +80,11 @@ type TableView struct {
 	query     input.Model
 	querying  bool
 	state     any // view-specific state
+
+	panel      *DetailPanel // nil until a row has details
+	panelShown bool         // the panel has a target
+	panelFocus bool
+	panelBox   rect
 }
 
 func newTableView(env *Env, spec tableSpec) *TableView {
@@ -101,10 +109,74 @@ func (v *TableView) Title() string { return v.spec.title }
 func (v *TableView) Table() *table.Model { return &v.table }
 
 // Capturing implements View.
-func (v *TableView) Capturing() bool { return v.filtering || v.querying }
+func (v *TableView) Capturing() bool {
+	return v.filtering || v.querying || (v.panelFocus && v.panel.Capturing())
+}
+
+// Suspend is called when another view is pushed on top.
+func (v *TableView) Suspend() {
+	if v.panel != nil {
+		v.panel.Suspend()
+	}
+}
+
+// Resume is called when the view is on top again.
+func (v *TableView) Resume() tea.Cmd {
+	if v.panel != nil && v.panelShown {
+		return v.panel.Resume()
+	}
+	return nil
+}
+
+// syncPanel points the detail panel at the selected row.
+func (v *TableView) syncPanel() tea.Cmd {
+	if v.spec.detail == nil {
+		return nil
+	}
+	tg, shown := Target{}, false
+	if r, ok := v.table.Selected(); ok {
+		tg, shown = v.spec.detail(v, r)
+	}
+	v.panelShown = shown
+	if !shown {
+		v.panelFocus = false
+		if v.panel == nil {
+			return nil
+		}
+		return v.panel.SetTarget(Target{})
+	}
+	if v.panel == nil {
+		v.panel = NewDetailPanel(v.env)
+		if ts := v.env.Tabs.For(v.env, tg); len(ts) > 1 {
+			v.panel.active = ts[len(ts)-1].ID()
+			for _, t := range ts { // the contributed tab: the row is already on screen
+				if !t.Source().IsBuiltin() {
+					v.panel.active = t.ID()
+					break
+				}
+			}
+		}
+	}
+	return v.panel.SetTarget(tg)
+}
+
+// panelVisible reports whether the detail panel is drawn.
+func (v *TableView) panelVisible() bool { return v.panelShown && !v.env.Layout.Collapsed }
+
+// focusPanel shows the detail panel, if any, and gives it the keyboard.
+func (v *TableView) focusPanel() tea.Cmd {
+	if !v.panelShown {
+		return nil
+	}
+	v.env.Layout.Collapsed = false
+	v.panelFocus = true
+	return nil
+}
 
 // Busy implements View.
-func (v *TableView) Busy() bool { return v.data.loading }
+func (v *TableView) Busy() bool {
+	return v.data.loading || (v.panel != nil && v.panelVisible() && v.panel.Busy())
+}
 
 // Selection implements View.
 func (v *TableView) Selection() Selection {
@@ -129,7 +201,13 @@ func (v *TableView) Close() {
 	if v.spec.closer != nil {
 		v.spec.closer(v)
 	}
+	if v.panel != nil {
+		v.panel.Close()
+	}
 }
+
+// ClearMarks unmarks every row (after a bulk action).
+func (v *TableView) ClearMarks() { v.table.ClearMarks() }
 
 func (v *TableView) reload() {
 	if v.spec.load == nil {
@@ -146,21 +224,36 @@ func (v *TableView) reload() {
 
 // Update implements View.
 func (v *TableView) Update(msg tea.Msg) (View, tea.Cmd) {
+	cmd := v.update(msg)
+	if v.spec.detail == nil {
+		return v, cmd
+	}
+	// Any message may change the rows or the selection.
+	cmds := []tea.Cmd{cmd, v.syncPanel()}
+	if v.panel != nil {
+		switch msg.(type) {
+		case tea.KeyPressMsg, tea.MouseMsg, tea.PasteMsg:
+		default:
+			cmds = append(cmds, v.panel.Update(msg))
+		}
+	}
+	return v, tea.Batch(cmds...)
+}
+
+func (v *TableView) update(msg tea.Msg) tea.Cmd {
 	switch m := msg.(type) {
 	case TickMsg:
 		if v.spec.onTick {
 			v.reload()
 		}
 	case tea.KeyPressMsg:
-		cmd := v.handleKey(m)
-		return v, cmd
+		return v.handleKey(m)
 	case tea.MouseMsg:
-		if v.table.HandleMouse(m, m.Mouse().Y-1-len(v.data.header)-v.inputLines()) {
-			return v, nil
-		}
-		return v, nil
+		return v.handleMouse(m)
 	case tea.PasteMsg:
 		switch {
+		case v.panelFocus && v.panel.Capturing():
+			return v.panel.Update(m)
 		case v.querying:
 			v.query.Update(m)
 		case v.filtering:
@@ -168,13 +261,28 @@ func (v *TableView) Update(msg tea.Msg) (View, tea.Cmd) {
 				v.table.SetFilter(v.filter.Value())
 			}
 		}
-		return v, nil
+		return nil
 	}
 	if v.spec.update != nil {
-		cmd := v.spec.update(v, msg)
-		return v, cmd
+		return v.spec.update(v, msg)
 	}
-	return v, nil
+	return nil
+}
+
+func (v *TableView) handleMouse(m tea.MouseMsg) tea.Cmd {
+	ms := m.Mouse()
+	_, click := m.(tea.MouseClickMsg)
+	if v.panelVisible() && v.panelBox.contains(ms.X, ms.Y) {
+		if click {
+			v.panelFocus = true
+		}
+		return v.panel.HandleMouse(relMouse(m, v.panelBox))
+	}
+	if click {
+		v.panelFocus = false
+	}
+	v.table.HandleMouse(m, ms.Y-1-len(v.data.header)-v.inputLines())
+	return nil
 }
 
 func (v *TableView) inputLines() int {
@@ -231,6 +339,36 @@ func (v *TableView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	}
+	if v.panelShown {
+		switch {
+		case v.panelFocus && v.panel.Capturing():
+			_, cmd := v.panel.HandleKey(msg)
+			return cmd
+		case key.Matches(msg, km.NextPanel):
+			if v.panelFocus {
+				v.panelFocus = false
+				return nil
+			}
+			return v.focusPanel()
+		case key.Matches(msg, km.Collapse):
+			v.env.Layout.Collapsed = !v.env.Layout.Collapsed
+			v.panelFocus = v.panelFocus && !v.env.Layout.Collapsed
+			return nil
+		case v.panelFocus:
+			if ok, cmd := v.panel.HandleKey(msg); ok {
+				return cmd
+			}
+			if key.Matches(msg, km.Back) {
+				v.panelFocus = false
+				return nil
+			}
+			return v.actionKey(msg)
+		case key.Matches(msg, km.PrevTab):
+			return v.panel.StepTab(-1)
+		case key.Matches(msg, km.NextTab):
+			return v.panel.StepTab(1)
+		}
+	}
 	if v.spec.keys != nil {
 		if ok, cmd := v.spec.keys(v, msg); ok {
 			return cmd
@@ -255,10 +393,29 @@ func (v *TableView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 			v.table.SetFilter("")
 			return nil
 		}
+		if v.table.MarkedCount() > 0 {
+			v.table.ClearMarks()
+			return nil
+		}
 		return msgs.Cmd(msgs.Pop{})
 	}
-	v.table.HandleKey(msg, km)
-	return nil
+	if v.table.HandleKey(msg, km) {
+		return nil
+	}
+	return v.actionKey(msg)
+}
+
+// actionKey runs the action of the selection bound to a key.
+func (v *TableView) actionKey(msg tea.KeyPressMsg) tea.Cmd {
+	sel := v.Selection()
+	if !sel.HasKind || len(sel.Refs) == 0 {
+		return nil
+	}
+	d, ok := v.env.Keys.MatchAction(msg, v.env.Engine.Actions(sel.Kind))
+	if !ok {
+		return nil
+	}
+	return msgs.Cmd(msgs.RunAction{Action: d})
 }
 
 // KeyHelp implements View.
@@ -277,6 +434,9 @@ func (v *TableView) KeyHelp() []key.Binding {
 			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear")),
 		}
 	}
+	if v.panelFocus && v.panelVisible() {
+		return v.panel.KeyHelp()
+	}
 	var out []key.Binding
 	if v.spec.help != nil {
 		out = append(out, v.spec.help(v)...)
@@ -292,6 +452,23 @@ func (v *TableView) View(w, h int) string {
 	if w <= 0 || h <= 0 {
 		return ""
 	}
+	v.panelBox = rect{}
+	if !v.panelVisible() {
+		return v.tableBox(w, h)
+	}
+	lay := &v.env.Layout
+	if lay.Stacked(w, h) {
+		top := lay.ListHeight(h)
+		v.panelBox = rect{y: top, w: w, h: h - top}
+		return v.tableBox(w, top) + "\n" + v.panel.View(w, h-top, v.panelFocus && !v.env.Blurred, panel.GripNone)
+	}
+	left := lay.ListWidth(w)
+	v.panelBox = rect{x: left, w: w - left, h: h}
+	return joinH(v.tableBox(left, h), v.panel.View(w-left, h, v.panelFocus && !v.env.Blurred, panel.GripNone))
+}
+
+// tableBox renders the bordered table.
+func (v *TableView) tableBox(w, h int) string {
 	th := v.env.Theme
 	s := &th.S
 	iw, ih := panel.Inner(w, h)
@@ -305,6 +482,9 @@ func (v *TableView) View(w, h int) string {
 	}
 	if f := v.table.Filter(); f != "" && !v.filtering {
 		title += s.Muted.Render(" "+th.Icons.Dot+" ") + s.Accent.Render(th.Icons.Filter+" "+f)
+	}
+	if n := v.table.MarkedCount(); n > 0 {
+		title += s.Muted.Render(" "+th.Icons.Dot+" ") + s.Marked.Render(fmt.Sprintf("%s %d marked", th.Icons.Marked, n))
 	}
 	if v.spec.badge != "" {
 		title += "  " + s.Badge.Render(v.spec.badge)
@@ -331,17 +511,17 @@ func (v *TableView) View(w, h int) string {
 	rest := max(1, ih-len(lines))
 	switch {
 	case v.data.err != nil:
-		lines = append(lines, stateMessage(v.env, iw, rest, s.Danger.Render(th.Icons.Error+" "+errHeadline(v.data.err)), v.data.err.Error(), ""))
+		lines = append(lines, stateMessage(v.env, iw, rest, s.Danger.Render(th.Icons.Error+" "+errHeadline(v.data.err)), errText(v.data.err), ""))
 	case v.data.loading && len(v.data.rows) == 0:
 		lines = append(lines, stateMessage(v.env, iw, rest, s.Accent.Render(v.env.SpinnerFrame())+" "+s.Muted.Render("Loading…"), "", ""))
 	default:
 		v.table.SetSize(iw, rest)
-		v.table.SetFocused(!v.querying)
+		v.table.SetFocused(!v.querying && !v.panelFocus)
 		lines = append(lines, v.table.View())
 	}
 	return panel.Render(th, panel.Box{
 		Width: w, Height: h, Title: title, Right: v.data.right, Footer: footer, FooterLeft: footerLeft,
-		Focused: true, Body: strings.Join(lines, "\n"),
+		Focused: !v.panelFocus, Body: strings.Join(lines, "\n"),
 	})
 }
 
@@ -351,6 +531,11 @@ func errHeadline(err error) string {
 		return strings.TrimSpace(msg[:i])
 	}
 	return "Error"
+}
+
+// errText is the error below its headline.
+func errText(err error) string {
+	return strings.TrimSpace(strings.TrimPrefix(err.Error(), errHeadline(err)+":"))
 }
 
 // stateMessage renders a centered state message w×h.

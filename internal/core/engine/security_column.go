@@ -162,7 +162,7 @@ func (d *secDecorator) cellLocked(uid types.UID, rv string, obj runtime.Object) 
 	}
 	ent := d.ss.entries[uid]
 	if uid != "" && ent != nil && ent.rv == rv {
-		if ent.epoch != d.epoch || ent.gen != d.gen {
+		if ent.stale || ent.epoch != d.epoch || ent.gen != d.gen {
 			d.enqueueLocked(uid, obj) // refresh, showing the previous badge meanwhile
 		}
 		return ent.cell, ent.ver

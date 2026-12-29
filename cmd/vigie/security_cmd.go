@@ -185,6 +185,7 @@ func runSecurityWithEngine(ctx context.Context, out io.Writer, eng engine.Engine
 }
 
 func waitSecurity(ctx context.Context, eng engine.Engine, ns string, timeout time.Duration) engine.SecurityReport {
+	eng.SetNamespace(ns)
 	deadline := time.Now().Add(timeout)
 	for {
 		rep := eng.SecurityOverview(ns)

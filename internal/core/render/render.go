@@ -149,6 +149,8 @@ func (r Row) Ref(k resource.Kind) resource.Ref {
 // Details is the content of the right-hand panel for one object.
 type Details struct {
 	Sections []Section
+	// RefreshAfter > 0 asks to render again after that delay while shown.
+	RefreshAfter time.Duration
 }
 
 // Section is a titled group of fields ("Metadata", "Containers", "Conditions").

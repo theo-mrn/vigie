@@ -9,6 +9,7 @@ import (
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/contrib"
 	"github.com/theo-mrn/vigie/internal/core/render"
+	"github.com/theo-mrn/vigie/internal/core/resource"
 	"github.com/theo-mrn/vigie/internal/core/security"
 	"github.com/theo-mrn/vigie/pkg/sdk/manifest"
 )
@@ -46,6 +47,7 @@ func (c ColumnInfo) Column() render.Column {
 type TabInfo struct {
 	ID, Plugin, Title string
 	Kinds             []string
+	Views             []string // views whose rows it is shown for
 }
 
 // CommandInfo is an accepted plugin palette command.
@@ -84,11 +86,25 @@ type contribSet struct {
 	actions   map[string]*pluginAction
 	rules     []ruleInfo
 	providers []providerInfo
+	detectors []DetectorInfo
 	tabs      []TabInfo
 	commands  []CommandInfo
 	views     []ViewInfo
 	segments  []SegmentInfo
 	active    map[string]bool // active plugins
+	// activation holds the kinds plugins need in a cluster (none: always).
+	activation map[string][]string
+	// onDemand holds the plugins that are stopped after each use.
+	onDemand map[string]bool
+}
+
+// ttl is how long what a plugin answered in the background is served, given
+// what it is for a plugin that keeps running.
+func (s *contribSet) ttl(plugin string, d time.Duration) time.Duration {
+	if s.onDemand[plugin] {
+		return max(d, onDemandTTL)
+	}
+	return d
 }
 
 // claims tracks contribution IDs taken during a rebuild.
@@ -122,6 +138,18 @@ func (m *Manager) rebuild() {
 			continue
 		}
 		set.active[name] = true
+		if kinds := e.manifest.Activation.Kinds; len(kinds) > 0 {
+			if set.activation == nil {
+				set.activation = map[string][]string{}
+			}
+			set.activation[name] = kinds
+		}
+		if e.manifest.Activation.OnDemand {
+			if set.onDemand == nil {
+				set.onDemand = map[string]bool{}
+			}
+			set.onDemand[name] = true
+		}
 		warn := func(typ, id, why string) {
 			e.warnings = append(e.warnings, fmt.Sprintf("%s %q refused: %s", singular(typ), id, why))
 		}
@@ -162,9 +190,14 @@ func (m *Manager) rebuild() {
 				set.providers = append(set.providers, providerInfo{plugin: name, def: p})
 			}
 		}
+		for _, d := range c.ProblemDetectors {
+			if accept(ContribProblemDetectors, "", d.ID) {
+				set.detectors = append(set.detectors, DetectorInfo{ID: d.ID, Plugin: name, Title: d.Title})
+			}
+		}
 		for _, t := range c.DetailTabs {
 			if accept(ContribDetailTabs, "", t.ID) {
-				set.tabs = append(set.tabs, TabInfo{ID: t.ID, Plugin: name, Title: t.Title, Kinds: slices.Clone(t.Kinds)})
+				set.tabs = append(set.tabs, TabInfo{ID: t.ID, Plugin: name, Title: t.Title, Kinds: slices.Clone(t.Kinds), Views: slices.Clone(t.Views)})
 			}
 		}
 		for _, cmd := range c.Commands {
@@ -224,11 +257,18 @@ func (m *Manager) rebuild() {
 		}
 	}
 	for name := range prev.active {
-		if !set.active[name] {
-			m.columns.dropPlugin(name)
-			m.checks.dropPlugin(name)
-			m.providers.dropPlugin(name)
-			m.segments.dropPlugin(name)
+		if set.active[name] {
+			continue
+		}
+		m.columns.dropPlugin(name)
+		m.checks.dropPlugin(name)
+		m.providers.dropPlugin(name)
+		m.segments.dropPlugin(name)
+		m.problems.dropPlugin(name)
+	}
+	for _, v := range prev.views {
+		if !slices.ContainsFunc(set.views, func(x ViewInfo) bool { return x.ID == v.ID && x.Plugin == v.Plugin }) {
+			m.rows.drop(v.ID)
 		}
 	}
 	b.ContributionsChanged()
@@ -259,6 +299,8 @@ func singular(typ string) string {
 		return "rule"
 	case ContribFindingsProviders:
 		return "findings provider"
+	case ContribProblemDetectors:
+		return "problem detector"
 	case ContribCommands:
 		return "command"
 	case ContribViews:
@@ -304,15 +346,41 @@ func (m *Manager) ColumnKinds() []string {
 	return out
 }
 
-// DetailTabs returns the plugin tabs applicable to a kind.
+// DetailTabs returns the plugin tabs applicable to a kind, or to the rows of
+// a view (resource.ViewRowKind).
 func (m *Manager) DetailTabs(kindID string) []TabInfo {
+	set := m.current()
 	var out []TabInfo
-	for _, t := range m.current().tabs {
-		if appliesTo(t.Kinds, kindID) {
+	for _, t := range set.tabs {
+		if set.targets(t.Plugin, t.Kinds, t.Views, kindID) {
 			out = append(out, t)
 		}
 	}
 	return out
+}
+
+// targets reports whether a contribution of plugin, declared for kinds and
+// for rows of views, applies to a kind ID. Rows only match the views of the
+// same plugin ("*" means every Kubernetes kind, not rows).
+func (s *contribSet) targets(plugin string, kinds, views []string, kindID string) bool {
+	if viewID, ok := resource.ParseViewRowKind(kindID); ok {
+		return slices.Contains(views, viewID) && slices.ContainsFunc(s.views, func(v ViewInfo) bool {
+			return v.ID == viewID && v.Plugin == plugin
+		})
+	}
+	return (len(kinds) > 0 || len(views) == 0) && appliesTo(kinds, kindID)
+}
+
+// rowTargets reports whether a plugin acts on the rows of its view (actions
+// or detail tabs declared for them).
+func (s *contribSet) rowTargets(v ViewInfo) bool {
+	id := resource.ViewRowKind(v.ID).ID()
+	for _, a := range s.actions {
+		if s.targets(a.plugin, a.def.Kinds, a.def.Views, id) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(s.tabs, func(t TabInfo) bool { return s.targets(t.Plugin, t.Kinds, t.Views, id) })
 }
 
 // Commands returns the plugin palette commands.
@@ -360,6 +428,32 @@ func (m *Manager) SecurityFor(contextName string) ([]security.Rule, []security.P
 		provs = append(provs, &providerAdapter{m: m, context: contextName, plugin: p.plugin, def: p.def})
 	}
 	return rules, provs
+}
+
+// Dormant reports whether a plugin is not needed in a context: it declares
+// activation kinds and the cluster serves none of them (one it cannot list
+// counts as not served). Dormant plugins are asked for no column, finding
+// or problem there.
+func (m *Manager) Dormant(plugin, contextName string) bool {
+	kinds := m.current().activation[plugin]
+	if len(kinds) == 0 {
+		return false
+	}
+	m.mu.RLock()
+	b := m.backend
+	m.mu.RUnlock()
+	if b == nil {
+		return false
+	}
+	sess, ok := b.Session(contextName)
+	if !ok {
+		return false
+	}
+	reg := sess.Registry()
+	return !slices.ContainsFunc(kinds, func(id string) bool {
+		k, ok := reg.ByID(id)
+		return id == "*" || ok && k.Can("list")
+	})
 }
 
 func appliesTo(kinds []string, kindID string) bool {

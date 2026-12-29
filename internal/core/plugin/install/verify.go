@@ -87,6 +87,15 @@ func TagRegexp(tag string) string {
 	return `v?` + regexp.QuoteMeta(strings.TrimPrefix(tag, "v"))
 }
 
+// tagRegexp is TagRegexp for a repository holding several plugins, whose
+// tags are "<plugin>/<tag>".
+func tagRegexp(plugin, tag string) string {
+	if plugin == "" {
+		return TagRegexp(tag)
+	}
+	return regexp.QuoteMeta(plugin) + `/` + TagRegexp(tag)
+}
+
 // TrustedMaterialFunc returns the Sigstore trusted material (Fulcio CAs,
 // Rekor and CT log keys, TSAs).
 type TrustedMaterialFunc func(ctx context.Context) (root.TrustedMaterial, error)

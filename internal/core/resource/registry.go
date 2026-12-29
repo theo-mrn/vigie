@@ -46,6 +46,7 @@ type DiscoveryRegistry struct {
 	sorted []Kind          // by Title, then ID
 	lookup []Kind          // builtins first (in Builtins() order), then the rest sorted
 	byID   map[string]Kind // by Kind.ID()
+	listed map[string]Kind // kinds that can be listed but not watched, by ID
 }
 
 // NewDiscoveryRegistry returns a registry that discovers kinds through disc.
@@ -92,6 +93,16 @@ func (r *DiscoveryRegistry) ByID(id string) (Kind, bool) {
 	return k, ok
 }
 
+// ListOnly returns a kind the API server lists but cannot watch, by exact ID:
+// "pods.metrics.k8s.io". Such kinds cannot be served from an informer cache,
+// so no other method returns them; plugins read them directly from the API.
+func (r *DiscoveryRegistry) ListOnly(id string) (Kind, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	k, ok := r.listed[id]
+	return k, ok
+}
+
 // Refresh re-runs discovery. Partial failures (a broken aggregated API) are
 // tolerated: the groups that answered are used and the failure is logged.
 // On a complete failure the previous content is kept and an error returned.
@@ -111,6 +122,10 @@ func (r *DiscoveryRegistry) Refresh(ctx context.Context) error {
 		slog.Warn("partial API discovery: some groups are unavailable", "err", err)
 	}
 	r.set(mergeKinds(lists))
+	listed := listOnlyKinds(lists)
+	r.mu.Lock()
+	r.listed = listed
+	r.mu.Unlock()
 	return nil
 }
 
@@ -202,14 +217,40 @@ func mergeKinds(lists []*metav1.APIResourceList) []Kind {
 	return kinds
 }
 
+// listOnlyKinds are the discovered kinds with the verb list but not watch.
+func listOnlyKinds(lists []*metav1.APIResourceList) map[string]Kind {
+	out := map[string]Kind{}
+	for _, list := range lists {
+		if list == nil {
+			continue
+		}
+		gv, err := schema.ParseGroupVersion(list.GroupVersion)
+		if err != nil {
+			continue
+		}
+		for i := range list.APIResources {
+			k, ok := toKind(gv, &list.APIResources[i])
+			if ok && slices.Contains(k.Verbs, "list") && !slices.Contains(k.Verbs, "watch") {
+				out[k.ID()] = k
+			}
+		}
+	}
+	return out
+}
+
 func kindFromDiscovery(gv schema.GroupVersion, ar *metav1.APIResource) (Kind, bool) {
+	k, ok := toKind(gv, ar)
+	if !ok || !slices.Contains(k.Verbs, "list") || !slices.Contains(k.Verbs, "watch") {
+		return Kind{}, false
+	}
+	return k, true
+}
+
+func toKind(gv schema.GroupVersion, ar *metav1.APIResource) (Kind, bool) {
 	if strings.Contains(ar.Name, "/") || ar.Kind == "" {
 		return Kind{}, false // subresource (pods/log, deployments/scale…)
 	}
 	verbs := []string(ar.Verbs)
-	if !slices.Contains(verbs, "list") || !slices.Contains(verbs, "watch") {
-		return Kind{}, false
-	}
 	if ar.Group != "" {
 		gv.Group = ar.Group
 	}

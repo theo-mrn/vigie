@@ -226,7 +226,24 @@ Un alias ne peut pas contenir d'espace ; sa cible ne peut pas être vide. Utilis
 |---|---|---|
 | `plugins.requireSigned` | `false` | `true` : refuse les plugins T2/T3 non signés (cosign). Sans effet sur les plugins T1, qui sont des commandes que vous déclarez vous-même. |
 | `plugins.disabled` | `[]` | Plugins installés à ne pas charger. |
+| `plugins.settings` | `{}` | Réglages des plugins installés, par nom de plugin (ci-dessous). |
+| `plugins.index` | — | Index de l'équipe pour `vigie plugin search` : URL `https://` ou fichier (chemin relatif au `config.yaml`). [Format](plugins.md#chercher-un-plugin). |
 | `plugins.commands` | `[]` | Plugins T1 (ci-dessous). |
+
+### Réglages des plugins (`plugins.settings`)
+
+Chaque plugin installé reçoit la partie qui porte son nom. Vigie la transmet telle quelle : les clés, leurs valeurs par défaut et leur vérification sont décrites dans le README du plugin.
+
+```yaml
+plugins:
+  settings:
+    cost:
+      currency: EUR
+      cpuHour: 0.0316
+      memoryGiBHour: 0.0042
+```
+
+Un changement est pris en compte sans redémarrer Vigie : seuls les plugins dont les réglages ont changé sont relancés. Un réglage ne donne aucun droit : une URL écrite ici doit toujours être couverte par une permission accordée au plugin. N'y mettez pas de mot de passe : le fichier est lu en clair.
 
 ### Plugins T1 (`plugins.commands`)
 

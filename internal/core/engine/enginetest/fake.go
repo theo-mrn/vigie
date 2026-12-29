@@ -153,6 +153,7 @@ type ExecuteFunc func(ctx context.Context, p action.Plan) (action.Result, error)
 // Fake is a deterministic, thread-safe engine.Engine.
 type Fake struct {
 	mu            sync.Mutex
+	namespace     string
 	now           time.Time
 	sessionID     uint64
 	active        string
@@ -984,6 +985,20 @@ func (f *Fake) SetListError(kindID string, err error) {
 	defer f.mu.Unlock()
 	f.listLocked(kindID).Err = err
 	f.notifyLocked(kindID)
+}
+
+// SetNamespace implements engine.Engine.
+func (f *Fake) SetNamespace(ns string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.namespace = ns
+}
+
+// ShownNamespace is the last one given to SetNamespace.
+func (f *Fake) ShownNamespace() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.namespace
 }
 
 // SetNamespacesError makes Namespaces fail.

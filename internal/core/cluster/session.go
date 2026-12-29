@@ -11,6 +11,7 @@ import (
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
 
 	"github.com/theo-mrn/vigie/internal/core/cache"
@@ -132,6 +133,9 @@ func (s *Session) Clientset() kubernetes.Interface { return s.clients.Kube }
 
 // Dynamic returns the dynamic client (may be nil with fake clients).
 func (s *Session) Dynamic() dynamic.Interface { return s.clients.Dynamic }
+
+// Metadata returns the metadata-only client, nil when there is none.
+func (s *Session) Metadata() metadata.Interface { return s.clients.Metadata }
 
 // Discovery returns the memory-cached discovery client.
 func (s *Session) Discovery() discovery.CachedDiscoveryInterface { return s.clients.Discovery }

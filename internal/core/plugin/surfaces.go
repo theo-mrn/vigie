@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -42,25 +43,73 @@ func (m *Manager) RenderTab(ctx context.Context, tabID string, ref resource.Ref)
 	if err != nil {
 		return Tab{}, err
 	}
-	k, ok := kindByID(sess, ref.Kind)
-	if !ok {
-		return Tab{}, fmt.Errorf("unknown kind %q", ref.Kind)
-	}
-	objs, err := wireRefs(ctx, sess, k, []resource.Ref{ref}, in.Permissions())
-	if err != nil {
-		return Tab{}, err
+	p := protocol.DetailsRenderParams{Tab: tabID, Context: sess.Context}
+	if viewID, ok := resource.ParseViewRowKind(ref.Kind); ok {
+		rows, err := m.rows.get(viewID, sess.Context, []resource.Ref{ref})
+		if err != nil {
+			return Tab{}, err
+		}
+		p.View, p.Row = viewID, &rows[0]
+		if objs, _ := behindRows(ctx, sess, rows, in.Permissions()); len(objs) > 0 {
+			p.Object = objs[0]
+		}
+	} else {
+		k, ok := kindByID(sess, ref.Kind)
+		if !ok {
+			return Tab{}, fmt.Errorf("unknown kind %q", ref.Kind)
+		}
+		objs, err := wireRefs(ctx, sess, k, []resource.Ref{ref}, in.Permissions())
+		if err != nil {
+			return Tab{}, err
+		}
+		p.Object = objs[0]
 	}
 	var d protocol.Details
-	if err := in.Call(ctx, protocol.MethodDetailsRender, tabID, protocol.DetailsRenderParams{
-		Tab: tabID, Context: sess.Context, Object: objs[0],
-	}, &d); err != nil {
+	if err := in.Call(ctx, protocol.MethodDetailsRender, tabID, p, &d); err != nil {
 		return Tab{}, err
+	}
+	for _, s := range d.Sections {
+		for _, f := range s.Fields {
+			// A plugin reading a manifest does not know which kinds have no
+			// namespace.
+			if f.Link == nil || f.Link.Namespace == "" {
+				continue
+			}
+			if k, ok := kindByID(sess, f.Link.Kind); ok && !k.Namespaced {
+				f.Link.Namespace = ""
+			}
+		}
 	}
 	return toTab(d, time.Now()), nil
 }
 
+// hookError is the error of an action or a command, as the user reads it.
+// An error the plugin returned itself ("auto-sync is on: suspend it first")
+// is its message, without the protocol's code; so is one that already says
+// it ("web: Forbidden: …").
+type hookError struct {
+	plugin string
+	err    error
+}
+
+func (e hookError) Error() string {
+	var pe *protocol.Error
+	if errors.As(e.err, &pe) && pe.Message != "" &&
+		(pe.Code == protocol.CodeInternalError || strings.Contains(pe.Message, pe.Code.String())) {
+		return "plugin " + e.plugin + ": " + pe.Message
+	}
+	return "plugin " + e.plugin + ": " + e.err.Error()
+}
+
+func (e hookError) Unwrap() error { return e.err }
+
+const maxTabRefresh = 3600 // seconds
+
 func toTab(d protocol.Details, now time.Time) Tab {
 	var out Tab
+	if d.RefreshSeconds > 0 {
+		out.Details.RefreshAfter = time.Duration(min(d.RefreshSeconds, maxTabRefresh)) * time.Second
+	}
 	for _, s := range d.Sections {
 		title := protocol.SanitizeLine(s.Title, protocol.MaxCellRunes)
 		if len(s.Fields) > 0 || s.Text == "" {
@@ -118,7 +167,13 @@ func (m *Manager) RunCommand(ctx context.Context, id string, sel action.Target) 
 		return action.Result{}, err
 	}
 	p := protocol.CommandRunParams{Command: id, Context: sess.Context, Namespace: m.backend.Namespace()}
-	if sel.Kind.GVR.Resource != "" {
+	if viewID, ok := resource.ParseViewRowKind(sel.Kind.ID()); ok {
+		// A command gets the objects behind the rows, not the rows: they
+		// may be those of another plugin's view.
+		if rows, err := m.rows.get(viewID, sess.Context, sel.Refs); err == nil {
+			p.Selection, p.Kind = behindRows(ctx, sess, rows, in.Permissions())
+		}
+	} else if sel.Kind.GVR.Resource != "" {
 		p.Kind = sel.Kind.ID()
 		if len(sel.Refs) > 0 {
 			if p.Selection, err = wireRefs(ctx, sess, sel.Kind, sel.Refs, in.Permissions()); err != nil {
@@ -134,7 +189,7 @@ func (m *Manager) RunCommand(ctx context.Context, id string, sel action.Target) 
 	p.RunToken = token
 	var res protocol.RunResult
 	if err := in.Call(ctx, protocol.MethodCommandRun, id, p, &res); err != nil {
-		return action.Result{}, fmt.Errorf("plugin %s: %w", c.Plugin, err)
+		return action.Result{}, hookError{c.Plugin, err}
 	}
 	return action.Result{
 		Message: protocol.SanitizeLine(res.Message, protocol.MaxCellRunes),
@@ -147,6 +202,9 @@ type View struct {
 	Columns []render.Column
 	Rows    []render.Row
 	Refs    map[types.UID]resource.Ref // rows pointing at an object
+	// RowKind is the pseudo-kind of the rows when the plugin has actions or
+	// detail tabs for them (zero otherwise).
+	RowKind resource.Kind
 }
 
 // ViewRows returns the content of a plugin view (view/rows).
@@ -166,6 +224,9 @@ func (m *Manager) ViewRows(ctx context.Context, viewID string) (View, error) {
 		return View{}, err
 	}
 	out := View{Refs: map[types.UID]resource.Ref{}}
+	if m.current().rowTargets(v) {
+		out.RowKind = resource.ViewRowKind(viewID)
+	}
 	for _, c := range v.Columns {
 		ci := ColumnInfo{ID: c.ID, Plugin: v.Plugin, Title: c.Title, MinWidth: c.MinWidth, Flex: c.Flex}
 		if c.Align == "right" {
@@ -173,24 +234,32 @@ func (m *Manager) ViewRows(ctx context.Context, viewID string) (View, error) {
 		}
 		out.Columns = append(out.Columns, ci.Column())
 	}
-	seen := map[string]bool{}
+	last := make(map[string]protocol.Row, len(res.Rows))
 	for _, r := range res.Rows {
-		id := protocol.SanitizeLine(r.ID, protocol.MaxCellRunes)
-		if id == "" || seen[id] {
+		if r.ID != protocol.SanitizeLine(r.ID, protocol.MaxCellRunes) || r.ID == "" {
+			continue // the ID is shown in confirmations: no rewriting it
+		}
+		if _, dup := last[r.ID]; dup {
 			continue
 		}
-		seen[id] = true
-		row := render.Row{UID: types.UID(id), Name: id, Health: render.ParseHealth(string(r.Health))}
-		if r.Ref != nil && protocol.ValidKindID(r.Ref.Kind) {
+		if r.Ref != nil && (!protocol.ValidKindID(r.Ref.Kind) || r.Ref.Name == "") {
+			r.Ref = nil
+		}
+		last[r.ID] = r
+		row := render.Row{UID: rowUID(r.ID, r.Ref), Name: r.ID, Health: render.ParseHealth(string(r.Health))}
+		if r.Ref != nil {
 			ref := toRef(*r.Ref)
-			row.Name, row.Namespace = ref.Name, ref.Namespace
 			out.Refs[row.UID] = ref
+			if out.RowKind.GVR.Resource == "" {
+				row.Name, row.Namespace = ref.Name, ref.Namespace
+			}
 		}
 		for _, c := range v.Columns {
 			row.Cells = append(row.Cells, toCell(r.Cells[c.ID]))
 		}
 		out.Rows = append(out.Rows, row)
 	}
+	m.rows.put(viewID, sess.Context, last)
 	return out, nil
 }
 
@@ -232,7 +301,11 @@ func (m *Manager) StatusSegments() []SegmentValue {
 	if !ok {
 		return nil
 	}
-	return m.segments.values(info, m.Segments())
+	set, segs := m.current(), m.Segments()
+	for i := range segs {
+		segs[i].Refresh = set.ttl(segs[i].Plugin, segs[i].Refresh)
+	}
+	return m.segments.values(info, segs)
 }
 
 func (c *segmentCache) values(info protocol.SessionInfo, segs []SegmentInfo) []SegmentValue {
@@ -270,7 +343,7 @@ func (c *segmentCache) values(info protocol.SessionInfo, segs []SegmentInfo) []S
 
 func (c *segmentCache) refresh(ctx context.Context, key segmentKey, ns string) {
 	var res protocol.StatusRenderResult
-	err := c.m.Call(ctx, key.plugin, protocol.MethodStatusRender, key.segment, protocol.StatusRenderParams{
+	err := c.m.callInTurn(ctx, key.plugin, protocol.MethodStatusRender, key.segment, protocol.StatusRenderParams{
 		Segment: key.segment, Context: key.context, Namespace: ns,
 	}, &res)
 	c.mu.Lock()

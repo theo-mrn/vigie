@@ -60,11 +60,13 @@ type pendingWrite struct {
 	reason  string
 	by      string
 	summary string
-	diff    string
+	diff    string // returned to the plugin: Secret values as it may see them
+	shown   string // shown to the user: Secret values always masked
 	expires time.Time
 	perms   protocol.PermissionSet
 
 	patchType   types.PatchType
+	subresource string
 	data        []byte
 	force       bool
 	propagation string
@@ -190,7 +192,7 @@ func (a *internalAction) Preview(_ context.Context, t action.Target) (action.Pre
 	if err != nil {
 		return action.Preview{}, err
 	}
-	return action.Preview{Summary: pw.summary, Diff: pw.diff}, nil
+	return action.Preview{Summary: pw.summary, Diff: pw.shown}, nil
 }
 
 func (a *internalAction) Run(ctx context.Context, t action.Target) (action.Result, error) {
@@ -234,12 +236,12 @@ func (a *internalAction) Run(ctx context.Context, t action.Target) (action.Resul
 		force := pw.force
 		after, err = rc.Patch(ctx, pw.ref.Name, types.ApplyPatchType, pw.data, metav1.PatchOptions{FieldManager: fm, Force: &force})
 	default:
-		after, err = rc.Patch(ctx, pw.ref.Name, pw.patchType, pw.data, metav1.PatchOptions{FieldManager: fm})
+		after, err = rc.Patch(ctx, pw.ref.Name, pw.patchType, pw.data, metav1.PatchOptions{FieldManager: fm}, subresources(pw.subresource)...)
 	}
 	if err != nil {
 		return action.Result{}, err
 	}
-	o, err := WireObject(pw.kind, after, pw.perms)
+	o, err := WireObject(pw.kind, after, pw.perms, nil)
 	if err != nil {
 		return action.Result{}, err
 	}
@@ -256,10 +258,15 @@ type writeRequest struct {
 	force                                  bool
 	propagation, rv                        string
 	opts                                   protocol.WriteOptions
+	fingerprint, subresource               string
 }
 
 func decodeWrite(req *protocol.Request) (writeRequest, error) {
-	w := writeRequest{method: req.Method}
+	fp, err := protocol.WriteFingerprint(req.Method, req.Params)
+	if err != nil {
+		return writeRequest{}, protocol.NewError(protocol.CodeInvalidParams, "params must be a JSON object")
+	}
+	w := writeRequest{method: req.Method, fingerprint: fp}
 	switch req.Method {
 	case protocol.MethodK8sPatch:
 		var p protocol.K8sPatchParams
@@ -268,6 +275,10 @@ func decodeWrite(req *protocol.Request) (writeRequest, error) {
 		}
 		w.context, w.kind, w.namespace, w.name, w.patchType, w.patch, w.rv, w.opts =
 			p.Context, p.Kind, p.Namespace, p.Name, p.PatchType, p.Patch, p.ResourceVersion, p.WriteOptions
+		w.subresource = p.Subresource
+		if w.subresource != "" && w.subresource != protocol.SubresourceStatus {
+			return w, protocol.Errorf(protocol.CodeInvalidParams, "invalid subresource %q", protocol.SanitizeLine(w.subresource, 32))
+		}
 		if len(w.patch) == 0 || !json.Valid(w.patch) {
 			return w, protocol.NewError(protocol.CodeInvalidParams, "patch must be a JSON document")
 		}
@@ -370,7 +381,7 @@ func (a *api) write(ctx context.Context, req *protocol.Request) (any, error) {
 		}
 		after, err = rc.Patch(rctx, w.name, pt, data, metav1.PatchOptions{
 			FieldManager: FieldManager(in.name), DryRun: []string{metav1.DryRunAll},
-		})
+		}, subresources(w.subresource)...)
 	}
 	if err != nil {
 		return nil, MapAPIError(err)
@@ -383,8 +394,9 @@ func (a *api) write(ctx context.Context, req *protocol.Request) (any, error) {
 	if after != nil {
 		afterMap = after.UnstructuredContent()
 	}
-	diff := DiffObjects(k.ID(), target.String(), beforeMap, afterMap, reveal)
 	isDelete := w.method == protocol.MethodK8sDelete
+	diff := DiffObjects(k.ID(), target.String(), beforeMap, afterMap, reveal)
+	shown := shownDiff(k.ID(), target.String(), beforeMap, afterMap)
 	if !isDelete && exists && sameObject(beforeMap, afterMap) {
 		o, err := a.wire(k, before)
 		if err != nil {
@@ -393,7 +405,7 @@ func (a *api) write(ctx context.Context, req *protocol.Request) (any, error) {
 		return protocol.WriteResult{Outcome: protocol.OutcomeUnchanged, Object: &o}, nil
 	}
 	if w.opts.DryRun {
-		in.addPreviewDiff(target, diff)
+		in.addPreviewDiff(target, shown, w.fingerprint, isDelete)
 		res := protocol.WriteResult{Outcome: protocol.OutcomeDryRun, Diff: diff}
 		if after != nil {
 			o, err := a.wire(k, after)
@@ -406,7 +418,7 @@ func (a *api) write(ctx context.Context, req *protocol.Request) (any, error) {
 	}
 	// 6–8. confirmation unless covered, API call, audit: the executor.
 	scope := in.shared.scope(w.opts.RunToken, in.name)
-	covered := scope != nil && scope.covers(in.name, ctxName, target, isDelete)
+	covered := scope != nil && scope.covers(in.name, ctxName, target, isDelete, w.fingerprint)
 	by := noValue
 	if scope != nil {
 		by = scope.by()
@@ -417,8 +429,8 @@ func (a *api) write(ctx context.Context, req *protocol.Request) (any, error) {
 	}
 	pw := &pendingWrite{
 		plugin: in.name, op: op, method: w.method, context: ctxName, kind: k, ref: target,
-		reason: w.opts.Reason, by: by, diff: diff, perms: in.perms,
-		patchType: pt, data: data, force: w.force, propagation: w.propagation, rv: w.rv,
+		reason: w.opts.Reason, by: by, diff: diff, shown: shown, perms: in.perms,
+		patchType: pt, subresource: w.subresource, data: data, force: w.force, propagation: w.propagation, rv: w.rv,
 	}
 	pw.summary = writeSummary(in.name, w.method, target, ctxName, w.opts.Reason)
 	res, err := a.execute(ctx, pw, !covered, isDelete)
@@ -513,6 +525,13 @@ func writeSummary(plugin, method string, target protocol.Ref, contextName, reaso
 	return s
 }
 
+func subresources(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return []string{s}
+}
+
 func patchType(pt protocol.PatchType, method string) (types.PatchType, error) {
 	if method != protocol.MethodK8sPatch {
 		return "", nil
@@ -542,6 +561,11 @@ func checkApplied(k resource.Kind, raw json.RawMessage) ([]byte, string, string,
 	}
 	if gvk.Group != k.GVR.Group || (k.GVK.Kind != "" && gvk.Kind != k.GVK.Kind) {
 		return nil, "", "", protocol.Errorf(protocol.CodeInvalidTarget, "object %s/%s is not a %s", u.GetAPIVersion(), gvk.Kind, k.ID())
+	}
+	if !k.Namespaced {
+		// Let plugins set a default namespace without knowing every scope
+		// (a Helm manifest): the API server would refuse it.
+		u.SetNamespace("")
 	}
 	body, err := json.Marshal(obj)
 	if err != nil {
@@ -597,13 +621,41 @@ func normalized(kindID string, obj map[string]any, reveal func(string) bool) map
 }
 
 func sameObject(a, b map[string]any) bool {
-	return reflect.DeepEqual(normalized("", a, func(string) bool { return true }), normalized("", b, func(string) bool { return true }))
+	reveal := func(string) bool { return true }
+	return reflect.DeepEqual(normalized("", a, reveal), normalized("", b, reveal))
+}
+
+// maskedChanged stands in a diff shown to the user for a Secret value that
+// changes: masked values all look the same.
+const maskedChanged = protocol.MaskedValue + " (changed)"
+
+// shownDiff is the diff shown to the user: whatever the plugin may read,
+// Secret values are masked, and the ones that change say so.
+func shownDiff(kindID, name string, before, after map[string]any) string {
+	reveal := func(string) bool { return true }
+	b, a := normalized(kindID, before, reveal), normalized(kindID, after, reveal)
+	mb, ma := normalized(kindID, before, nil), normalized(kindID, after, nil)
+	for _, field := range [...]string{"data", "stringData"} {
+		old, _ := b[field].(map[string]any)
+		cur, _ := a[field].(map[string]any)
+		masked, _ := ma[field].(map[string]any)
+		for k, v := range cur {
+			if was, ok := old[k]; ok && masked[k] == protocol.MaskedValue && !reflect.DeepEqual(was, v) {
+				masked[k] = maskedChanged
+			}
+		}
+	}
+	return diffNormalized(name, mb, ma)
 }
 
 // DiffObjects returns Vigie's unified diff of an object before and after a
 // write (YAML, Secret values masked unless reveal). before or after may be
 // nil (creation, deletion).
 func DiffObjects(kindID, name string, before, after map[string]any, reveal func(string) bool) string {
+	return diffNormalized(name, normalized(kindID, before, reveal), normalized(kindID, after, reveal))
+}
+
+func diffNormalized(name string, before, after map[string]any) string {
 	toYAML := func(m map[string]any) string {
 		if m == nil {
 			return ""
@@ -614,7 +666,7 @@ func DiffObjects(kindID, name string, before, after map[string]any, reveal func(
 		}
 		return string(b)
 	}
-	from, to := toYAML(normalized(kindID, before, reveal)), toYAML(normalized(kindID, after, reveal))
+	from, to := toYAML(before), toYAML(after)
 	if from == to {
 		return ""
 	}

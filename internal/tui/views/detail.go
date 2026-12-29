@@ -23,6 +23,9 @@ type DetailPanel struct {
 	env    *Env
 	insts  map[string]TabInstance
 	active string
+	// chosen is true once a tab was asked for: until then, a custom
+	// resource opens on the first tab of its plugin.
+	chosen bool
 	target Target
 	spans  []tabSpan
 }
@@ -56,12 +59,13 @@ func (p *DetailPanel) Target() Target { return p.target }
 // SetTarget shows another object (or a new version of the same one).
 func (p *DetailPanel) SetTarget(tg Target) tea.Cmd {
 	changed := !p.target.same(tg)
-	if !changed && tg.Row.ResourceVersion == p.target.Row.ResourceVersion && tg.Valid == p.target.Valid {
+	if !changed && p.preferred(tg) == p.active && tg.Row.ResourceVersion == p.target.Row.ResourceVersion && tg.Valid == p.target.Valid {
 		p.target = tg
 		return nil
 	}
 	p.target = tg
 	prev := p.active
+	p.active = p.preferred(tg)
 	p.ensureActiveApplies()
 	if prev != p.active {
 		if d, ok := p.insts[prev].(tabDeactivator); ok {
@@ -78,6 +82,15 @@ func (p *DetailPanel) SetTarget(tg Target) tea.Cmd {
 		}
 	}
 	return tea.Batch(cmds...)
+}
+
+// preferred is the tab to show for a target: the active one, or the first
+// one of a custom resource while none was chosen.
+func (p *DetailPanel) preferred(tg Target) string {
+	if p.chosen || !tg.Valid || !tg.Kind.CRD {
+		return p.active
+	}
+	return p.env.Tabs.For(p.env, tg)[0].ID()
 }
 
 func (p *DetailPanel) ensureActiveApplies() {
@@ -105,7 +118,7 @@ func (p *DetailPanel) SetTab(id string) tea.Cmd {
 			d.Deactivate()
 		}
 	}
-	p.active = id
+	p.active, p.chosen = id, true
 	in := p.inst(id)
 	return tea.Batch(in.SetTarget(p.target, false, true), in.Activate())
 }

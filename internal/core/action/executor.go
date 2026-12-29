@@ -34,7 +34,7 @@ func GuardFromPolicy(policy func(contextName string) (labels map[string]string, 
 
 // DefaultPreviewTimeout bounds Action.Preview when ExecutorOptions leaves
 // PreviewTimeout at zero.
-const DefaultPreviewTimeout = 10 * time.Second
+const DefaultPreviewTimeout = 25 * time.Second
 
 // ExecutorOptions configures NewExecutor. Every field is optional.
 type ExecutorOptions struct {
@@ -294,7 +294,7 @@ func (e *executor) Execute(ctx context.Context, p Plan) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		runErr = err
 	} else {
-		res, runErr = safeRun(ctx, dec.action, cloneTarget(dec.target))
+		res, runErr = safeRun(ctx, dec.action, cloneTarget(dec.target), p.Preview.Token)
 	}
 	return e.finish(ctx, dec, audit.PhaseRun, start, res, runErr)
 }
@@ -446,12 +446,15 @@ func safePreview(ctx context.Context, a Action, t Target) (p Preview, err error)
 	return a.Preview(ctx, t)
 }
 
-func safeRun(ctx context.Context, a Action, t Target) (r Result, err error) {
+func safeRun(ctx context.Context, a Action, t Target, token string) (r Result, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			err = panicError(p)
 		}
 	}()
+	if pr, ok := a.(PreviewedRunner); ok && token != "" {
+		return pr.RunPreviewed(ctx, t, token)
+	}
 	return a.Run(ctx, t)
 }
 

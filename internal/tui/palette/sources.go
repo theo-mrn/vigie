@@ -391,8 +391,12 @@ func (ContribViewsSource) Entries(ctx Context) []Entry {
 		if name := v.Source.PluginName(); name != "" {
 			kw = append(kw, name, "plugin")
 		}
+		hint := ""
+		if v.Alias != "" {
+			kw, hint = append(kw, v.Alias), ":"+v.Alias
+		}
 		out = append(out, Entry{
-			ID: "contrib-view:" + v.ID, Title: v.Title, Category: CatViews,
+			ID: "contrib-view:" + v.ID, Title: v.Title, Category: CatViews, Hint: hint,
 			Keywords: kw, Source: v.Source, Msg: msgs.OpenContribView{ID: v.ID, Title: v.Title, Source: v.Source},
 		})
 	}

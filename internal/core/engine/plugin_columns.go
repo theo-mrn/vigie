@@ -1,11 +1,8 @@
 package engine
 
 import (
-	"sync"
-
-	"k8s.io/apimachinery/pkg/api/meta"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
+	"fmt"
+	"strings"
 
 	"github.com/theo-mrn/vigie/internal/core/plugin"
 	"github.com/theo-mrn/vigie/internal/core/render"
@@ -16,32 +13,13 @@ import (
 // columns go before the first wide column, wide ones at the end; a plugin
 // column whose ID is already shown is skipped. Cells come from the plugin
 // manager's cache (Pending until computed, "?" on failure); the decorated
-// cell slices are memoized per row so a warm list allocates no cell slice.
-
-type plugRowKey struct {
-	st   *state
-	kind string
-}
-
-type plugRow struct {
-	base  *render.Cell // identity of the undecorated cells
-	n     int
-	plug  []render.Cell
-	cells []render.Cell
-}
-
-type plugRows struct {
-	mu   sync.Mutex
-	rows map[types.UID]*plugRow
-}
+// cell slices are memoized with the row (see rowCache).
 
 // pluginDecorator adds the plugin cells to the rows of one List call.
 type pluginDecorator struct {
-	cols    []plugin.ColumnInfo
-	before  int // non-wide columns are inserted at this index
-	batch   *plugin.CellBatch
-	rows    *plugRows
-	scratch []render.Cell
+	cols   []plugin.ColumnInfo
+	before int // non-wide columns are inserted at this index
+	batch  *plugin.CellBatch
 }
 
 // pluginDecorator returns the decorator of a list, or nil when no plugin
@@ -66,7 +44,7 @@ func (e *engine) pluginDecorator(st *state, k resource.Kind, cols []render.Colum
 		}
 	}
 	for _, c := range m.Columns(k.ID()) {
-		if !taken[c.ID] {
+		if !taken[c.ID] && !m.Dormant(c.Plugin, st.name) {
 			taken[c.ID] = true
 			d.cols = append(d.cols, c)
 		}
@@ -75,10 +53,6 @@ func (e *engine) pluginDecorator(st *state, k resource.Kind, cols []render.Colum
 		return nil
 	}
 	d.batch = m.ColumnCells(st.name, k, d.cols)
-	key := plugRowKey{st: st, kind: k.ID()}
-	v, _ := e.plug.rows.LoadOrStore(key, &plugRows{rows: map[types.UID]*plugRow{}})
-	d.rows = v.(*plugRows)
-	d.scratch = make([]render.Cell, len(d.cols))
 	return d
 }
 
@@ -100,66 +74,31 @@ func (d *pluginDecorator) columns(cols []render.Column) []render.Column {
 	return out
 }
 
-// apply decorates rows in place (rows hold cached cell slices: they are
-// replaced, never mutated). objs are the listed objects.
-func (d *pluginDecorator) apply(rows []render.Row, objs []runtime.Object) {
-	d.rows.mu.Lock()
-	defer d.rows.mu.Unlock()
-	byUID := make(map[types.UID]runtime.Object, len(objs))
-	for _, o := range objs {
-		if m, err := meta.Accessor(o); err == nil {
-			byUID[m.GetUID()] = o
-		}
+// signature names the plugin columns shown and their place.
+func (d *pluginDecorator) signature() string {
+	var b strings.Builder
+	for _, c := range d.cols {
+		fmt.Fprintf(&b, "%s/%s/%t ", c.Plugin, c.ID, c.Wide)
 	}
-	keep := make(map[types.UID]*plugRow, len(rows))
-	for i := range rows {
-		r := &rows[i]
-		d.batch.Cells(r.UID, r.ResourceVersion, byUID[r.UID], d.scratch)
-		var base *render.Cell
-		if len(r.Cells) > 0 {
-			base = &r.Cells[0]
-		}
-		pr := d.rows.rows[r.UID]
-		if pr == nil || pr.base != base || pr.n != len(r.Cells) || !sameCells(pr.plug, d.scratch) {
-			pr = &plugRow{base: base, n: len(r.Cells), plug: append([]render.Cell(nil), d.scratch...)}
-			pr.cells = d.decorate(r.Cells)
-		}
-		if r.UID != "" {
-			keep[r.UID] = pr
-		}
-		r.Cells = pr.cells
-	}
-	d.rows.rows = keep
-	d.batch.Flush()
+	fmt.Fprint(&b, d.before)
+	return b.String()
 }
 
-func (d *pluginDecorator) decorate(cells []render.Cell) []render.Cell {
+// decorate returns cells with the plugin cells inserted (a new slice).
+func (d *pluginDecorator) decorate(cells, plug []render.Cell) []render.Cell {
 	before := min(d.before, len(cells))
 	out := make([]render.Cell, 0, len(cells)+len(d.cols))
 	out = append(out, cells[:before]...)
 	for i, c := range d.cols {
 		if !c.Wide {
-			out = append(out, d.scratch[i])
+			out = append(out, plug[i])
 		}
 	}
 	out = append(out, cells[before:]...)
 	for i, c := range d.cols {
 		if c.Wide {
-			out = append(out, d.scratch[i])
+			out = append(out, plug[i])
 		}
 	}
 	return out
-}
-
-func sameCells(a, b []render.Cell) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i].Text != b[i].Text || a[i].Health != b[i].Health || a[i].Attr != b[i].Attr ||
-			a[i].Pending != b[i].Pending || !a[i].Time.Equal(b[i].Time) || a[i].Template != b[i].Template {
-			return false
-		}
-	}
-	return true
 }

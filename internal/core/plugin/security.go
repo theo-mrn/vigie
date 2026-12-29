@@ -2,6 +2,8 @@ package plugin
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -54,6 +56,9 @@ func (r *ruleAdapter) Volatile() bool { return true }
 // Check implements security.Rule from the cache; objects not checked for
 // their resourceVersion are queued (previous findings are kept meanwhile).
 func (r *ruleAdapter) Check(k resource.Kind, obj runtime.Object) []security.Finding {
+	if r.m.Dormant(r.plugin, r.context) {
+		return nil
+	}
 	return r.m.checks.lookup(r, k, obj)
 }
 
@@ -84,24 +89,28 @@ type checkCache struct {
 	rules   map[checkBatchKey]*ruleAdapter
 	kinds   map[checkBatchKey]resource.Kind
 	changed *coalescer
+	dirty   map[string][]types.UID // by context, the objects to tell the engine about
+	swept   time.Time              // last sweep of the idle entries
 }
 
 func newCheckCache(m *Manager) *checkCache {
-	return &checkCache{
+	c := &checkCache{
 		m: m, entries: map[checkKey]*checkEntry{},
 		queue: map[checkBatchKey]map[types.UID]runtime.Object{}, running: map[checkBatchKey]bool{},
-		rules:   map[checkBatchKey]*ruleAdapter{},
-		kinds:   map[checkBatchKey]resource.Kind{},
-		changed: newFindingsCoalescer(m),
+		rules: map[checkBatchKey]*ruleAdapter{},
+		kinds: map[checkBatchKey]resource.Kind{},
+		dirty: map[string][]types.UID{},
 	}
-}
-
-func newFindingsCoalescer(m *Manager) *coalescer {
-	return newCoalescer(m, findingsDelay, func(ctxName string) {
-		if b := m.currentBackend(); b != nil {
-			b.FindingsChanged(ctxName)
+	c.changed = newCoalescer(m, findingsDelay, func(ctxName string) {
+		c.mu.Lock()
+		uids := c.dirty[ctxName]
+		delete(c.dirty, ctxName)
+		c.mu.Unlock()
+		if b := m.currentBackend(); b != nil && len(uids) > 0 {
+			b.FindingsChanged(ctxName, uids)
 		}
 	})
+	return c
 }
 
 func (c *checkCache) lookup(r *ruleAdapter, k resource.Kind, obj runtime.Object) []security.Finding {
@@ -200,7 +209,7 @@ func (c *checkCache) check(ctx context.Context, bk checkBatchKey, kind resource.
 		perms := in.Permissions()
 		objs := make([]protocol.Object, 0, len(batch))
 		for uid, o := range batch {
-			wo, err := host.WireObject(kind, o, perms)
+			wo, err := host.WireObject(kind, o, perms, r.def.Fields)
 			if err != nil {
 				continue
 			}
@@ -228,9 +237,11 @@ func (c *checkCache) check(ctx context.Context, bk checkBatchKey, kind resource.
 			found[uid] = append(found[uid], sf)
 		}
 	} else if ctx.Err() == nil {
+		c.retryLater(bk.context, batch)
 		c.m.log.Debug("plugin rule failed", "plugin", bk.plugin, "rule", bk.rule, "err", err)
 	}
 	now := time.Now()
+	changed := false
 	c.mu.Lock()
 	for uid, o := range batch {
 		e := c.entries[checkKey{context: bk.context, rule: bk.rule, uid: uid}]
@@ -245,9 +256,14 @@ func (c *checkCache) check(ctx context.Context, bk checkBatchKey, kind resource.
 			e.retry = now.Add(checkRetry)
 			continue
 		}
+		if !slices.Equal(e.findings, found[uid]) {
+			c.dirty[bk.context] = append(c.dirty[bk.context], uid)
+			changed = true
+		}
 		e.rv, e.computed, e.findings = rv, true, found[uid]
 	}
-	if len(c.entries) > 8192 {
+	if len(c.entries) > 8192 && now.Sub(c.swept) >= time.Minute { // it reads every entry
+		c.swept = now
 		for k, e := range c.entries {
 			if now.Sub(e.used) > cellIdle && e.queued == "" {
 				delete(c.entries, k)
@@ -255,9 +271,26 @@ func (c *checkCache) check(ctx context.Context, bk checkBatchKey, kind resource.
 		}
 	}
 	c.mu.Unlock()
-	if err == nil {
+	if changed {
 		c.changed.add(bk.context)
 	}
+}
+
+// retryLater has the engine look at objects again once their check, which
+// failed, may be retried.
+func (c *checkCache) retryLater(contextName string, batch map[types.UID]runtime.Object) {
+	uids := slices.Collect(maps.Keys(batch))
+	c.m.goBackground(func(ctx context.Context) {
+		select {
+		case <-time.After(checkRetry + time.Second):
+		case <-ctx.Done():
+			return
+		}
+		c.mu.Lock()
+		c.dirty[contextName] = append(c.dirty[contextName], uids...)
+		c.mu.Unlock()
+		c.changed.add(contextName)
+	})
 }
 
 func (c *checkCache) dropPlugin(plugin string) {
@@ -297,19 +330,31 @@ func (p *providerAdapter) Source() contrib.Source { return source(p.plugin) }
 
 // Findings implements security.Provider from the cache.
 func (p *providerAdapter) Findings(ref resource.Ref) []security.Finding {
+	if p.m.Dormant(p.plugin, p.context) {
+		return nil
+	}
 	var out []security.Finding
-	for _, f := range p.m.providers.get(p) {
-		if f.Target.Kind == ref.Kind && f.Target.Namespace == ref.Namespace && f.Target.Name == ref.Name {
-			out = append(out, f)
-		}
+	fs, byTarget := p.m.providers.get(p)
+	for _, i := range byTarget[targetKey(ref)] {
+		out = append(out, fs[i])
 	}
 	return out
 }
 
+// targetKey is a reference without its UID.
+func targetKey(r resource.Ref) resource.Ref {
+	r.UID = ""
+	return r
+}
+
 // AllFindings implements security.FindingLister.
 func (p *providerAdapter) AllFindings(namespace string) []security.Finding {
+	if p.m.Dormant(p.plugin, p.context) {
+		return nil
+	}
 	var out []security.Finding
-	for _, f := range p.m.providers.get(p) {
+	fs, _ := p.m.providers.get(p)
+	for _, f := range fs {
 		if namespace == "" || f.Target.Namespace == namespace {
 			out = append(out, f)
 		}
@@ -321,6 +366,7 @@ type providerKey struct{ context, plugin, provider string }
 
 type providerEntry struct {
 	findings []security.Finding
+	byTarget map[resource.Ref][]int // positions in findings
 	fetched  time.Time
 	failed   time.Time
 	inflight bool
@@ -334,12 +380,16 @@ type providerCache struct {
 }
 
 func newProviderCache(m *Manager) *providerCache {
-	return &providerCache{m: m, entries: map[providerKey]*providerEntry{}, changed: newFindingsCoalescer(m)}
+	return &providerCache{m: m, entries: map[providerKey]*providerEntry{}, changed: newCoalescer(m, findingsDelay, func(ctxName string) {
+		if b := m.currentBackend(); b != nil {
+			b.FindingsChanged(ctxName, nil)
+		}
+	})}
 }
 
-// get returns the cached findings of a provider, refreshing them in the
-// background when stale.
-func (c *providerCache) get(p *providerAdapter) []security.Finding {
+// get returns the cached findings of a provider and their positions by
+// target, refreshing them in the background when stale.
+func (c *providerCache) get(p *providerAdapter) ([]security.Finding, map[resource.Ref][]int) {
 	key := providerKey{context: p.context, plugin: p.plugin, provider: p.def.ID}
 	now := time.Now()
 	c.mu.Lock()
@@ -348,23 +398,52 @@ func (c *providerCache) get(p *providerAdapter) []security.Finding {
 		e = &providerEntry{}
 		c.entries[key] = e
 	}
-	out := e.findings
-	refresh := !e.inflight && now.Sub(e.fetched) > providerTTL && now.Sub(e.failed) > checkRetry
-	if refresh {
-		e.inflight = true
-	}
+	out, byTarget := e.findings, e.byTarget
+	refresh := e.startLocked(now, c.m.current().ttl(key.plugin, providerTTL))
 	c.mu.Unlock()
-	if refresh && !c.m.goBackground(func(ctx context.Context) { c.refresh(ctx, key) }) {
+	if refresh {
+		c.start(key, e)
+	}
+	return out, byTarget
+}
+
+// startLocked reports whether the findings are to be refreshed now.
+func (e *providerEntry) startLocked(now time.Time, ttl time.Duration) bool {
+	if e.inflight || now.Sub(e.fetched) <= ttl || now.Sub(e.failed) <= checkRetry {
+		return false
+	}
+	e.inflight = true
+	return true
+}
+
+func (c *providerCache) start(key providerKey, e *providerEntry) {
+	if !c.m.goBackground(func(ctx context.Context) { c.refresh(ctx, key) }) {
 		c.mu.Lock()
 		e.inflight = false
 		c.mu.Unlock()
 	}
-	return out
+}
+
+// RefreshFindings refreshes the stale findings of the providers asked so far
+// in a context: nothing else does while no object changes.
+func (m *Manager) RefreshFindings(contextName string) {
+	c, now, set := m.providers, time.Now(), m.current()
+	stale := map[providerKey]*providerEntry{}
+	c.mu.Lock()
+	for key, e := range c.entries {
+		if key.context == contextName && e.startLocked(now, set.ttl(key.plugin, providerTTL)) {
+			stale[key] = e
+		}
+	}
+	c.mu.Unlock()
+	for key, e := range stale {
+		c.start(key, e)
+	}
 }
 
 func (c *providerCache) refresh(ctx context.Context, key providerKey) {
 	var res protocol.FindingsResult
-	err := c.m.Call(ctx, key.plugin, protocol.MethodSecurityFindings, key.provider, protocol.SecurityFindingsParams{
+	err := c.m.callInTurn(ctx, key.plugin, protocol.MethodSecurityFindings, key.provider, protocol.SecurityFindingsParams{
 		Provider: key.provider, Context: key.context,
 	}, &res)
 	var fs []security.Finding
@@ -376,6 +455,12 @@ func (c *providerCache) refresh(ctx context.Context, key providerKey) {
 			fs = append(fs, toFinding(key.plugin, key.provider, security.SeverityInfo, f))
 		}
 	}
+	byTarget := make(map[resource.Ref][]int, len(fs))
+	for i, f := range fs {
+		k := targetKey(f.Target)
+		byTarget[k] = append(byTarget[k], i)
+	}
+	changed := false
 	c.mu.Lock()
 	e := c.entries[key]
 	if e != nil {
@@ -383,7 +468,8 @@ func (c *providerCache) refresh(ctx context.Context, key providerKey) {
 		if err != nil {
 			e.failed = time.Now()
 		} else {
-			e.findings, e.fetched = fs, time.Now()
+			changed = !slices.Equal(e.findings, fs)
+			e.findings, e.byTarget, e.fetched = fs, byTarget, time.Now()
 		}
 	}
 	c.mu.Unlock()
@@ -391,7 +477,9 @@ func (c *providerCache) refresh(ctx context.Context, key providerKey) {
 		c.m.log.Debug("plugin findings provider failed", "plugin", key.plugin, "provider", key.provider, "err", err)
 		return
 	}
-	c.changed.add(key.context)
+	if changed {
+		c.changed.add(key.context)
+	}
 }
 
 func (c *providerCache) dropPlugin(plugin string) {

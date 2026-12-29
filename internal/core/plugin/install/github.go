@@ -12,11 +12,16 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/theo-mrn/vigie/pkg/sdk/manifest"
+	"github.com/theo-mrn/vigie/pkg/sdk/protocol"
 )
 
 // Release asset names (docs/plugins.md, "Publier"):
 //
+//	<name>_<version>_wasm.tar.gz          vigie-plugin.yaml + module, for every platform
 //	<name>_<version>_<os>_<arch>.tar.gz   vigie-plugin.yaml + binaries
 //	checksums.txt                         sha256 of every asset
 //	checksums.txt.sigstore.json           cosign keyless bundle over checksums.txt
@@ -38,8 +43,11 @@ type ghAsset struct {
 	Name string `json:"name"`
 	// URL is the API URL of the asset (served as a redirect to the file
 	// with Accept: application/octet-stream; works for private repos).
-	URL  string `json:"url"`
-	Size int64  `json:"size"`
+	URL string `json:"url"`
+	// BrowserURL is the public download URL: no token, and no API rate
+	// limit.
+	BrowserURL string `json:"browser_download_url"`
+	Size       int64  `json:"size"`
 }
 
 func (f *Fetcher) ghHeader(accept string) http.Header {
@@ -54,10 +62,19 @@ func (f *Fetcher) ghHeader(accept string) http.Header {
 	return h
 }
 
+// ghReleases is how many releases are read to find the latest one of a
+// plugin in a repository holding several.
+const ghReleases = 100
+
+// ghRelease returns the release of src: its tag, or else the latest one.
 func (f *Fetcher) ghRelease(ctx context.Context, src Source) (*ghRelease, error) {
+	repo := "github.com/" + src.Owner + "/" + src.Repo
 	path := "releases/latest"
-	if src.Tag != "" {
-		path = "releases/tags/" + url.PathEscape(src.Tag)
+	switch {
+	case src.Tag != "":
+		path = "releases/tags/" + url.PathEscape(src.releaseTag())
+	case src.Plugin != "":
+		path = "releases?per_page=" + strconv.Itoa(ghReleases)
 	}
 	u := strings.TrimSuffix(f.githubAPI, "/") + "/repos/" + url.PathEscape(src.Owner) + "/" + url.PathEscape(src.Repo) + "/" + path
 	data, err := getBytes(ctx, f.client, u, f.ghHeader("application/vnd.github+json"), maxAPIResponse)
@@ -67,35 +84,76 @@ func (f *Fetcher) ghRelease(ctx context.Context, src Source) (*ghRelease, error)
 			switch {
 			case he.Status == http.StatusNotFound:
 				if src.Tag == "" {
-					return nil, fmt.Errorf("github.com/%s/%s has no published release (or the repository is private: set GITHUB_TOKEN)", src.Owner, src.Repo)
+					return nil, fmt.Errorf("%s has no published release (or the repository is private: set GITHUB_TOKEN)", repo)
 				}
-				return nil, fmt.Errorf("release %s not found in github.com/%s/%s (or the repository is private: set GITHUB_TOKEN)", src.Tag, src.Owner, src.Repo)
-			case (he.Status == http.StatusForbidden || he.Status == http.StatusTooManyRequests) && he.Header.Get("X-RateLimit-Remaining") == "0":
-				return nil, errors.New("GitHub API rate limit exceeded: set GITHUB_TOKEN to a token (no scope needed for public repositories) and retry")
+				return nil, fmt.Errorf("release %s not found in %s (or the repository is private: set GITHUB_TOKEN)", src.releaseTag(), repo)
+			case rateLimited(err):
+				return nil, errRateLimit
 			}
 		}
 		return nil, err
 	}
 	var rel ghRelease
+	if src.Tag == "" && src.Plugin != "" {
+		var all []ghRelease
+		if err := json.Unmarshal(data, &all); err != nil {
+			return nil, fmt.Errorf("GitHub releases: invalid JSON: %w", err)
+		}
+		latest, ok := latestOf(all, src.Plugin)
+		if !ok {
+			return nil, fmt.Errorf("%s has no release %s/vX.Y.Z among its last %d", repo, src.Plugin, ghReleases)
+		}
+		return &latest, nil
+	}
 	if err := json.Unmarshal(data, &rel); err != nil {
 		return nil, fmt.Errorf("GitHub release: invalid JSON: %w", err)
 	}
 	if rel.TagName == "" {
 		return nil, errors.New("GitHub release without a tag")
 	}
-	if src.Tag != "" && rel.TagName != src.Tag {
-		return nil, fmt.Errorf("GitHub returned release %q for tag %q", rel.TagName, src.Tag)
+	if want := src.releaseTag(); want != "" && rel.TagName != want {
+		return nil, fmt.Errorf("GitHub returned release %q for tag %q", rel.TagName, want)
 	}
 	if rel.Draft {
 		return nil, fmt.Errorf("release %s is a draft", rel.TagName)
 	}
+	if plugin, _, several := strings.Cut(rel.TagName, "/"); several && src.Plugin == "" {
+		return nil, fmt.Errorf("%s holds several plugins: name one, such as %s/%s", repo, repo, protocol.SanitizeLine(plugin, 64))
+	}
 	return &rel, nil
 }
 
-// platformAsset picks the archive for goos/goarch: the asset whose name
+// latestOf returns the highest stable release of one plugin.
+func latestOf(all []ghRelease, plugin string) (ghRelease, bool) {
+	var (
+		best  ghRelease
+		bestV manifest.Version
+		found bool
+	)
+	for _, r := range all {
+		tag, ok := strings.CutPrefix(r.TagName, plugin+"/")
+		if !ok || r.Draft || r.Prerelease {
+			continue
+		}
+		v, err := manifest.ParseVersion(tag)
+		if err != nil || len(v.Pre) > 0 || (found && v.Compare(bestV) <= 0) {
+			continue
+		}
+		best, bestV, found = r, v, true
+	}
+	return best, found
+}
+
+// wasmSuffix ends the name (without extension) of the archive of a
+// WebAssembly plugin: "_wasm", or the "_wasip1_wasm" GoReleaser derives
+// from GOOS and GOARCH.
+const wasmSuffix = "_wasm"
+
+// platformAsset picks the archive for goos/goarch: the WebAssembly archive
+// (_wasm.tar.gz), which serves every platform, or else the asset whose name
 // ends with _<os>_<arch>.tar.gz (or .zip). Several matches are an error.
 func platformAsset(assets []ghAsset, goos, goarch string) (ghAsset, error) {
-	var found []ghAsset
+	var found, wasm []ghAsset
 	var names []string
 	for _, a := range assets {
 		if FormatOf(a.Name) == "" {
@@ -103,9 +161,15 @@ func platformAsset(assets []ghAsset, goos, goarch string) (ghAsset, error) {
 		}
 		names = append(names, a.Name)
 		base := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(a.Name, ".tar.gz"), ".tgz"), ".zip")
-		if strings.HasSuffix(base, "_"+goos+"_"+goarch) {
+		switch {
+		case strings.HasSuffix(base, wasmSuffix):
+			wasm = append(wasm, a)
+		case strings.HasSuffix(base, "_"+goos+"_"+goarch):
 			found = append(found, a)
 		}
+	}
+	if len(wasm) > 0 {
+		found = wasm
 	}
 	switch len(found) {
 	case 1:
@@ -114,7 +178,7 @@ func platformAsset(assets []ghAsset, goos, goarch string) (ghAsset, error) {
 		if len(names) == 0 {
 			return ghAsset{}, errors.New("the release has no .tar.gz or .zip asset (see docs/plugins.md for the expected layout)")
 		}
-		return ghAsset{}, fmt.Errorf("no asset for %s/%s (want <name>_<version>_%s_%s.tar.gz); assets: %s", goos, goarch, goos, goarch, strings.Join(names, ", "))
+		return ghAsset{}, fmt.Errorf("no asset for %s/%s (want <name>_<version>_%s_%s.tar.gz or <name>_<version>_wasm.tar.gz); assets: %s", goos, goarch, goos, goarch, strings.Join(names, ", "))
 	default:
 		return ghAsset{}, fmt.Errorf("several assets for %s/%s: %s", goos, goarch, strings.Join(assetNames(found), ", "))
 	}
@@ -164,7 +228,7 @@ func (f *Fetcher) fetchGitHub(ctx context.Context, src Source, req Request) (*Pa
 	if err != nil {
 		return nil, err
 	}
-	src.Tag = rel.TagName
+	src.Tag = strings.TrimPrefix(rel.TagName, src.Plugin+"/")
 	asset, err := platformAsset(rel.Assets, f.goos, f.goarch)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", src, err)
@@ -172,36 +236,17 @@ func (f *Fetcher) fetchGitHub(ctx context.Context, src Source, req Request) (*Pa
 	octet := f.ghHeader("application/octet-stream")
 
 	pkg := &Package{Source: src}
-	var sums map[string]string
-	sumsAsset, hasSums := findAsset(rel.Assets, ChecksumsAsset)
-	bundleAsset, hasBundle := findAsset(rel.Assets, BundleAsset)
-	if hasBundle && !hasSums {
-		return nil, fmt.Errorf("%s: %s without %s", src, BundleAsset, ChecksumsAsset)
+	rs, err := f.releaseSums(ctx, src, rel, req.Signer, false)
+	if err != nil {
+		return nil, err
 	}
-	if hasSums {
-		sumsData, err := getBytes(ctx, f.client, sumsAsset.URL, octet, maxChecksums)
-		if err != nil {
-			return nil, fmt.Errorf("download %s: %w", ChecksumsAsset, err)
-		}
-		if sums, err = ParseChecksums(sumsData); err != nil {
-			return nil, err
-		}
-		id, err := f.identity(src, req.Signer, TagRegexp(rel.TagName))
-		if err != nil && hasBundle {
-			return nil, err
-		}
-		if hasBundle {
-			bundleData, err := getBytes(ctx, f.client, bundleAsset.URL, octet, MaxBundleSize)
-			if err != nil {
-				return nil, fmt.Errorf("download %s: %w", BundleAsset, err)
-			}
-			pkg.Verification = f.verifier.VerifyBlob(ctx, bundleData, sumsData, id)
-			if pkg.Verification.Err != nil {
-				// Refuse before downloading anything else.
-				return pkg, nil
-			}
-		}
+	pkg.Verification = rs.verification
+	if pkg.Verification.Err != nil {
+		// Refuse before downloading anything else.
+		return pkg, nil
 	}
+	sums := rs.sums
+	pkg.Digest = rs.digest
 
 	archive := filepath.Join(req.StagingDir, "download"+formatExt(asset.Name))
 	out, err := os.OpenFile(archive, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -231,6 +276,60 @@ func (f *Fetcher) fetchGitHub(ctx context.Context, src Source, req Request) (*Pa
 	_ = os.Remove(archive)
 	pkg.Dir = dir
 	return pkg, nil
+}
+
+// releaseSums is what checksums.txt says about a release.
+type releaseSums struct {
+	sums         map[string]string // nil: the release has no checksums.txt
+	digest       string            // "sha256:<hex>" of checksums.txt
+	verification Verification
+}
+
+// releaseSums downloads checksums.txt and verifies its signature, if any.
+// With public, files come from their public download URL: no token and no
+// API rate limit, but no private repository either.
+func (f *Fetcher) releaseSums(ctx context.Context, src Source, rel *ghRelease, signer string, public bool) (releaseSums, error) {
+	var out releaseSums
+	get := func(a ghAsset, limit int64) ([]byte, error) {
+		u, h := a.URL, f.ghHeader("application/octet-stream")
+		if public && a.BrowserURL != "" {
+			u, h = a.BrowserURL, nil
+		}
+		data, err := getBytes(ctx, f.client, u, h, limit)
+		if err != nil {
+			return nil, fmt.Errorf("download %s: %w", a.Name, err)
+		}
+		return data, nil
+	}
+	sumsAsset, hasSums := findAsset(rel.Assets, ChecksumsAsset)
+	bundleAsset, hasBundle := findAsset(rel.Assets, BundleAsset)
+	if hasBundle && !hasSums {
+		return out, fmt.Errorf("%s: %s without %s", src, BundleAsset, ChecksumsAsset)
+	}
+	if !hasSums {
+		return out, nil
+	}
+	data, err := get(sumsAsset, maxChecksums)
+	if err != nil {
+		return out, err
+	}
+	if out.sums, err = ParseChecksums(data); err != nil {
+		return out, err
+	}
+	out.digest = "sha256:" + sha256Hex(data)
+	if !hasBundle {
+		return out, nil
+	}
+	id, err := f.identity(src, signer, tagRegexp(src.Plugin, strings.TrimPrefix(rel.TagName, src.Plugin+"/")))
+	if err != nil {
+		return out, err
+	}
+	bundleData, err := get(bundleAsset, MaxBundleSize)
+	if err != nil {
+		return out, err
+	}
+	out.verification = f.verifier.VerifyBlob(ctx, bundleData, data, id)
+	return out, nil
 }
 
 func formatExt(name string) string {

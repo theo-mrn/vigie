@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -142,7 +143,7 @@ func TestDiscoverStates(t *testing.T) {
 		{"disabled", installed(t, ok, store.StatusOK, false), nil, StateDisabled, "disabled"},
 		{"disabled in config", installed(t, ok, store.StatusOK, true), func(o *Options) { o.Disabled = []string{"ok"} }, StateDisabled, "config.yaml"},
 		{"unsigned refused", installed(t, ok, store.StatusOK, true), func(o *Options) { o.RequireSigned = true }, StateInvalid, "unsigned"},
-		{"wasm not supported", installed(t, mkManifest(t, "ok", "wasm", "", defaultIDs("ok")), store.StatusOK, true), nil, StateInvalid, "not supported"},
+		{"wasm", installed(t, mkManifest(t, "ok", "wasm", "", defaultIDs("ok")), store.StatusOK, true), nil, StateStopped, ""},
 		{"incompatible vigie", installed(t, mkManifest(t, "ok", "rpc", ">=9.0.0", defaultIDs("ok")), store.StatusOK, true), nil, StateInvalid, "requires Vigie"},
 		{"dev build satisfies any constraint", installed(t, mkManifest(t, "ok", "rpc", ">=9.0.0", defaultIDs("ok")), store.StatusOK, true),
 			func(o *Options) { o.VigieVersion = "dev" }, StateStopped, ""},
@@ -173,6 +174,9 @@ func TestDiscoverStates(t *testing.T) {
 func TestCollisions(t *testing.T) {
 	alpha := mkManifest(t, "alpha", "rpc", "", ids{col: "shared.col", act: "pod.delete", rule: "shared.rule", cmd: "alpha.cmd", seg: "security"})
 	beta := mkManifest(t, "beta", "rpc", "", ids{col: "shared.col", act: "beta.act", rule: "shared.rule", cmd: "alpha.cmd", seg: "beta.seg"})
+	for _, m := range []*manifest.Manifest{alpha, beta} {
+		m.Contributes.ProblemDetectors = []manifest.ProblemDetector{{ID: "shared.failed", Title: "Failed"}}
+	}
 	f := &fixture{st: plugintest.NewStore(t.TempDir()), b: plugintest.NewBackend(), reg: action.NewRegistry()}
 	f.st.Set(installed(t, beta, store.StatusOK, true))
 	f.st.Set(installed(t, alpha, store.StatusOK, true))
@@ -192,7 +196,7 @@ func TestCollisions(t *testing.T) {
 			t.Errorf("alpha detail %q lacks %q", a.StateDetail, want)
 		}
 	}
-	for _, want := range []string{`column "shared.col" refused: already provided by plugin alpha`, `rule "shared.rule"`, `command "alpha.cmd"`} {
+	for _, want := range []string{`column "shared.col" refused: already provided by plugin alpha`, `rule "shared.rule"`, `command "alpha.cmd"`, `"shared.failed" refused`} {
 		if !strings.Contains(b.StateDetail, want) {
 			t.Errorf("beta detail %q lacks %q", b.StateDetail, want)
 		}
@@ -298,4 +302,32 @@ func (builtinAction) Preview(context.Context, action.Target) (action.Preview, er
 }
 func (builtinAction) Run(context.Context, action.Target) (action.Result, error) {
 	return action.Result{}, nil
+}
+
+func TestSetSettings(t *testing.T) {
+	a, b := installed(t, mkManifest(t, "a", "rpc", "", defaultIDs("a")), store.StatusOK, true), installed(t, mkManifest(t, "b", "rpc", "", defaultIDs("b")), store.StatusOK, true)
+	f := newFixture(t, func(o *Options) { o.Settings = map[string]json.RawMessage{"a": []byte(`{"x":1}`)} }, a, b)
+	inst := func(name string) *host.Instance {
+		f.m.mu.RLock()
+		defer f.m.mu.RUnlock()
+		return f.m.entries[name].inst
+	}
+	ia, ib := inst("a"), inst("b")
+	set := func(s string) {
+		t.Helper()
+		if err := f.m.SetSettings(map[string]json.RawMessage{"a": []byte(s)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`{"x":1}`)
+	if inst("a") != ia {
+		t.Error("the same settings must not restart the plugin")
+	}
+	set(`{"x":2}`)
+	if inst("a") == ia || inst("b") != ib {
+		t.Error("only the plugin whose settings changed must be restarted")
+	}
+	if len(f.m.Columns("pods")) != 2 {
+		t.Error("the contributions must stay")
+	}
 }

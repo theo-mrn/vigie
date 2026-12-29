@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path"
@@ -314,6 +315,22 @@ func (v *validator) plugins(p *Plugins) {
 		if strings.TrimSpace(name) == "" {
 			v.add(joinIndex("plugins.disabled", i), "plugin name must not be empty")
 		}
+	}
+	for name, s := range p.Settings {
+		key := joinField("plugins.settings", name)
+		if strings.TrimSpace(name) == "" {
+			v.add("plugins.settings", "plugin name must not be empty")
+		} else if _, err := json.Marshal(s); err != nil {
+			v.add(key, "keys must be strings")
+		}
+	}
+	switch idx := strings.TrimSpace(p.Index); {
+	case idx == "" || strings.HasPrefix(idx, "https://") || strings.HasPrefix(idx, "~/") || filepath.IsAbs(idx):
+		p.Index = idx
+	case strings.Contains(idx, "://"):
+		v.add("plugins.index", fmt.Sprintf("must be an https:// URL or a file, got %q", idx))
+	case v.file != "":
+		p.Index = filepath.Join(filepath.Dir(v.file), idx) // relative to the config file
 	}
 }
 

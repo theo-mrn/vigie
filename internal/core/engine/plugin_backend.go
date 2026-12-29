@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"k8s.io/apimachinery/pkg/types"
+
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/cluster"
 	"github.com/theo-mrn/vigie/internal/core/contrib"
@@ -50,8 +52,6 @@ type pluginsState struct {
 
 	secMu    sync.Mutex
 	attached map[*secState]bool
-
-	rows sync.Map // plugRowKey → *plugRows
 
 	reservedOnce  sync.Once
 	reservedRules map[string]bool
@@ -104,10 +104,8 @@ func (e *engine) pluginsContextChanged() {
 	}
 }
 
-// notePluginNamespace records the namespace the user looks at (the engine
-// has no namespace API: unfiltered list subscriptions are the signal) and
-// tells plugins, debounced.
-func (e *engine) notePluginNamespace(ns string) {
+// SetNamespace implements Engine: plugins are told, debounced.
+func (e *engine) SetNamespace(ns string) {
 	if e.plug.mgr == nil {
 		return
 	}
@@ -233,6 +231,8 @@ func (b pluginBackend) Reserved(typ, kindID, id string) bool {
 		return e.plug.reservedRules[id]
 	case plugin.ContribFindingsProviders:
 		return id == rbac.ProviderID || id == imageProviderID || id == policyReportProviderID || id == gatekeeperProviderID
+	case plugin.ContribProblemDetectors:
+		return false // built-in detection has no IDs
 	case plugin.ContribDetailTabs:
 		return slices.Contains(reservedTabs, id)
 	case plugin.ContribCommands:
@@ -299,7 +299,7 @@ func (b pluginBackend) NotifyKind(contextName, kindID string) {
 }
 
 // FindingsChanged implements plugin.Backend.
-func (b pluginBackend) FindingsChanged(contextName string) {
+func (b pluginBackend) FindingsChanged(contextName string, objects []types.UID) {
 	e := b.e
 	p := &e.plug
 	p.secMu.Lock()
@@ -311,7 +311,11 @@ func (b pluginBackend) FindingsChanged(contextName string) {
 	}
 	p.secMu.Unlock()
 	for _, ss := range states {
-		ss.dependenciesChanged()
+		if objects != nil {
+			ss.objectsChanged(objects)
+		} else {
+			ss.dependenciesChanged()
+		}
 	}
 }
 

@@ -112,9 +112,13 @@ func TestInProcessWatchPreviewRun(t *testing.T) {
 
 	// Preview collects the diff of the dry-run write; nothing is written.
 	target := protocol.Object{Ref: protocol.Ref{Kind: "pods", Namespace: "default", Name: "web"}}
-	pv, diffs, err := in.Preview(t.Context(), protocol.ActionParams{Action: "test.act", Context: "alpha", Kind: "pods", Targets: []protocol.Object{target}})
+	res1, err := in.Preview(t.Context(), protocol.ActionParams{Action: "test.act", Context: "alpha", Kind: "pods", Targets: []protocol.Object{target}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	pv, diffs := res1.Preview, res1.Diffs
+	if len(res1.Writes) != 1 {
+		t.Fatalf("previewed writes = %v", res1.Writes)
 	}
 	if pv.Summary != "ack" || len(diffs) != 1 || !strings.Contains(diffs[0], "+    acked: \"yes\"") {
 		t.Fatalf("preview = %+v diffs = %q", pv, diffs)

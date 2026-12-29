@@ -234,7 +234,7 @@ func (v *ListView) ClaimsKey(msg tea.KeyPressMsg) bool {
 // SetInitialTab shows a detail tab from the start (security overview →
 // object, with its Security tab open).
 func (v *ListView) SetInitialTab(id string) {
-	v.panel.active = id
+	v.panel.active, v.panel.chosen = id, true
 	v.env.Layout.Collapsed = false
 	if v.env.Layout.Zoom == ZoomList {
 		v.env.Layout.Zoom = ZoomNone
@@ -335,6 +335,7 @@ func (v *ListView) reload() tea.Cmd {
 	if ds, ok := v.src.(decoratedSource); ok {
 		v.table.SetEmptyText(ds.emptyText(v.env))
 	}
+	v.table.SetCustom(snap.Kind.CRD)
 	if text := v.elsewhere(snap); text != "" {
 		v.table.SetEmptyText(text)
 	}

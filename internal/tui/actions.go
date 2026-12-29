@@ -192,7 +192,7 @@ func (m *Model) executed(msg execMsg) tea.Cmd {
 		return nil
 	}
 	if len(msg.plan.Target.Refs) > 1 {
-		if lv, ok := m.top().(*views.ListView); ok {
+		if lv, ok := m.top().(interface{ ClearMarks() }); ok {
 			lv.ClearMarks()
 		}
 	}

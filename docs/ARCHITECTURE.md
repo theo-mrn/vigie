@@ -115,7 +115,7 @@ Coût accepté : un peu plus de mémoire qu'en Rust. On le compense par la disci
 | CLI | `github.com/spf13/cobra` | Flags compatibles kubectl : `--context`, `-n`, `-A`, `--kubeconfig` |
 | Logs internes | `log/slog` vers un fichier | **Jamais sur stdout/stderr** : ça corromprait l'écran |
 | Scan d'images | Trivy (CLI détectée au runtime en v1, bibliothèque à évaluer ensuite) | Voir section 7.3 |
-| Plugins | JSON-RPC 2.0 sur stdio (implémentation maison légère ou `github.com/sourcegraph/jsonrpc2`) ; plus tard `github.com/tetratelabs/wazero` (WASM) et `go.starlark.net` | Voir section 9 |
+| Plugins | JSON-RPC 2.0 sur stdio (implémentation maison légère ou `github.com/sourcegraph/jsonrpc2`) ; `github.com/tetratelabs/wazero` (WASM) ; plus tard `go.starlark.net` | Voir section 9 |
 | Tests TUI | `github.com/charmbracelet/x/exp/teatest` | Golden files |
 | Tests K8s | `client-go/kubernetes/fake`, `envtest`, `kind` pour l'e2e | |
 | Lint | `golangci-lint` (config stricte), `govulncheck` | |
@@ -181,7 +181,7 @@ vigie/
 │   │   │   └── finding.go
 │   │   ├── audit/
 │   │   ├── config/
-│   │   └── plugin/       # Manager, rpc/, host/ (API hôte + permissions), wasm/ (plus tard)
+│   │   └── plugin/       # Manager, rpc/, host/ (API hôte + permissions), wasm/
 │   └── tui/
 │       ├── app.go        # Root model, routing des messages
 │       ├── layout/       # Panneaux, splits, focus, redimensionnement
@@ -515,7 +515,7 @@ plugins:                 # cf. section 9
 |---|---|---|---|---|
 | **T1 — Commande** | Exécutable externe lancé avec des variables de template | Ajouter une action (palette + raccourci) | Aucune (processus utilisateur) | 3 |
 | **T2 — RPC** | Processus séparé, **JSON-RPC 2.0 sur stdio** | Tout : actions, colonnes, onglets, findings, vues, commandes | Isolation de processus, accès aux données **via Vigie uniquement** | 6 |
-| **T3 — WASM** | Module `.wasm` exécuté par `wazero` (sans CGo) | Même API que T2 | **Bac à sable réel** : pas de FS, pas de réseau, pas d'env sauf autorisation | Plus tard |
+| **T3 — WASM** | Module `.wasm` exécuté par `wazero` (sans CGo) | Même API que T2 | **Bac à sable réel** : pas de FS, pas de réseau, pas d'env sauf autorisation | v0.5.0 (ADR 0013) |
 | **Règles Starlark** | Scripts `.star` évalués en embarqué | Règles de posture et colonnes calculées | Bac à sable (Starlark est déterministe, sans I/O) | Plus tard |
 
 **Exclu** : le package `plugin` natif de Go (ne marche pas sous Windows, exige des versions de dépendances identiques au binaire hôte).
@@ -534,6 +534,7 @@ Ce qu'un plugin peut ajouter, et le registre du moteur qui le reçoit :
 | `rules` | `security.RuleRegistry` | Règles de conformité internes à l'entreprise |
 | `findingsProviders` | `security.ProviderRegistry` | Import des alertes Falco, des rapports d'un scanner maison |
 | `commands` | palette | « Ouvrir le runbook de ce service » |
+| `problemDetectors` | `problems.Merge` | Entrées du tiroir des problèmes : « release Helm en échec » |
 | `views` | `views.Registry` | Vue complète (table fournie par le plugin) : « Coûts par namespace » |
 | `statusSegments` | barre de statut | Badge « incident en cours » |
 
@@ -549,7 +550,7 @@ description: Statut de sync Argo CD et rollback
 author: Jane Doe <jane@example.com>
 homepage: https://github.com/jane/vigie-argo
 license: Apache-2.0
-vigie: ">=0.6.0"               # versions de Vigie compatibles
+vigie: ">=0.5.0"               # versions de Vigie compatibles
 protocol: 1                    # version du protocole plugin
 
 runtime:
@@ -641,6 +642,7 @@ contributes:
 | `action/run` | Exécuter l'action | 60 s (annulable) |
 | `command/run` | Exécuter une commande de palette | 60 s |
 | `security/check` | Findings pour un lot d'objets | 2 s |
+| `problems/detect` | Entrées du tiroir des problèmes (cache de 30 s) | 5 s |
 | `view/rows` | Lignes d'une vue fournie par le plugin | 2 s |
 | `context/changed` | Notification : changement de contexte ou namespace | — |
 
@@ -656,6 +658,8 @@ contributes:
 | `ui/confirm` | `ui:confirm` |
 | `ui/openURL` | `network:<url>` |
 | `clipboard/write` | `clipboard` |
+| `net/fetch` | `network:<url>` (requête HTTP faite par Vigie, seul accès réseau en T3) |
+| `sigstore/verify` | aucune (vérification d'une signature Sigstore sans clé par Vigie, avec sa racine de confiance : un plugin n'embarque pas la bibliothèque Sigstore) |
 | `storage/get`, `storage/set` | aucune (clé-valeur privée par plugin, dans `$XDG_DATA_HOME/vigie/plugins/<nom>/state`) |
 
 **Exemple :**
@@ -741,10 +745,12 @@ vigie plugin install github.com/jane/vigie-argo@v1.2.0   # release GitHub
 vigie plugin install oci://ghcr.io/jane/vigie-argo:1.2.0  # artefact OCI
 vigie plugin install ./mon-plugin --dev                   # dev local, rechargement à chaud
 vigie plugin list | info <nom> | enable | disable | update | remove
+vigie plugin sync [plugins.lock]                         # installer le jeu de plugins de l'équipe
+vigie plugin search <mots>                               # topic GitHub ou index d'équipe
 ```
 
 - Emplacement : `$XDG_DATA_HOME/vigie/plugins/<nom>/<version>/`.
-- **Vérification de signature cosign** (keyless, identité attendue = dépôt source) avant installation. Non signé : avertissement renforcé, et refusé si `security.plugins.requireSigned: true`.
+- **Vérification de signature cosign** (keyless, identité attendue = dépôt source) avant installation. Non signé : avertissement renforcé, et refusé si `plugins.requireSigned: true`.
 - `plugins.lock` : version, hash, permissions accordées. Commitable dans un dépôt d'équipe pour partager le même jeu de plugins.
 - Gestion aussi possible depuis la TUI (vue « Plugins » : état, permissions, logs, crashs).
 - Pas de place de marché centralisée en v1 : un topic GitHub `vigie-plugin` et une liste dans la doc suffisent.
@@ -763,7 +769,7 @@ type Manager interface {
 - Au démarrage : lecture des manifestes, puis enregistrement des **contributions statiques** dans les registres avec des adaptateurs (`pluginAction` implémente `action.Action` et délègue à `Call`). Les processus ne sont pas lancés.
 - `internal/core/plugin/rpc` : transport JSON-RPC (framing, multiplexage des ids, annulation via `$/cancelRequest`).
 - `internal/core/plugin/host` : implémentation de l'API hôte, avec le contrôle des permissions en tête de chaque méthode.
-- `internal/core/plugin/wasm` (plus tard) : même interface de transport, au-dessus de `wazero`.
+- `internal/core/plugin/wasm` : même interface de transport, au-dessus de `wazero`.
 - La TUI ne sait **pas** si une contribution vient d'un plugin, sauf pour afficher le badge d'origine.
 
 ### 9.11 Ce qu'il faut préparer dès la phase 1
@@ -788,7 +794,7 @@ Même si les plugins arrivent en phase 6, ces contraintes s'appliquent **dès le
 | Mémoire (cluster de 5 000 pods) | < 250 Mo |
 | CPU au repos | ~0 % (pas de polling, uniquement des watch + un tick d'1 s) |
 
-- Benchmarks Go sur `render` et le filtrage, profiling `pprof` activable via `--pprof :6060`.
+- Benchmarks Go sur `render` et le filtrage, profiling `pprof` activable via `--pprof :6060` (les profils CPU portent le label `plugin=<module>` pour le temps passé dans chaque plugin WASM).
 - Faux cluster à grande échelle pour les tests : fake clientset alimenté par un générateur de N pods.
 
 ---
@@ -865,6 +871,7 @@ Même si les plugins arrivent en phase 6, ces contraintes s'appliquent **dès le
 - [x] Alias, keymap configurable, thèmes utilisateur.
 - [x] PolicyReports Kyverno/Gatekeeper.
 - [x] Impersonation en lecture seule (`--as`), contextes épinglés (watchdog), comparaison de deux contextes `:diff` et onglet « Exposure » (ADR 0012).
+- [x] Plugins WASM (T3) avec isolation réelle, `problems/detect`, Secrets par type, actions sur les lignes de vues, `vigie plugin sync` et `search`, SDK en module séparé (ADR 0013).
 - [x] Release signée (GoReleaser, cosign, SBOM, Homebrew). *(pipeline prêt et vérifié en snapshot ; première release à publier en poussant un tag)*
 
 ### Phase 6 — Plugins RPC
@@ -877,7 +884,6 @@ Même si les plugins arrivent en phase 6, ces contraintes s'appliquent **dès le
 - **Critère de sortie** : un plugin tiers (colonne + action + règle) s'installe, demande ses permissions, fonctionne, et son crash ne gêne pas Vigie.
 
 ### Plus tard (hors v1)
-- Plugins T3 en WASM (`wazero`) avec isolation réelle des capacités.
 - Règles de sécurité et colonnes calculées en Starlark.
 - Vue graphe des relations (Ingress → Service → Pods → Node) en ASCII.
 - Multi-cluster simultané (même vue sur plusieurs contextes).

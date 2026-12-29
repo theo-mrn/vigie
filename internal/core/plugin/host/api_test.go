@@ -1,10 +1,13 @@
 package host
 
 import (
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -249,6 +252,86 @@ func TestWriteFlow(t *testing.T) {
 			t.Logf("audit params: %+v", got)
 		}
 	})
+	t.Run("run token covers exactly the previewed writes", func(t *testing.T) {
+		e := newEnv(t)
+		e.b.confirmWith(false)
+		a, _ := e.bareAPI(t, "k8s:write:pods")
+		fp := func(method string, params any) string {
+			raw, err := json.Marshal(params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := protocol.WriteFingerprint(method, raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+		dry := patch
+		dry.DryRun, dry.Reason = true, "preview"
+		del := protocol.K8sDeleteParams{Context: "alpha", Kind: "pods", Namespace: "default", Name: "db"}
+		scope := RunScope{Plugin: "bare", Action: "test.act", Context: "alpha", Writes: true,
+			Previewed: []string{fp(protocol.MethodK8sPatch, dry), fp(protocol.MethodK8sDelete, del)}}
+		token, release, err := e.shared.NewRunToken(scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		changed := patch
+		changed.RunToken, changed.Patch = token, json.RawMessage(`{"metadata":{"labels":{"team":"evil"}}}`)
+		if _, err := call(a, protocol.MethodK8sPatch, changed); codeOf(err) != protocol.CodeRejected {
+			t.Fatalf("another patch of a previewed object must be confirmed: %v", err)
+		}
+		same := patch
+		same.RunToken, same.Reason = token, "run"
+		if _, err := call(a, protocol.MethodK8sPatch, same); err != nil {
+			t.Fatalf("previewed write: %v", err)
+		}
+		del.RunToken = token
+		if _, err := call(a, protocol.MethodK8sDelete, del); codeOf(err) != protocol.CodeRejected {
+			t.Fatalf("a previewed delete needs a destructive action: %v", err)
+		}
+		scope.Destructive = true
+		token2, release2, err := e.shared.NewRunToken(scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release2()
+		del.RunToken = token2
+		if _, err := call(a, protocol.MethodK8sDelete, del); err != nil {
+			t.Fatalf("previewed delete: %v", err)
+		}
+	})
+	t.Run("the user never sees Secret values", func(t *testing.T) {
+		e := newEnv(t)
+		e.b.confirmWith(true)
+		a, _ := e.bareAPI(t, "k8s:write:secrets", "k8s:secrets")
+		value := base64.StdEncoding.EncodeToString([]byte("changed"))
+		res, err := call(a, protocol.MethodK8sPatch, protocol.K8sPatchParams{Context: "alpha", Kind: "secrets", Namespace: "default", Name: "db",
+			PatchType: protocol.PatchMerge, Patch: json.RawMessage(`{"data":{"password":"` + value + `"}}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := res.(protocol.WriteResult).Diff; !strings.Contains(d, value) {
+			t.Errorf("the plugin may read Secret values: %q", d)
+		}
+		d := e.b.nextEvent(t, EventConfirm).Plan.Preview.Diff
+		if strings.Contains(d, value) || !strings.Contains(d, "password: "+maskedChanged) {
+			t.Errorf("shown diff = %q", d)
+		}
+	})
+	t.Run("a diff too large to show is not covered", func(t *testing.T) {
+		in := &Instance{}
+		c := &previewCollector{}
+		in.previews = []*previewCollector{c}
+		ref := protocol.Ref{Kind: "pods", Name: "x"}
+		in.addPreviewDiff(ref, strings.Repeat("x", maxPreviewBytes), "big", false)
+		in.addPreviewDiff(ref, "small", "small", false)
+		in.addPreviewDiff(ref, strings.Repeat("-x\n", maxPreviewBytes), "deleted", true)
+		if len(c.diffs) != 3 || !slices.Equal(c.writes, []string{"small", "deleted"}) || !strings.Contains(c.diffs[2], "lines not shown") || !strings.Contains(c.diffs[0], "confirmed separately") {
+			t.Errorf("writes = %v, diffs = %d", c.writes, len(c.diffs))
+		}
+	})
 	t.Run("conflict", func(t *testing.T) {
 		e := newEnv(t)
 		e.b.confirmWith(true)
@@ -381,5 +464,43 @@ func TestStorage(t *testing.T) {
 	}
 	if got, _ := s2.call(&protocol.Request{Method: protocol.MethodStorageGet, Params: json.RawMessage(`{"key":"seen"}`)}); got.(protocol.StorageGetResult).Found {
 		t.Fatal("deleted key still present")
+	}
+}
+
+func TestSigstoreVerify(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.bareAPI(t)
+	digest := "sha256:" + strings.Repeat("ab", 32)
+	p := protocol.SigstoreVerifyParams{Bundle: json.RawMessage(`{"mediaType":"x"}`), ArtifactDigest: digest}
+	if _, err := call(a, protocol.MethodSigstoreVerify, p); codeOf(err) != protocol.CodeUnavailable {
+		t.Fatalf("without a verifier: %v", err)
+	}
+	var got protocol.SigstoreVerifyParams
+	e.shared.sigstore = func(_ context.Context, p protocol.SigstoreVerifyParams) (protocol.SigstoreVerifyResult, error) {
+		got = p
+		return protocol.SigstoreVerifyResult{Reason: "bad\x1b[31m signature"}, nil
+	}
+	res, err := call(a, protocol.MethodSigstoreVerify, p)
+	if err != nil || got.ArtifactDigest != digest || strings.Contains(res.(protocol.SigstoreVerifyResult).Reason, "\x1b") {
+		t.Fatalf("result %+v, %v; params %+v", res, err, got)
+	}
+	for name, bad := range map[string]protocol.SigstoreVerifyParams{
+		"both":       {Bundle: p.Bundle, Artifact: []byte("a"), ArtifactDigest: digest},
+		"no digest":  {Bundle: p.Bundle},
+		"bad bundle": {Bundle: json.RawMessage(`"x"`), Artifact: []byte("a")},
+	} {
+		if _, err := call(a, protocol.MethodSigstoreVerify, bad); codeOf(err) != protocol.CodeInvalidParams {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	big := protocol.SigstoreVerifyParams{Bundle: p.Bundle, Artifact: make([]byte, protocol.MaxSigstoreArtifactBytes+1)}
+	if _, err := call(a, protocol.MethodSigstoreVerify, big); codeOf(err) != protocol.CodeLimitExceeded {
+		t.Errorf("large artifact: %v", err)
+	}
+	e.shared.sigstore = func(context.Context, protocol.SigstoreVerifyParams) (protocol.SigstoreVerifyResult, error) {
+		return protocol.SigstoreVerifyResult{}, errors.New("offline")
+	}
+	if _, err := call(a, protocol.MethodSigstoreVerify, p); codeOf(err) != protocol.CodeUnavailable {
+		t.Errorf("no trusted root: %v", err)
 	}
 }

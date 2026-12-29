@@ -74,15 +74,19 @@ func NewFetcher(o Options) *Fetcher {
 	if f.verifier == nil {
 		cache := o.TUFCacheDir
 		if cache == "" {
-			if d, err := os.UserCacheDir(); err == nil {
-				cache = filepath.Join(d, "vigie", "sigstore-tuf")
-			} else {
-				cache = filepath.Join(os.TempDir(), "vigie-sigstore-tuf")
-			}
+			cache = DefaultTUFCacheDir()
 		}
 		f.verifier = NewSigVerifier(PublicGoodTrustedRoot(cache, f.client))
 	}
 	return f
+}
+
+// DefaultTUFCacheDir is where the Sigstore TUF metadata is cached.
+func DefaultTUFCacheDir() string {
+	if d, err := os.UserCacheDir(); err == nil {
+		return filepath.Join(d, "vigie", "sigstore-tuf")
+	}
+	return filepath.Join(os.TempDir(), "vigie-sigstore-tuf")
 }
 
 // Request is one fetch.
@@ -110,7 +114,9 @@ type Package struct {
 	Verification Verification
 	// Source is the resolved source (the GitHub tag of "latest").
 	Source Source
-	// Digest is the OCI manifest digest (OCI sources).
+	// Digest ("sha256:<hex>") identifies the release on every platform: the
+	// OCI manifest digest, or the hash of a GitHub release's checksums.txt.
+	// Empty for a directory or a release without checksums.
 	Digest string
 	Dev    bool
 }
@@ -151,6 +157,9 @@ func (f *Fetcher) Fetch(ctx context.Context, req Request) (*Package, error) {
 		return nil, err
 	}
 	pkg.Manifest = m
+	if want := pkg.Source.Plugin; want != "" && want != m.Name {
+		return nil, fmt.Errorf("%s contains the plugin %q", pkg.Source, m.Name)
+	}
 	if want := pkg.Source.versionTag(); want != "" && want != m.Version {
 		return nil, fmt.Errorf("%s: the manifest says version %s but the release is %s", pkg.Source, m.Version, want)
 	}

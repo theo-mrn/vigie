@@ -164,6 +164,7 @@ func TestLoadFullConfig(t *testing.T) {
 				{ID: "my.tool-2", AppliesTo: []string{"*"}, Command: "/usr/local/bin/tool", Destructive: true, Mode: ModeOutput},
 			},
 			Disabled: []string{"argo"},
+			Settings: map[string]map[string]any{},
 		},
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -575,5 +576,38 @@ func TestRuleFilesRelativeToConfig(t *testing.T) {
 	want := []string{filepath.Join(dir, "rules/*.yaml"), "~/r.yaml", abs}
 	if !slices.Equal(cfg.Security.RuleFiles, want) {
 		t.Fatalf("ruleFiles = %q, want %q", cfg.Security.RuleFiles, want)
+	}
+}
+
+func TestPluginIndex(t *testing.T) {
+	dir := t.TempDir()
+	for in, want := range map[string]string{
+		"https://example.com/i.yaml": "https://example.com/i.yaml",
+		"plugins/index.yaml":         filepath.Join(dir, "plugins", "index.yaml"),
+	} {
+		cfg, err := Load(writeFile(t, dir, "config.yaml", "plugins:\n  index: "+in+"\n"))
+		if err != nil || cfg.Plugins.Index != want {
+			t.Errorf("%s: %q, %v", in, cfg.Plugins.Index, err)
+		}
+	}
+	if _, err := Load(writeFile(t, dir, "config.yaml", "plugins:\n  index: http://example.com/i.yaml\n")); err == nil {
+		t.Error("an index over plain http must be refused")
+	}
+}
+
+func TestPluginSettings(t *testing.T) {
+	dir := t.TempDir()
+	cfg, err := Load(writeFile(t, dir, "config.yaml", "plugins:\n  settings:\n    cost: {currency: EUR, cpuHour: 0.03, nodes: {big: 1}}\n    cnpg: {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Plugins.SettingsJSON()
+	if len(got) != 1 || string(got["cost"]) != `{"cpuHour":0.03,"currency":"EUR","nodes":{"big":1}}` {
+		t.Errorf("got %s", got)
+	}
+	for _, bad := range []string{"cost: [a]", "cost: {a: {2: b}}", `"": {a: b}`} {
+		if _, err := Load(writeFile(t, dir, "config.yaml", "plugins:\n  settings:\n    "+bad+"\n")); err == nil {
+			t.Errorf("%s: want an error", bad)
+		}
 	}
 }

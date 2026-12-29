@@ -2,8 +2,12 @@ package plugin
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"maps"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/plugin/host"
@@ -21,6 +25,45 @@ type pluginAction struct {
 	plugin string
 	def    manifest.Action
 	fp     string // fingerprint: re-registered when the manifest changes
+
+	mu        sync.Mutex
+	previewed map[string]previewedWrites // by action.Preview.Token
+}
+
+// previewedWrites are the writes one preview showed, kept until the user
+// answers its confirmation.
+type previewedWrites struct {
+	writes  []string
+	expires time.Time
+}
+
+// previewTTL bounds how long a preview can wait for its confirmation; past
+// it, the writes are confirmed one by one.
+const previewTTL = 30 * time.Minute
+
+func (a *pluginAction) remember(writes []string) string {
+	token := rand.Text()
+	now := time.Now()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	maps.DeleteFunc(a.previewed, func(_ string, p previewedWrites) bool { return now.After(p.expires) })
+	if a.previewed == nil {
+		a.previewed = map[string]previewedWrites{}
+	}
+	a.previewed[token] = previewedWrites{writes: writes, expires: now.Add(previewTTL)}
+	return token
+}
+
+// take returns the writes of a preview, once.
+func (a *pluginAction) take(token string) []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p := a.previewed[token]
+	delete(a.previewed, token)
+	if time.Now().After(p.expires) {
+		return nil
+	}
+	return p.writes
 }
 
 func newPluginAction(m *Manager, plugin string, def manifest.Action) *pluginAction {
@@ -45,7 +88,9 @@ func (a *pluginAction) Descriptor() action.Descriptor {
 }
 
 // Applies implements action.Action.
-func (a *pluginAction) Applies(k resource.Kind) bool { return appliesTo(a.def.Kinds, k.ID()) }
+func (a *pluginAction) Applies(k resource.Kind) bool {
+	return a.m.current().targets(a.plugin, a.def.Kinds, a.def.Views, k.ID())
+}
 
 func (a *pluginAction) params(ctx context.Context, t action.Target) (*host.Instance, protocol.ActionParams, error) {
 	in, err := a.m.instance(a.plugin)
@@ -56,11 +101,19 @@ func (a *pluginAction) params(ctx context.Context, t action.Target) (*host.Insta
 	if err != nil {
 		return nil, protocol.ActionParams{}, err
 	}
-	objs, err := wireRefs(ctx, sess, t.Kind, t.Refs, in.Permissions())
-	if err != nil {
-		return nil, protocol.ActionParams{}, err
+	p := protocol.ActionParams{Action: a.def.ID, Context: sess.Context}
+	if viewID, ok := resource.ParseViewRowKind(t.Kind.ID()); ok {
+		if p.Rows, err = a.m.rows.get(viewID, sess.Context, t.Refs); err != nil {
+			return nil, protocol.ActionParams{}, err
+		}
+		p.View = viewID
+		p.Targets, p.Kind = behindRows(ctx, sess, p.Rows, in.Permissions())
+	} else {
+		p.Kind = t.Kind.ID()
+		if p.Targets, err = wireRefs(ctx, sess, t.Kind, t.Refs, in.Permissions()); err != nil {
+			return nil, protocol.ActionParams{}, err
+		}
 	}
-	p := protocol.ActionParams{Action: a.def.ID, Context: sess.Context, Kind: t.Kind.ID(), Targets: objs}
 	if len(t.Params) > 0 {
 		p.Params = make(map[string]string, len(t.Params))
 		for k, v := range t.Params {
@@ -76,13 +129,19 @@ func (a *pluginAction) Preview(ctx context.Context, t action.Target) (action.Pre
 	if err != nil {
 		return action.Preview{}, err
 	}
-	pv, diffs, err := in.Preview(ctx, p)
+	res, err := in.Preview(ctx, p)
 	if err != nil {
-		return action.Preview{}, fmt.Errorf("plugin %s: %w", a.plugin, err)
+		return action.Preview{}, hookError{a.plugin, err}
 	}
+	pv, diffs := res.Preview, res.Diffs
 	out := action.Preview{Summary: protocol.SanitizeBlock(pv.Summary, 64<<10)}
 	if out.Summary == "" {
 		out.Summary = fmt.Sprintf("%s (plugin %s) on %d object(s)", a.def.Title, a.plugin, len(t.Refs))
+	}
+	if p.View != "" && a.def.WritesCluster() {
+		if s := behindSummary(p.Targets); s != "" {
+			out.Summary += "\n" + s
+		}
 	}
 	// The diff shown is the one Vigie computed for the plugin's dry-run
 	// writes; the plugin's own diff is informational.
@@ -92,12 +151,25 @@ func (a *pluginAction) Preview(ctx context.Context, t action.Target) (action.Pre
 		out.Diff = "# diff provided by plugin " + a.plugin + " (not verified by Vigie)\n" +
 			protocol.SanitizeBlock(pv.Diff, protocol.MaxBlockBytes)
 	}
+	if len(res.Writes) > 0 {
+		out.Token = a.remember(res.Writes)
+	}
 	return out, nil
 }
 
 // Run implements action.Action. The run token lets the plugin's writes on
-// the confirmed targets skip a second confirmation (protocol §13.2).
+// the confirmed targets skip a second confirmation (protocol §13.1).
 func (a *pluginAction) Run(ctx context.Context, t action.Target) (action.Result, error) {
+	return a.run(ctx, t, nil)
+}
+
+// RunPreviewed implements action.PreviewedRunner: the exact writes shown by
+// the confirmed preview are covered too.
+func (a *pluginAction) RunPreviewed(ctx context.Context, t action.Target, token string) (action.Result, error) {
+	return a.run(ctx, t, a.take(token))
+}
+
+func (a *pluginAction) run(ctx context.Context, t action.Target, previewed []string) (action.Result, error) {
 	in, p, err := a.params(ctx, t)
 	if err != nil {
 		return action.Result{}, err
@@ -108,7 +180,7 @@ func (a *pluginAction) Run(ctx context.Context, t action.Target) (action.Result,
 	}
 	token, release, err := a.m.Shared().NewRunToken(host.RunScope{
 		Plugin: a.plugin, Action: a.def.ID, Context: p.Context, Targets: targets,
-		Writes: a.def.WritesCluster(), Destructive: a.def.Destructive,
+		Writes: a.def.WritesCluster(), Destructive: a.def.Destructive, Previewed: previewed,
 	})
 	if err != nil {
 		return action.Result{}, err
@@ -117,7 +189,7 @@ func (a *pluginAction) Run(ctx context.Context, t action.Target) (action.Result,
 	p.RunToken = token
 	var res protocol.RunResult
 	if err := in.Call(ctx, protocol.MethodActionRun, a.def.ID, p, &res); err != nil {
-		return action.Result{}, fmt.Errorf("plugin %s: %w", a.plugin, err)
+		return action.Result{}, hookError{a.plugin, err}
 	}
 	return action.Result{
 		Message: protocol.SanitizeLine(res.Message, protocol.MaxCellRunes),

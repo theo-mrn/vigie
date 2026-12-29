@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 
@@ -77,12 +78,20 @@ func (a *api) dispatch(ctx context.Context, req *protocol.Request, res string) (
 		return a.write(ctx, req)
 	case protocol.MethodK8sExec:
 		return a.execCall(ctx, req)
+	case protocol.MethodK8sLogs:
+		return a.podLogs(ctx, req)
+	case protocol.MethodK8sProxy:
+		return a.podProxy(ctx, req)
 	case protocol.MethodUINotify:
 		return a.uiNotify(req)
 	case protocol.MethodUIConfirm:
 		return a.uiConfirm(ctx, req)
 	case protocol.MethodUIOpenURL:
 		return a.uiOpenURL(res)
+	case protocol.MethodNetFetch:
+		return a.netFetch(ctx, req)
+	case protocol.MethodSigstoreVerify:
+		return a.sigstoreVerify(ctx, req)
 	case protocol.MethodClipboardWrite:
 		return a.clipboard(req)
 	case protocol.MethodStorageGet, protocol.MethodStorageSet, protocol.MethodStorageDelete:
@@ -92,7 +101,7 @@ func (a *api) dispatch(ctx context.Context, req *protocol.Request, res string) (
 }
 
 // resourceOf extracts what the permission check applies to: the kind of
-// k8s methods, the URL of ui/openURL.
+// k8s methods, the URL of ui/openURL and net/fetch.
 func resourceOf(req *protocol.Request) (string, error) {
 	switch req.Method {
 	case protocol.MethodK8sList, protocol.MethodK8sGet, protocol.MethodK8sWatch,
@@ -107,8 +116,16 @@ func resourceOf(req *protocol.Request) (string, error) {
 			return "", protocol.Errorf(protocol.CodeInvalidTarget, "invalid kind ID %q", protocol.SanitizeLine(p.Kind, 128))
 		}
 		return p.Kind, nil
-	case protocol.MethodUIOpenURL:
-		var p protocol.UIOpenURLParams
+	case protocol.MethodK8sProxy:
+		var p protocol.K8sProxyParams
+		if err := req.DecodeParams(&p); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s:%d", p.Kind, p.Port), nil
+	case protocol.MethodUIOpenURL, protocol.MethodNetFetch:
+		var p struct {
+			URL string `json:"url"`
+		}
 		if err := req.DecodeParams(&p); err != nil {
 			return "", err
 		}

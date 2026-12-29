@@ -77,8 +77,10 @@ type pluginSet struct {
 	cmdFn    CommandFunc
 	delay    time.Duration // RenderTab / ViewRows latency
 	tabErr   error
-	resolved bool // plugin columns computed (else Pending cells)
-	timer    *time.Timer
+	// rowActions are the actions of the rows of plugin views, by pseudo-kind.
+	rowActions map[string][]action.Descriptor
+	resolved   bool // plugin columns computed (else Pending cells)
+	timer      *time.Timer
 }
 
 // WithPlugins seeds the plugins of the demo (see the Plugin* constants).
@@ -170,7 +172,7 @@ func newPluginSet() *pluginSet {
 			{ID: TabPolicy, Title: "Policy", Kinds: []string{resource.Deployments.ID()}, Source: policy},
 		},
 		views: []engine.ViewInfo{
-			{ID: ViewArgoApps, Title: "Argo: sync overview", Source: argo},
+			{ID: ViewArgoApps, Title: "Argo: sync overview", Alias: "syncs", Source: argo},
 			{ID: ViewCost, Title: "Cost by namespace", Source: cost},
 		},
 		segments: []engine.StatusSegment{
@@ -293,6 +295,11 @@ func (f *Fake) pluginActionsLocked(kindID string) []action.Descriptor {
 		return nil
 	}
 	var out []action.Descriptor
+	for _, d := range ps.rowActions[kindID] {
+		if ps.active(d.Source) {
+			out = append(out, d)
+		}
+	}
 	switch kindID {
 	case ApplicationKind.ID():
 		if ps.active(contrib.Plugin(PluginArgo)) {
@@ -449,6 +456,8 @@ func (f *Fake) RenderTab(ctx context.Context, tabID string, ref resource.Ref) (e
 		return argoHistory(f.now, ref), nil
 	case TabPolicy:
 		return policyTab(ref), nil
+	case TabReleaseInfo:
+		return releaseTab(ref), nil
 	}
 	return engine.TabContent{}, nil
 }
@@ -544,6 +553,9 @@ func (f *Fake) ViewRows(ctx context.Context, viewID string) (engine.Snapshot, er
 	f.mu.Unlock()
 	if err := wait(ctx, delay); err != nil {
 		return engine.Snapshot{}, err
+	}
+	if viewID == ViewReleases {
+		return releaseRows(sid), nil
 	}
 	if viewID != ViewArgoApps {
 		return engine.Snapshot{SessionID: sid, Synced: true}, nil

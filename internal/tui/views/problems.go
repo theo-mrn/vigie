@@ -12,6 +12,7 @@ import (
 	"github.com/theo-mrn/vigie/internal/core/problems"
 	"github.com/theo-mrn/vigie/internal/core/render"
 	"github.com/theo-mrn/vigie/internal/core/resource"
+	"github.com/theo-mrn/vigie/internal/tui/components/textutil"
 )
 
 // ViewProblems is the ID of the problems view: what is failing in the
@@ -97,6 +98,10 @@ func (s *problemsSource) load(e engine.Engine) engine.Snapshot {
 		if p.Owner != nil {
 			owner = kindShort(p.Owner.Kind) + "/" + p.Owner.Name
 		}
+		since := render.Cell{}
+		if p.Since.IsZero() {
+			since.Text = "-" // a plugin may not know
+		}
 		rows = append(rows, render.Row{
 			UID: uid, Namespace: p.Ref.Namespace, Name: p.Ref.Name,
 			// The detail panel reloads when the object or its problem changes.
@@ -106,9 +111,9 @@ func (s *problemsSource) load(e engine.Engine) engine.Snapshot {
 			Cells: []render.Cell{
 				{Text: kindLabel(k), Attr: render.AttrMuted},
 				{Text: p.Ref.Name, Attr: render.AttrEmphasis},
-				{Text: p.Status, Health: h},
-				render.Text(p.Message),
-				{},
+				{Text: textutil.Clean(p.Status), Health: h},
+				problemReason(s.env, p),
+				since,
 				{Text: owner, Attr: render.AttrMuted},
 				severityLabel(p.Severity),
 			},
@@ -120,6 +125,19 @@ func (s *problemsSource) load(e engine.Engine) engine.Snapshot {
 		SessionID: rep.SessionID, Namespace: s.env.Namespace,
 		Columns: problemColumns, Rows: rows, Synced: true,
 	}
+}
+
+// problemReason is the message, with the origin of a problem reported by a
+// plugin.
+func problemReason(env *Env, p *problems.Problem) render.Cell {
+	if p.Source.IsBuiltin() {
+		return render.Text(p.Message)
+	}
+	origin := env.Theme.Origin(p.Source)
+	if p.Message == "" {
+		return render.Cell{Text: origin, Attr: render.AttrMuted}
+	}
+	return render.Text(textutil.Clean(p.Message) + " " + origin)
 }
 
 func severityLabel(sev problems.Severity) render.Cell {

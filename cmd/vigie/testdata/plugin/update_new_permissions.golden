@@ -1,6 +1,6 @@
 demo 1.1.0 (installed: 1.0.0) asks for NEW permissions:
   DANGEROUS
-    k8s:secrets       read Secret VALUES unmasked
+    k8s:secrets       read the VALUES of every Secret unmasked
   MEDIUM
     k8s:read:secrets  read secrets through Vigie
 

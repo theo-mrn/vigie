@@ -90,6 +90,8 @@ type Cache struct {
 	subs    map[string]map[uint64]*subscriber // kind ID → subscribers
 	nextSub uint64
 
+	rev atomic.Uint64 // bumped by every change of the cached objects
+
 	done chan struct{}
 	wg   sync.WaitGroup
 }
@@ -100,8 +102,9 @@ type scopeKey struct {
 }
 
 type subscriber struct {
-	ch chan struct{}
-	ns string
+	ch   chan struct{}
+	ns   string
+	data bool // not woken up by Notify
 }
 
 type entry struct {
@@ -258,6 +261,16 @@ func (c *Cache) Watch(k resource.Kind) (<-chan struct{}, func()) { return c.Subs
 // keeps it alive until the returned function is called. Subscriptions survive
 // informer restarts; the channel is closed on unsubscribe or Stop.
 func (c *Cache) Subscribe(k resource.Kind, ns string) (<-chan struct{}, func()) {
+	return c.subscribe(k, ns, false)
+}
+
+// SubscribeData is Subscribe without the calls of Notify: for what computes
+// something from the objects, and may itself call Notify with the result.
+func (c *Cache) SubscribeData(k resource.Kind, ns string) (<-chan struct{}, func()) {
+	return c.subscribe(k, ns, true)
+}
+
+func (c *Cache) subscribe(k resource.Kind, ns string, data bool) (<-chan struct{}, func()) {
 	ch := make(chan struct{}, 1)
 	c.subMu.Lock()
 	c.mu.Lock()
@@ -275,7 +288,7 @@ func (c *Cache) Subscribe(k resource.Kind, ns string) (<-chan struct{}, func()) 
 		m = map[uint64]*subscriber{}
 		c.subs[k.ID()] = m
 	}
-	m[id] = &subscriber{ch: ch, ns: ns}
+	m[id] = &subscriber{ch: ch, ns: ns, data: data}
 	c.subMu.Unlock()
 
 	c.acquire(k, ns)
@@ -298,9 +311,9 @@ func (c *Cache) Subscribe(k resource.Kind, ns string) (<-chan struct{}, func()) 
 	}
 }
 
-// Notify wakes up every subscriber of the kind (for example when its
-// renderer changed).
-func (c *Cache) Notify(k resource.Kind) { c.notify(k.ID(), "") }
+// Notify wakes up the subscribers of the kind although its objects did not
+// change (for example when its renderer did), see SubscribeData.
+func (c *Cache) Notify(k resource.Kind) { c.wake(k.ID(), "", false) }
 
 // ResetForbidden forgets every remembered 403 so the next use retries
 // (call it after a permission change or a namespace switch).
@@ -479,6 +492,7 @@ func (c *Cache) Sweep() {
 		slog.Debug("cache: stopping idle informer", "kind", key.kind, "namespace", key.ns)
 		e.close()
 		delete(c.entries, key)
+		c.rev.Add(1)
 	}
 }
 
@@ -679,10 +693,20 @@ func (c *Cache) onWatchError(e *entry, err error) {
 }
 
 func (c *Cache) notify(kind, ns string) {
+	c.rev.Add(1)
+	c.wake(kind, ns, true)
+}
+
+// Revision changes whenever a cached object is added, updated or deleted
+// (an informer starting or stopping included): equal revisions mean the
+// same objects.
+func (c *Cache) Revision() uint64 { return c.rev.Load() }
+
+func (c *Cache) wake(kind, ns string, data bool) {
 	c.subMu.RLock()
 	defer c.subMu.RUnlock()
 	for _, s := range c.subs[kind] {
-		if s.ns != "" && ns != "" && s.ns != ns {
+		if s.ns != "" && ns != "" && s.ns != ns || s.data && !data {
 			continue
 		}
 		select {

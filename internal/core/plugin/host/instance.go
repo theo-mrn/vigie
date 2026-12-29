@@ -2,10 +2,12 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,12 +21,21 @@ const (
 	// DefaultIdleTimeout stops a plugin that received no hook call for
 	// this long and holds no watch.
 	DefaultIdleTimeout = 10 * time.Minute
+	// onDemandKeep, onDemandList and onDemandRest replace it for the plugins
+	// that start on demand (activation.onDemand): the time without a call
+	// made for what the user opened, without a call for the cells of a list
+	// (asked again every minute or so, whatever the list), and without any
+	// message (see background).
+	onDemandKeep = 2 * time.Minute
+	onDemandList = 10 * time.Second
+	onDemandRest = time.Second
 	// CrashWindow and MaxCrashes: a plugin crashing MaxCrashes times
 	// within CrashWindow is disabled for the session.
 	CrashWindow = 5 * time.Minute
 	MaxCrashes  = 3
-	// MaxConsecutiveTimeouts hook timeouts in a row make the host kill and
-	// restart the plugin (counted as a crash).
+	// MaxConsecutiveTimeouts hook timeouts in a row, without a message from
+	// the plugin meanwhile, make the host kill and restart it (counted as a
+	// crash).
 	MaxConsecutiveTimeouts = 5
 	// maxBackoff caps the restart delay (1 s, 2 s, 4 s… 30 s).
 	maxBackoff = 30 * time.Second
@@ -64,6 +75,9 @@ type Config struct {
 	Launcher Launcher
 	// Env is the (already filtered) environment of the process.
 	Env []string
+	// Settings is the plugin's part of config.yaml (a JSON object, may be
+	// empty), sent in initialize.
+	Settings json.RawMessage
 	// StateDir holds the plugin's private storage ("" = storage disabled).
 	StateDir string
 	// IdleTimeout stops an idle plugin (default DefaultIdleTimeout; < 0
@@ -101,6 +115,7 @@ type Instance struct {
 	retryAt    time.Time
 	timeouts   int
 	lastHook   time.Time
+	keepUntil  time.Time // when it starts on demand
 	timers     map[*workTimer]struct{}
 	previews   []*previewCollector
 	session    protocol.SessionInfo // last session sent to the plugin
@@ -210,6 +225,7 @@ func (in *Instance) ensure(ctx context.Context) (*proc, error) {
 			return nil, in.errUnavailable("is stopped")
 		case StateRunning:
 			r := in.run
+			in.lastHook = time.Now() // before retire looks at it
 			in.mu.Unlock()
 			return r, nil
 		case StateCrashed:
@@ -286,8 +302,12 @@ func (in *Instance) start() (*proc, error) {
 	in.state, in.detail, in.run, in.timeouts = StateRunning, "", r, 0
 	in.lastHook = time.Now()
 	in.mu.Unlock()
-	in.logs.note("started")
-	in.log.Info("plugin started")
+	if in.cfg.Manifest.Activation.OnDemand {
+		in.log.Debug("plugin started") // often
+	} else {
+		in.logs.note("started")
+		in.log.Info("plugin started")
+	}
 	in.changed()
 	return r, nil
 }
@@ -333,6 +353,7 @@ func (in *Instance) launch() (*proc, error) {
 		Session:            sess,
 		Theme:              protocol.ThemeInfo{Name: "vigie", Dark: true},
 		Limits:             in.limits,
+		Settings:           in.cfg.Settings,
 	}
 	ictx, cancel := context.WithTimeout(context.Background(), protocol.DefaultTimeout(protocol.MethodInitialize))
 	defer cancel()
@@ -397,6 +418,7 @@ func notServed(declared, eff protocol.Capabilities) []string {
 	add("detailTabs", declared.DetailTabs, eff.DetailTabs)
 	add("rules", declared.Rules, eff.Rules)
 	add("findingsProviders", declared.FindingsProviders, eff.FindingsProviders)
+	add("problemDetectors", declared.ProblemDetectors, eff.ProblemDetectors)
 	add("commands", declared.Commands, eff.Commands)
 	add("views", declared.Views, eff.Views)
 	add("statusSegments", declared.StatusSegments, eff.StatusSegments)
@@ -410,6 +432,9 @@ func (in *Instance) monitor(r *proc) {
 	var tick <-chan time.Time
 	if idle := in.cfg.IdleTimeout; idle > 0 {
 		every := min(max(idle/4, time.Second), 30*time.Second)
+		if in.cfg.Manifest.Activation.OnDemand {
+			every = min(idle, onDemandRest)
+		}
 		t := time.NewTicker(every)
 		defer t.Stop()
 		tick = t.C
@@ -430,9 +455,13 @@ loop:
 			}
 			break loop
 		case <-tick:
-			if in.idle(r) {
-				in.log.Info("plugin idle: stopping")
-				in.logs.note("idle: stopped")
+			if in.retire(r) {
+				if in.cfg.Manifest.Activation.OnDemand {
+					in.log.Debug("plugin not needed anymore: stopping")
+				} else {
+					in.log.Info("plugin idle: stopping")
+					in.logs.note("idle: stopped")
+				}
 				in.wg.Go(func() { in.stop(r) })
 			}
 		}
@@ -466,17 +495,63 @@ loop:
 	}
 }
 
-// idle reports whether a process received no hook call for IdleTimeout,
-// holds no watch and has nothing in flight.
-func (in *Instance) idle(r *proc) bool {
+// background reports whether Vigie calls a hook by itself from time to
+// time, whatever the user looks at.
+func background(method string) bool {
+	return method == protocol.MethodProblemsDetect || method == protocol.MethodSecurityFindings || method == protocol.MethodStatusRender
+}
+
+// Rest waits for a plugin that starts on demand to stop after a background
+// call. It returns at once when the plugin stays for the user, and after
+// most in any case.
+func (in *Instance) Rest(ctx context.Context, most time.Duration) {
 	in.mu.Lock()
-	last := in.lastHook
+	r, stays := in.run, !in.cfg.Manifest.Activation.OnDemand || time.Now().Before(in.keepUntil)
 	in.mu.Unlock()
-	if time.Since(last) < in.cfg.IdleTimeout || r.api.watchCount() > 0 {
+	if r == nil || stays {
+		return
+	}
+	t := time.NewTimer(most)
+	defer t.Stop()
+	select {
+	case <-r.done:
+	case <-t.C:
+	case <-ctx.Done():
+	}
+}
+
+// retire reports whether a process is idle: it received no hook call for
+// IdleTimeout (much less when it starts on demand), holds no watch and has
+// nothing in flight. The next hook call then starts another one, without
+// waiting for the end of this one.
+func (in *Instance) retire(r *proc) bool {
+	if r.api.watchCount() > 0 {
 		return false
 	}
 	st := r.conn.Stats()
-	return st.IncomingInFlight == 0 && st.OutgoingInFlight == 0
+	if st.IncomingInFlight > 0 || st.OutgoingInFlight > 0 {
+		return false
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.run != r || in.state != StateRunning {
+		return false
+	}
+	idle := in.cfg.IdleTimeout
+	if in.cfg.Manifest.Activation.OnDemand {
+		if time.Now().Before(in.keepUntil) {
+			return false
+		}
+		idle = min(idle, onDemandRest)
+		if time.Since(st.LastActivity) < idle {
+			return false // it works between two calls to the host
+		}
+	}
+	if time.Since(in.lastHook) < idle {
+		return false
+	}
+	in.run, in.state = nil, StateStopped
+	return true
 }
 
 // recordCrash counts a crash: toast, backoff, and disable for the session
@@ -577,7 +652,20 @@ func (in *Instance) Call(ctx context.Context, method, id string, params, result 
 		return protocol.Errorf(protocol.CodeMethodNotFound, "plugin %s does not serve %s %q", in.name, info.Contribution, id)
 	}
 	in.mu.Lock()
-	in.lastHook = time.Now()
+	began := time.Now()
+	in.lastHook = began
+	if !background(method) {
+		keep := min(in.cfg.IdleTimeout, onDemandKeep)
+		switch method {
+		case protocol.MethodActionPreview:
+			keep = in.cfg.IdleTimeout // the run the user confirms may need what it noted
+		case protocol.MethodColumnsCompute:
+			keep = min(keep, onDemandList)
+		}
+		if until := began.Add(keep); until.After(in.keepUntil) {
+			in.keepUntil = until
+		}
+	}
 	in.mu.Unlock()
 
 	var cctx context.Context
@@ -608,7 +696,9 @@ func (in *Instance) Call(ctx context.Context, method, id string, params, result 
 		return nil
 	}
 	if ctx.Err() == nil && errors.Is(context.Cause(cctx), errWorkDeadline) {
-		in.noteTimeout(r)
+		if r.conn.Stats().LastReceived.Before(began) { // else it is busy, not stuck
+			in.noteTimeout(r)
+		}
 		return protocol.Errorf(protocol.CodeTimeout, "plugin %s did not answer %s in time", in.name, method)
 	}
 	if ctx.Err() != nil {
@@ -637,6 +727,8 @@ func serves(c protocol.Capabilities, contribution, id string) bool {
 		ids = c.Rules
 	case "findingsProviders":
 		ids = c.FindingsProviders
+	case "problemDetectors":
+		ids = c.ProblemDetectors
 	case "commands":
 		ids = c.Commands
 	case "views":
@@ -647,7 +739,8 @@ func serves(c protocol.Capabilities, contribution, id string) bool {
 	return slices.Contains(ids, id)
 }
 
-// noteTimeout counts consecutive hook timeouts; MaxConsecutiveTimeouts
+// noteTimeout counts consecutive hook timeouts during which the plugin sent
+// nothing at all; MaxConsecutiveTimeouts
 // make the host kill the process (a crash).
 func (in *Instance) noteTimeout(r *proc) {
 	in.mu.Lock()
@@ -688,24 +781,58 @@ func (in *Instance) ask(ctx context.Context, ev Event) (bool, error) {
 // previewCollector gathers the diffs of the dry-run writes a plugin makes
 // while handling action/preview (protocol §13.1 step 3).
 type previewCollector struct {
-	mu    sync.Mutex
-	diffs []string
+	mu     sync.Mutex
+	diffs  []string
+	size   int
+	writes []string
 }
 
-func (in *Instance) addPreviewDiff(target protocol.Ref, diff string) {
+// addPreviewDiff records a dry-run write for the preview being computed.
+// A write whose diff does not fit in what the user is shown is listed but
+// not covered: it will be confirmed on its own. A deletion is fully
+// described by its target: the content of large objects is left out.
+func (in *Instance) addPreviewDiff(target protocol.Ref, diff, fingerprint string, isDelete bool) {
+	if isDelete && len(diff) > maxDeletedBytes {
+		diff = fmt.Sprintf("deleted (%d lines not shown)\n", strings.Count(diff, "\n"))
+	}
 	in.mu.Lock()
 	cols := slices.Clone(in.previews)
 	in.mu.Unlock()
 	for _, c := range cols {
 		c.mu.Lock()
-		c.diffs = append(c.diffs, "# "+target.String()+"\n"+diff)
+		text := "# " + target.String() + "\n" + diff
+		if c.size+len(text)+1 > maxPreviewBytes {
+			text = "# " + target.String() + ": too large to show here, confirmed separately\n"
+		} else if fingerprint != "" {
+			c.writes = append(c.writes, fingerprint)
+		}
+		c.size += len(text) + 1
+		c.diffs = append(c.diffs, text)
 		c.mu.Unlock()
 	}
 }
 
+// maxPreviewBytes bounds the diffs shown in one confirmation, leaving room
+// for the writes listed without their diff.
+const maxPreviewBytes = protocol.MaxBlockBytes * 3 / 4
+
+// maxDeletedBytes bounds the content shown for one deleted object.
+const maxDeletedBytes = 8 << 10
+
+// Previewed is the outcome of action/preview.
+type Previewed struct {
+	// Preview is what the plugin says.
+	Preview protocol.Preview
+	// Diffs are what Vigie computed for the plugin's dry-run writes.
+	Diffs []string
+	// Writes are the fingerprints of the writes shown in Diffs, to put in
+	// the RunScope of the run the user confirms.
+	Writes []string
+}
+
 // Preview calls action/preview and returns the plugin's preview with the
 // diffs Vigie computed for the dry-run writes made meanwhile.
-func (in *Instance) Preview(ctx context.Context, params protocol.ActionParams) (protocol.Preview, []string, error) {
+func (in *Instance) Preview(ctx context.Context, params protocol.ActionParams) (Previewed, error) {
 	c := &previewCollector{}
 	in.mu.Lock()
 	in.previews = append(in.previews, c)
@@ -718,13 +845,13 @@ func (in *Instance) Preview(ctx context.Context, params protocol.ActionParams) (
 	var p protocol.Preview
 	err := in.Call(ctx, protocol.MethodActionPreview, params.Action, params, &p)
 	c.mu.Lock()
-	diffs := slices.Clone(c.diffs)
+	out := Previewed{Preview: p, Diffs: slices.Clone(c.diffs), Writes: slices.Clone(c.writes)}
 	c.mu.Unlock()
-	return p, diffs, err
+	return out, err
 }
 
 // ContextChanged closes the watches of the previous context and, when the
-// plugin asked for it, sends context/changed (protocol §11.10).
+// plugin asked for it, sends context/changed (protocol §11.11).
 func (in *Instance) ContextChanged(sess protocol.SessionInfo) {
 	in.mu.Lock()
 	r := in.run

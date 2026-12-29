@@ -80,9 +80,11 @@ func TestPodsPluginDogfood(t *testing.T) {
 		out := make([]render.Cell, len(pods))
 		for i, o := range pods {
 			p := o.(*corev1.Pod)
-			dst := make([]render.Cell, 1)
-			batch.Cells(p.UID, p.ResourceVersion, p, dst)
-			out[i] = dst[0]
+			var ref plugin.CellRef
+			batch.Lock()
+			batch.Cells(p.UID, p.ResourceVersion, p, &ref)
+			batch.Unlock()
+			out[i] = ref.Cells[0]
 		}
 		batch.Flush()
 		return out

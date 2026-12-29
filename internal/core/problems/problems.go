@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/theo-mrn/vigie/internal/core/contrib"
 	"github.com/theo-mrn/vigie/internal/core/resource"
 )
 
@@ -69,6 +70,8 @@ type Problem struct {
 	// ResourceVersion is the object's, when it is in the snapshot: it
 	// changes whenever the object does.
 	ResourceVersion string
+	// Source is who found the problem: empty for Vigie, else a plugin.
+	Source contrib.Source
 }
 
 // Summary counts problems by severity.
@@ -213,6 +216,37 @@ func Detect(in Input, opts Options) []Problem {
 	for k, p := range d.found {
 		p.ResourceVersion = d.exists[k]
 		out = append(out, *p)
+	}
+	slices.SortFunc(out, Compare)
+	return out
+}
+
+// Merge adds problems found by others (plugins) to the detected ones. Each
+// object stays reported once, with its most severe problem; at the same
+// severity the one already there wins (Vigie's own).
+func Merge(detected, extra []Problem) []Problem {
+	if len(extra) == 0 {
+		return detected
+	}
+	out := slices.Clone(detected)
+	at := make(map[objKey]int, len(out))
+	for i, p := range out {
+		at[objKey{p.Ref.Kind, p.Ref.Namespace, p.Ref.Name}] = i
+	}
+	for _, p := range extra {
+		k := objKey{p.Ref.Kind, p.Ref.Namespace, p.Ref.Name}
+		i, known := at[k]
+		switch {
+		case !known:
+			at[k] = len(out)
+			out = append(out, p)
+		case p.Severity > out[i].Severity:
+			p.Owner, p.Restarts, p.ResourceVersion = out[i].Owner, out[i].Restarts, out[i].ResourceVersion
+			if p.Ref.UID == "" {
+				p.Ref.UID = out[i].Ref.UID
+			}
+			out[i] = p
+		}
 	}
 	slices.SortFunc(out, Compare)
 	return out

@@ -3,12 +3,12 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/contrib"
 	"github.com/theo-mrn/vigie/internal/core/plugin"
 	"github.com/theo-mrn/vigie/internal/core/resource"
+	"github.com/theo-mrn/vigie/pkg/sdk/protocol"
 )
 
 // Contributions served by the plugin host (§9.3, ADR 0007 #9). Without a
@@ -74,7 +74,7 @@ func (e *engine) RenderTab(ctx context.Context, tabID string, ref resource.Ref) 
 	}
 	t, err := m.RenderTab(ctx, tabID, ref)
 	if err != nil {
-		return TabContent{}, fmt.Errorf("render tab %s: %w", tabID, err)
+		return TabContent{}, said(err)
 	}
 	out := TabContent{Details: t.Details}
 	for _, l := range t.Lines {
@@ -92,7 +92,7 @@ func (e *engine) Views() []ViewInfo {
 	views := m.Views()
 	out := make([]ViewInfo, 0, len(views))
 	for _, v := range views {
-		out = append(out, ViewInfo{ID: v.ID, Title: v.Title, Source: contrib.Plugin(v.Plugin)})
+		out = append(out, ViewInfo{ID: v.ID, Title: v.Title, Alias: v.Alias, Source: contrib.Plugin(v.Plugin)})
 	}
 	return out
 }
@@ -109,9 +109,9 @@ func (e *engine) ViewRows(ctx context.Context, viewID string) (Snapshot, error) 
 	}
 	v, err := m.ViewRows(ctx, viewID)
 	if err != nil {
-		return Snapshot{SessionID: id}, fmt.Errorf("view %s: %w", viewID, err)
+		return Snapshot{SessionID: id}, said(err)
 	}
-	return Snapshot{SessionID: id, Namespace: (pluginBackend{e}).Namespace(), Columns: v.Columns, Rows: v.Rows, Synced: true}, nil
+	return Snapshot{SessionID: id, Namespace: (pluginBackend{e}).Namespace(), Kind: v.RowKind, Columns: v.Columns, Rows: v.Rows, Refs: v.Refs, Synced: true}, nil
 }
 
 // StatusSegments implements Contributions.
@@ -209,4 +209,23 @@ func (e *engine) PluginLogs(name string, n int) []string {
 		return nil
 	}
 	return m.Logs(name, n)
+}
+
+// pluginSaid is an error in the words of a plugin.
+type pluginSaid struct {
+	message string
+	err     error
+}
+
+func (e pluginSaid) Error() string { return "Not available: " + e.message }
+func (e pluginSaid) Unwrap() error { return e.err }
+
+// said leaves out of an error what only means something to who writes
+// plugins: the code of an answer such as "no Falco pod found".
+func said(err error) error {
+	var p *protocol.Error
+	if errors.As(err, &p) && p.Message != "" && (p.Code == protocol.CodeInternalError || p.Code == protocol.CodeUnavailable) {
+		return pluginSaid{p.Message, err}
+	}
+	return err
 }

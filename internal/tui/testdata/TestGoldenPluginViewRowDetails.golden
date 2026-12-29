@@ -1,0 +1,30 @@
+ ⎈ vigie   kind-vigie › ns payments    Pods › Argo: releases                                 ✗ 1 critical  ◐ 2 warnings 
+▏ Argo: releases (3)  ◇ argo-helper                                 Details  Release ◇                             api  
+▏    RELEASE                                                REV     Release                                             
+▏ ▌● api                                                    1       Name    release of api                              
+▏  ● web                                                    2       Chart   generic 2.1.0                               
+▏  ● orphan                                                 3                                                           
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                                                                                       
+▏                                                         1 of 3                                         ◇ argo-helper  
+  Problems (3) · 1 critical · 2 warnings                                                 P focus · :problems full view  
+     KIND   NAME            STATUS                    REASON                                                     SINCE  
+  ▌✗ po     api-cd4dcnnpd…  CrashLoopBackOff          BackOff: Back-off restarting failed container api in po…      3d  
+   ◐ node   kind-worker2    Ready,SchedulingDisabled                                                              200d  
+   ◐ po     ledger-7w9kt9…  Terminating                                                                            21d  
+                                                                                                                        
+ ◈ 22 findings · 5 low · 9 medium · 4 high · 4 critical in payments                                       ✗ 1 incident  
+  ⏎  open   r  refresh   /  filter   esc  back   ^K  palette   ?  help                                                  

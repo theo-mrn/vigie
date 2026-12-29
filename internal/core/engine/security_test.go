@@ -13,6 +13,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -566,5 +567,58 @@ func TestSecurityOptionsApplied(t *testing.T) {
 	waitSynced(t, e, resource.Namespaces, "")
 	if fs := e.Findings(resource.Ref{Kind: "namespaces", Name: "tooling"}); len(fs) != 0 {
 		t.Fatalf("excluded namespace findings = %+v", fs)
+	}
+}
+
+// Rebuilding the RBAC analysis wakes up the lists of RBAC objects, not the
+// analysis itself: nothing is evaluated again while nothing changes.
+func TestSecurityAtRest(t *testing.T) {
+	env := secEnv(t, nil, nil)
+	e := env.e
+	waitList(t, e, Query{Kind: resource.Pods, Namespace: "payments"}, func(s Snapshot) bool { return s.Synced && len(s.Rows) == 2 && !hasPending(s) })
+	st, _ := e.current()
+	ss, c := e.sec(st), st.sess.Cache()
+	sa := resource.Ref{Kind: "serviceaccounts", Namespace: "tooling", Name: "deployer"}
+	eventually(t, "the RBAC analysis", func() bool { return hasFinding(e.Findings(sa), rbac.RuleWildcard, "") })
+	settled := func() uint64 {
+		for {
+			n := ss.epoch.Load()
+			if time.Sleep(3 * depsDebounce); ss.epoch.Load() == n {
+				return n
+			}
+			if t.Context().Err() != nil || n > 50 {
+				t.Fatalf("evaluated again without end (%d times)", n)
+			}
+		}
+	}
+	before := settled()
+	for _, k := range append([]resource.Kind{resource.ServiceAccounts, resource.NetworkPolicies}, rbacKinds...) {
+		c.Notify(k)
+	}
+	if after := settled(); after != before {
+		t.Errorf("redrawing evaluated everything again: %d, then %d", before, after)
+	}
+	np := &networkingv1.NetworkPolicy{ObjectMeta: smeta("payments", "deny", "uid-np-deny", nil)}
+	if _, err := env.clusters["alpha"].Kube.NetworkingV1().NetworkPolicies("payments").Create(t.Context(), np, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "a new policy to be noticed", func() bool { return ss.epoch.Load() > before })
+
+	// The findings of one object changed: only that one is evaluated again.
+	settled()
+	if !ss.waitIdle(5 * time.Second) {
+		t.Fatal("workers not idle")
+	}
+	before = ss.epoch.Load()
+	ss.objectsChanged([]types.UID{"uid-standalone", "uid-unknown"})
+	ss.mu.Lock()
+	for uid, ent := range ss.entries {
+		if ent.stale != (uid == "uid-standalone") {
+			t.Errorf("%s: stale = %v", uid, ent.stale)
+		}
+	}
+	ss.mu.Unlock()
+	if ss.epoch.Load() != before {
+		t.Error("everything is evaluated again")
 	}
 }

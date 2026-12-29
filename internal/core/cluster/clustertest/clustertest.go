@@ -75,6 +75,8 @@ type CRD struct {
 	Kind       string
 	Namespaced bool
 	ShortNames []string
+	// Verbs default to every verb.
+	Verbs []string
 }
 
 // NewCluster returns a fake cluster holding typed objects (builtins) and
@@ -90,6 +92,10 @@ func NewCluster(typed []runtime.Object, crds []CRD, unstructuredObjs ...runtime.
 
 	listKinds := map[schema.GroupVersionResource]string{
 		{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}: "CustomResourceDefinitionList",
+	}
+	// The fake client panics on a list of a kind it was not told about.
+	for _, k := range resource.Builtins() {
+		listKinds[k.GVR] = k.GVK.Kind + "List"
 	}
 	for _, c := range crds {
 		listKinds[c.GVR] = c.Kind + "List"
@@ -133,7 +139,7 @@ func discoveryLists(crds []CRD) []*metav1.APIResourceList {
 	}
 	for _, c := range crds {
 		add(c.GVR.GroupVersion(), metav1.APIResource{
-			Name: c.GVR.Resource, Kind: c.Kind, Namespaced: c.Namespaced, Verbs: verbs, ShortNames: c.ShortNames,
+			Name: c.GVR.Resource, Kind: c.Kind, Namespaced: c.Namespaced, Verbs: crdVerbs(c, verbs), ShortNames: c.ShortNames,
 		})
 	}
 	out := make([]*metav1.APIResourceList, 0, len(order))
@@ -179,4 +185,11 @@ func (f *Factory) NewClients(cfg *rest.Config) (cluster.Clients, error) {
 	}
 	f.built[name]++
 	return c.Clients(), nil
+}
+
+func crdVerbs(c CRD, all metav1.Verbs) metav1.Verbs {
+	if len(c.Verbs) > 0 {
+		return c.Verbs
+	}
+	return all
 }

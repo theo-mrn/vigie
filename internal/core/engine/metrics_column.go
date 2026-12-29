@@ -138,16 +138,20 @@ func (d *metricsDecorator) lock()   { d.ms.mu.Lock() }
 func (d *metricsDecorator) unlock() { d.ms.mu.Unlock() }
 
 // versionLocked returns the version of the metrics cells of an object (see
-// verMetricsPending, verMetricsNone) and its series. Callers hold the lock.
-func (d *metricsDecorator) versionLocked(ns, name string) (uint64, *series) {
+// verMetricsPending, verMetricsNone) and its series; last is the series it
+// had last time, if any. Callers hold the lock.
+func (d *metricsDecorator) versionLocked(ns, name string, last *series) (uint64, *series) {
 	if !d.polled {
 		return verMetricsPending, nil
 	}
-	key := metricsKey{node: d.node, namespace: ns, name: name}
-	if d.node {
-		key.namespace = ""
+	s := last
+	if s == nil || s.gone {
+		key := metricsKey{node: d.node, namespace: ns, name: name}
+		if d.node {
+			key.namespace = ""
+		}
+		s = d.ms.series[key]
 	}
-	s := d.ms.series[key]
 	if s == nil || len(s.hist) == 0 {
 		return verMetricsNone, nil
 	}

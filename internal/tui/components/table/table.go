@@ -76,6 +76,7 @@ type Model struct {
 	width, height int
 	focused       bool
 	emptyText     string
+	custom        bool // rows are custom resources, see SetCustom
 }
 
 // New returns an empty table drawing with th, computing ages with now.
@@ -101,6 +102,14 @@ func (m *Model) Size() (w, h int) { return m.width, m.height }
 
 // SetFocused changes how the selected row is highlighted.
 func (m *Model) SetFocused(v bool) { m.focused = v }
+
+// SetCustom tells that the rows are custom resources: the columns of
+// plugins then matter more than the ones the resource declares.
+func (m *Model) SetCustom(v bool) {
+	if m.custom != v {
+		m.custom, m.layoutDirty = v, true
+	}
+}
 
 // SetEmptyText sets the text shown when the list has no rows at all.
 func (m *Model) SetEmptyText(s string) { m.emptyText = s }
@@ -481,7 +490,7 @@ func (m *Model) cellText(r *render.Row, c *column, now time.Time) (string, rende
 		cell = r.Cells[c.src]
 	}
 	if c.Type == render.ColumnAge {
-		return render.FormatAge(r.Created, now), cell
+		return ageText(r, c.src, now), cell
 	}
 	if !cell.Time.IsZero() {
 		return TimeText(cell, now), cell
@@ -554,4 +563,13 @@ func metricHealth(text string) render.Health {
 		return render.HealthWarn
 	}
 	return render.HealthUnknown
+}
+
+// ageText is the text of an age column: the age of the row, or the cell's
+// own text when the row has no date.
+func ageText(r *render.Row, src int, now time.Time) string {
+	if r.Created.IsZero() && src < len(r.Cells) && r.Cells[src].Text != "" {
+		return r.Cells[src].Text
+	}
+	return render.FormatAge(r.Created, now)
 }

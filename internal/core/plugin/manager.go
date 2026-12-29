@@ -14,10 +14,13 @@
 package plugin
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -27,10 +30,13 @@ import (
 	"sync"
 	"time"
 
+	"k8s.io/apimachinery/pkg/types"
+
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/contrib"
 	"github.com/theo-mrn/vigie/internal/core/plugin/host"
 	"github.com/theo-mrn/vigie/internal/core/plugin/store"
+	"github.com/theo-mrn/vigie/internal/core/plugin/wasm"
 	"github.com/theo-mrn/vigie/internal/version"
 	"github.com/theo-mrn/vigie/pkg/sdk/manifest"
 	"github.com/theo-mrn/vigie/pkg/sdk/protocol"
@@ -43,6 +49,7 @@ const (
 	ContribDetailTabs        = "detailTabs"
 	ContribRules             = "rules"
 	ContribFindingsProviders = "findingsProviders"
+	ContribProblemDetectors  = "problemDetectors"
 	ContribCommands          = "commands"
 	ContribViews             = "views"
 	ContribStatusSegments    = "statusSegments"
@@ -68,8 +75,9 @@ type Backend interface {
 	NotifyKind(contextName, kindID string)
 	// FindingsChanged tells the engine that plugin findings of a context
 	// changed (security/check results or a provider refresh): the SEC
-	// badges are re-evaluated. It must not block.
-	FindingsChanged(contextName string)
+	// badges of the objects are re-evaluated, all of them when objects is
+	// nil. It must not block.
+	FindingsChanged(contextName string, objects []types.UID)
 	// Namespace returns the namespace the user is looking at ("" = all).
 	Namespace() string
 }
@@ -96,6 +104,9 @@ type Options struct {
 	RequireSigned bool
 	// Disabled lists plugins disabled in config.yaml (plugins.disabled).
 	Disabled []string
+	// Settings are the plugins' own settings (config plugins.settings), each
+	// a JSON object. SetSettings changes them.
+	Settings map[string]json.RawMessage
 	// Builtins are the in-process plugins shipped with Vigie.
 	Builtins []Builtin
 	// IdleTimeout stops idle plugins (default host.DefaultIdleTimeout).
@@ -107,10 +118,15 @@ type Options struct {
 	// Kubeconfig is passed as KUBECONFIG to plugins granted the dangerous
 	// "kubeconfig" permission ("" = $KUBECONFIG, else ~/.kube/config).
 	Kubeconfig string
+	// CacheDir keeps the compiled modules of wasm plugins ("": compiled
+	// at each start, about a second).
+	CacheDir string
 	// Limits overrides the protocol limits (tests).
 	Limits *protocol.Limits
 	// Exec overrides k8s/exec (tests).
 	Exec host.ExecFunc
+	// Sigstore serves sigstore/verify (nil: unavailable to plugins).
+	Sigstore host.SigstoreFunc
 	// Environ returns the environment filtered for plugins (default os.Environ).
 	Environ func() []string
 	// Logger receives diagnostics (default slog.Default()).
@@ -139,6 +155,9 @@ type Manager struct {
 	checks    *checkCache
 	providers *providerCache
 	segments  *segmentCache
+	problems  *problemsCache
+	turns     turns
+	rows      rowCache
 }
 
 // entry is one known plugin (installed or built-in).
@@ -189,6 +208,7 @@ func New(opts Options) *Manager {
 	m.checks = newCheckCache(m)
 	m.providers = newProviderCache(m)
 	m.segments = newSegmentCache(m)
+	m.problems = newProblemsCache(m)
 	return m
 }
 
@@ -204,9 +224,25 @@ func (m *Manager) Attach(b Backend) error {
 	m.backend = b
 	m.shared = host.NewShared(host.SharedOptions{
 		Backend: b, Actions: m.opts.Actions, Executor: m.opts.Executor,
-		VigieVersion: m.opts.VigieVersion, Limits: m.opts.Limits, Exec: m.opts.Exec, Logger: m.opts.Logger,
+		VigieVersion: m.opts.VigieVersion, Limits: m.opts.Limits, Exec: m.opts.Exec, Sigstore: m.opts.Sigstore, Logger: m.opts.Logger,
 	})
 	m.mu.Unlock()
+	_, err := m.Discover()
+	m.rebuild()
+	return err
+}
+
+// SetSettings replaces the plugins' own settings (config.yaml was edited):
+// the plugins whose settings changed are restarted.
+func (m *Manager) SetSettings(settings map[string]json.RawMessage) error {
+	m.mu.Lock()
+	same := maps.EqualFunc(m.opts.Settings, settings, func(a, b json.RawMessage) bool { return bytes.Equal(a, b) })
+	m.opts.Settings = settings
+	attached := m.attached
+	m.mu.Unlock()
+	if same || !attached {
+		return nil
+	}
 	_, err := m.Discover()
 	m.rebuild()
 	return err
@@ -316,6 +352,7 @@ func (m *Manager) classify(ins store.Installed) *entry {
 	e.fingerprint = strings.Join([]string{
 		ins.Dir, ins.Entrypoint, ins.Lock.Version, ins.Lock.ManifestSHA256, ins.Lock.BinarySHA256,
 		strings.Join(ins.Lock.Granted, ","), fmt.Sprint(ins.Status, ins.Lock.Enabled, ins.Lock.Signed),
+		string(m.opts.Settings[ins.Name]),
 	}, "\x00")
 	set := func(k entryKind, detail string) { e.kind, e.detail = k, detail }
 	mf := ins.Manifest
@@ -335,7 +372,7 @@ func (m *Manager) classify(ins store.Installed) *entry {
 		set(kindNeedsGrant, d)
 	case m.opts.RequireSigned && !ins.Lock.Signed:
 		set(kindInvalid, "unsigned plugin refused (plugins.requireSigned is true)")
-	case mf.Runtime.Type != manifest.RuntimeRPC:
+	case mf.Runtime.Type != manifest.RuntimeRPC && mf.Runtime.Type != manifest.RuntimeWASM:
 		set(kindInvalid, fmt.Sprintf("runtime %q is not supported by this version of Vigie", mf.Runtime.Type))
 	case !slices.Contains(protocol.SupportedVersions(), mf.Protocol):
 		set(kindInvalid, fmt.Sprintf("protocol %d is not supported (Vigie speaks %v)", mf.Protocol, protocol.SupportedVersions()))
@@ -400,19 +437,23 @@ func (m *Manager) newInstanceLocked(e *entry) error {
 	if e.builtin != nil {
 		launcher = host.InProcessLauncher{Serve: e.builtin.Serve}
 	} else {
-		launcher = host.ExecLauncher{Path: e.installed.Entrypoint, Dir: e.installed.Dir}
+		l, err := m.launcher(e)
+		if err != nil {
+			return fmt.Errorf("plugin %s: %w", e.name, err)
+		}
+		launcher = l
 		if m.opts.Store != nil {
 			stateDir = m.opts.Store.StateDir(e.name)
 		}
 	}
 	envOpts := host.EnvOptions{Plugin: e.name, VigieVersion: m.opts.VigieVersion}
-	if slices.Contains(e.granted, "kubeconfig") {
+	if slices.Contains(e.granted, "kubeconfig") && !isWASM(e.manifest) {
 		envOpts.Kubeconfig = m.kubeconfig()
 		m.log.Warn("plugin granted the dangerous kubeconfig permission: it receives KUBECONFIG", "plugin", e.name)
 	}
 	in, err := host.NewInstance(host.Config{
 		Manifest: e.manifest, Granted: e.granted, Launcher: launcher,
-		Env: host.FilterEnv(m.opts.Environ(), envOpts), StateDir: stateDir,
+		Env: host.FilterEnv(m.opts.Environ(), envOpts), StateDir: stateDir, Settings: m.opts.Settings[e.name],
 		IdleTimeout: m.opts.IdleTimeout, Shared: m.shared,
 	})
 	if err != nil {
@@ -421,6 +462,30 @@ func (m *Manager) newInstanceLocked(e *entry) error {
 	e.inst = in
 	e.last = in
 	return nil
+}
+
+func isWASM(mf *manifest.Manifest) bool { return mf != nil && mf.Runtime.Type == manifest.RuntimeWASM }
+
+// launcher runs an installed plugin: a native process (rpc), or a module in
+// Vigie's WebAssembly runtime, which only reaches the files its granted
+// permissions cover.
+func (m *Manager) launcher(e *entry) (host.Launcher, error) {
+	if !isWASM(e.manifest) {
+		return host.ExecLauncher{Path: e.installed.Entrypoint, Dir: e.installed.Dir}, nil
+	}
+	perms, err := protocol.ParsePermissions(e.granted)
+	if err != nil {
+		return nil, fmt.Errorf("granted permissions: %w", err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "" // "~" permissions are then refused by ParseGrants
+	}
+	grants, err := wasm.ParseGrants(perms, home)
+	if err != nil {
+		return nil, err
+	}
+	return wasm.Launcher{Path: e.installed.Entrypoint, Grants: grants, Home: home, CacheDir: m.opts.CacheDir}, nil
 }
 
 func (m *Manager) kubeconfig() string {
@@ -475,6 +540,29 @@ func (m *Manager) Call(ctx context.Context, plugin, method, id string, params, r
 		return err
 	}
 	return in.Call(ctx, method, id, params, result)
+}
+
+// callInTurn is Call for what Vigie asks by itself from time to time. The
+// plugins that start on demand are asked one after the other: each takes
+// tens of megabytes while it runs, which adds up when all wake up together.
+func (m *Manager) callInTurn(ctx context.Context, plugin, method, id string, params, result any) error {
+	if !m.current().onDemand[plugin] {
+		return m.Call(ctx, plugin, method, id, params, result)
+	}
+	if err := m.turns.enter(ctx, plugin); err != nil {
+		return err
+	}
+	err := m.Call(ctx, plugin, method, id, params, result)
+	// The answer is not kept waiting for the end of the turn.
+	if !m.goBackground(func(ctx context.Context) {
+		defer m.turns.leave()
+		if in, err := m.instance(plugin); err == nil {
+			in.Rest(ctx, turnRest)
+		}
+	}) {
+		m.turns.leave()
+	}
+	return err
 }
 
 // Enable enables a plugin (persisted in plugins.lock), clears its crash

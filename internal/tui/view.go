@@ -199,7 +199,8 @@ func (m *Model) buildSecurityLine(sel views.Selection, w int) string {
 	if m.noSession != nil || m.top() == nil {
 		return icon + s.Faint.Render("no session")
 	}
-	if sel.Current == nil {
+	// Rows of plugin views are not evaluated: show the overview for them too.
+	if sel.Current == nil || sel.Kind.IsViewRow() {
 		rep := m.eng.SecurityOverview(m.env.Namespace)
 		scope := m.env.Namespace
 		if scope == engine.AllNamespaces || scope == "" {

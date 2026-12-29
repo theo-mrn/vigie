@@ -50,7 +50,7 @@ func (m *Model) naturals() []int {
 			case c.src < 0:
 				w = textutil.Width(r.Namespace)
 			case c.Type == render.ColumnAge:
-				w = len(render.FormatAge(r.Created, now))
+				w = textutil.Width(ageText(r, c.src, now))
 			case c.src < len(r.Cells):
 				cell := &r.Cells[c.src]
 				if cell.Pending {
@@ -59,7 +59,7 @@ func (m *Model) naturals() []int {
 				}
 				w = textutil.Width(cell.Text)
 				if !cell.Time.IsZero() {
-					w++ // the age grows between renders ("3m" → "13m")
+					w = textutil.Width(TimeText(*cell, now)) + 1 // the age grows between renders ("3m" → "13m")
 				}
 			}
 			if w > m.nat[j] {
@@ -103,19 +103,22 @@ func (m *Model) ensureLayout() {
 
 // layout computes content-aware column widths by priority:
 //
-//		NAME ≥ STATUS > READY, NAMESPACE > RESTARTS > other > AGE > SEC > metrics > wide
+//	NAME ≥ STATUS > READY, NAMESPACE > RESTARTS > other > AGE > SEC > metrics > wide
 //
-//	 1. every column starts at its preferred floor: STATUS keeps its full
-//	    text, NAME up to its MinWidth (20), fixed columns their natural width,
-//	    other flexible columns a small floor;
-//	 2. while the row does not fit, the least important column (rightmost
-//	    first among equals) is shrunk to its hard floor if it has one (the
-//	    SEC badge is cut to its MinWidth), else dropped. NAME is never
-//	    dropped;
-//	 3. dropped columns come back, most important first, while they fit;
-//	 4. only then are STATUS and NAME truncated, down to their hard floor;
-//	 5. kept columns grow back to their natural width by priority, NAME
-//	    last, and the flexible ones share what is left by Flex.
+// In a list of custom resources, the columns of plugins come right after
+// STATUS, together with NAMESPACE.
+//
+//  1. every column starts at its preferred floor: STATUS keeps its full
+//     text, NAME up to its MinWidth (20), fixed columns their natural width,
+//     other flexible columns a small floor;
+//  2. while the row does not fit, the least important column (rightmost
+//     first among equals) is shrunk to its hard floor if it has one (the
+//     SEC badge is cut to its MinWidth), else dropped. NAME is never
+//     dropped;
+//  3. dropped columns come back, most important first, while they fit;
+//  4. only then are STATUS and NAME truncated, down to their hard floor;
+//  5. kept columns grow back to their natural width by priority, NAME
+//     last, and the flexible ones share what is left by Flex.
 //
 // So status words are never truncated while a lower-priority column can
 // shrink or hide, and NAME (the flexible column) absorbs what remains.
@@ -155,13 +158,20 @@ func (m *Model) layout() {
 				soft[i] = min(w, max(title, min(c.MinWidth, nameFloor)))
 			case c.ID == "status":
 				soft[i] = w
+				if m.custom && slices.ContainsFunc(m.cols, func(c column) bool { return !c.Source.IsBuiltin() }) {
+					// The status of a custom resource can be a sentence:
+					// it leaves room for what a plugin adds, and grows
+					// back into what remains.
+					soft[i] = min(w, max(title, sentenceFloor))
+				}
 			}
 		} else {
 			w = min(w, max(c.MinWidth, fixedCap, title))
 			want[i], soft[i], hard[i] = w, w, w
-			if c.ID == SecurityColumnID {
+			if c.ID == SecurityColumnID || prio[i] == prioPlugin {
 				// Badges ("1C 2H 3M 1L") may be cut to MinWidth before the
-				// column is dropped: the most severe parts come first.
+				// column is dropped: the most severe parts come first. So
+				// may what a plugin says of a custom resource.
 				hard[i] = min(w, max(c.MinWidth, title))
 			}
 		}
@@ -202,6 +212,13 @@ func (m *Model) layout() {
 		}
 		if i == absorber || prio[i] <= prioStatus {
 			continue // NAME and STATUS are truncated, never dropped
+		}
+		if st := m.colIndex("status"); prio[i] == prioPlugin && st >= 0 {
+			// Rather a short status than a missing column.
+			cur[st] = max(hard[st], cur[st]-(need()-avail))
+			if need() <= avail {
+				break
+			}
 		}
 		if cur[i] > hard[i] {
 			cur[i] = hard[i]
@@ -310,6 +327,7 @@ func (m *Model) layout() {
 const (
 	prioName = iota
 	prioStatus
+	prioPlugin
 	prioReady
 	prioRestarts
 	prioOther
@@ -323,6 +341,10 @@ const (
 // are dropped (it may go down to flexFloor after that).
 const nameFloor = 20
 
+// sentenceFloor is how far the STATUS of a custom resource may be cut in
+// favor of the columns of plugins.
+const sentenceFloor = 16
+
 func (m *Model) priority(i, absorber int) int {
 	c := &m.cols[i]
 	switch {
@@ -330,12 +352,16 @@ func (m *Model) priority(i, absorber int) int {
 		return prioName
 	case c.ID == "status":
 		return prioStatus
+	case m.custom && c.ID == NamespaceColumnID:
+		return prioPlugin // left of them, so dropped after them
 	case c.ID == "ready" || c.ID == NamespaceColumnID:
 		return prioReady
 	case c.ID == "restarts":
 		return prioRestarts
 	case c.Wide:
 		return prioWide
+	case m.custom && !c.Source.IsBuiltin():
+		return prioPlugin // a plugin installed for this very kind
 	case IsMetric(c.ID):
 		return prioMetrics
 	case c.ID == SecurityColumnID:

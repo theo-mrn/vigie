@@ -118,6 +118,7 @@ func declared(mf *manifest.Manifest) map[string]int {
 	add(ContribDetailTabs, len(c.DetailTabs))
 	add(ContribRules, len(c.Rules))
 	add(ContribFindingsProviders, len(c.FindingsProviders))
+	add(ContribProblemDetectors, len(c.ProblemDetectors))
 	add(ContribCommands, len(c.Commands))
 	add(ContribViews, len(c.Views))
 	add(ContribStatusSegments, len(c.StatusSegments))
@@ -143,10 +144,18 @@ func describePermission(raw string, granted bool) Permission {
 		p.Summary = "change " + resourceWord(perm.Resource) + " with your credentials (each write is confirmed and audited)"
 	case protocol.PermK8sExec:
 		p.Summary = "run commands in containers"
+	case protocol.PermK8sLogs:
+		p.Summary = "read the logs of your containers"
+	case protocol.PermK8sProxy:
+		kind, port, _ := strings.Cut(perm.Resource, ":")
+		p.Summary = fmt.Sprintf("read port %s of any of your %s through the API server", port, kind)
 	case protocol.PermK8sSecrets:
-		p.Summary = "see Secret values unmasked"
+		p.Summary = "see the values of every Secret unmasked"
+		if perm.SecretType != "" {
+			p.Summary = fmt.Sprintf("see the values of Secrets of type %q unmasked", perm.SecretType)
+		}
 	case protocol.PermNetwork:
-		p.Summary = "open URLs under " + perm.URL
+		p.Summary = "send requests to " + perm.URL + " through Vigie, and open its URLs"
 	case protocol.PermFSRead:
 		p.Summary = "read files under " + perm.Path
 	case protocol.PermFSWrite:

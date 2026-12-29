@@ -21,7 +21,17 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Impersonation** : `--as`, `--as-group` ou la palette, toujours en lecture seule.
 - **Watchdog** : jusqu'à 5 contextes épinglés, surveillés en arrière-plan, avec une alerte quand l'un passe au rouge.
 - **Comparaison de contextes** : `:diff` montre ce qui change entre deux clusters, pour un objet ou tout un namespace.
+- **Ressources personnalisées** : les colonnes et les onglets du plugin qui les gère passent en premier, et l'écran s'ouvre dessus (CloudNativePG, Argo CD, Flux…). Une liste vide indique dans quels namespaces se trouvent les objets.
+- **Colonnes des plugins** : quand un plugin tarde à répondre, la colonne garde sa dernière valeur et Vigie réessaie de lui-même, au lieu de rester sur `?`.
+- **Largeur des colonnes** : les cellules qui contiennent une durée (« Synced · 12m ») sont mesurées sur le texte affiché, et ne sont plus coupées sans raison.
+- **Plugins lents** : une liste de plugin déjà affichée reste à l'écran quand le plugin tarde, avec un avertissement, au lieu d'être remplacée par une erreur. Un plugin proche de sa limite de mémoire en récupère avant de s'arrêter.
 - **Volumes sur le disque du nœud** (`local-path`, `hostPath`) : un disque plein est signalé une fois, pour le nœud, et non plus pour chaque PVC.
+- **Plugins WASM (T3)** : exécutés dans un bac à sable réel (`wazero`), sans disque, réseau ni environnement hors de leurs permissions ; HTTP par l'hôte (`net/fetch`, `sdkhttp`) ; un seul fichier pour tous les systèmes. `vigie plugin new --runtime wasm` en génère un.
+- **Plugins, protocole** : `k8s:secrets:type=<type>` pour ne démasquer qu'un type de Secret, `problems/detect` pour alimenter le tiroir des problèmes, actions et onglets sur les lignes des vues de plugins.
+- **Plugins, écritures** : une action de plugin qui change plusieurs objets se confirme une seule fois, sur le diff de chacun ; toute écriture qui diffère de l'aperçu redemande confirmation. Nouvelles options : lecture directe de l'API server (`live`), écriture du statut (`subresource`), liste sans le contenu (`metadataOnly`).
+- **Plugins, protocole (suite)** : réglages des plugins dans `config.yaml` (`plugins.settings`), logs d'un conteneur (`k8s/logs`), GET vers un pod ou un service par l'API server (`k8s/proxy`), objets réduits aux champs utiles (`fields`, sur `k8s/list`, les colonnes et les règles), onglets de détail rafraîchis tant qu'ils sont affichés (`refreshSeconds`).
+- **Plugins à la demande** : un plugin qui déclare `activation.onDemand` s'arrête entre deux usages. Les plugins se réveillent l'un après l'autre.
+- **Plugins en équipe** : `vigie plugin sync` installe et vérifie les plugins d'un `plugins.lock` partagé, quel que soit le système ; `vigie plugin search` cherche sur GitHub ou dans l'index de l'équipe (`plugins.index`) avec l'état des signatures ; un dépôt peut contenir plusieurs plugins.
 - **SDK** : `github.com/theo-mrn/vigie/pkg/sdk` est un module Go à part, versionné par les tags `pkg/sdk/vX.Y.Z`.
 
 ### Corrigé

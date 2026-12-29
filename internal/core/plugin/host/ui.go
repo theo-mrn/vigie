@@ -10,7 +10,7 @@ import (
 	"github.com/theo-mrn/vigie/pkg/sdk/protocol"
 )
 
-// MaxClipboardBytes caps clipboard/write (protocol §12.9).
+// MaxClipboardBytes caps clipboard/write (protocol §12.10).
 const MaxClipboardBytes = 1 << 20
 
 var getOpts = metav1.GetOptions{}

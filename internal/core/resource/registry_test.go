@@ -185,3 +185,38 @@ func TestContainerRef(t *testing.T) {
 		t.Fatal("pod ref parsed as container")
 	}
 }
+
+func TestListOnlyKinds(t *testing.T) {
+	lists := []*metav1.APIResourceList{{GroupVersion: "metrics.k8s.io/v1beta1", APIResources: []metav1.APIResource{
+		{Name: "pods", Kind: "PodMetrics", Namespaced: true, Verbs: metav1.Verbs{"get", "list"}},
+		{Name: "nodes", Kind: "NodeMetrics", Verbs: metav1.Verbs{"get", "list"}},
+		{Name: "pods/x", Kind: "X", Verbs: metav1.Verbs{"get", "list"}},
+		{Name: "reviews", Kind: "Review", Verbs: metav1.Verbs{"create"}},
+	}}, {GroupVersion: "v1", APIResources: []metav1.APIResource{{Name: "pods", Kind: "Pod", Namespaced: true, Verbs: verbs}}}}
+	r := resource.NewDiscoveryRegistry(memory.NewMemCacheClient(fakeDiscovery(lists...)))
+	if _, ok := r.ListOnly("pods.metrics.k8s.io"); ok {
+		t.Fatal("known before discovery")
+	}
+	if err := r.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	pods, ok := r.ListOnly("pods.metrics.k8s.io")
+	if !ok || !pods.Namespaced || pods.Can("watch") {
+		t.Fatalf("pod metrics = %+v %v", pods, ok)
+	}
+	if nodes, ok := r.ListOnly("nodes.metrics.k8s.io"); !ok || nodes.Namespaced {
+		t.Fatalf("node metrics = %+v %v", nodes, ok)
+	}
+	for _, id := range []string{"pods", "pods/x.metrics.k8s.io", "reviews.metrics.k8s.io"} {
+		if _, ok := r.ListOnly(id); ok {
+			t.Errorf("%s is not list-only", id)
+		}
+	}
+	// No informer: they must stay out of the kinds the rest of Vigie uses.
+	if _, ok := r.ByID("pods.metrics.k8s.io"); ok {
+		t.Error("ByID returns a kind that cannot be watched")
+	}
+	if slices.ContainsFunc(r.All(), func(k resource.Kind) bool { return k.GVR.Group == "metrics.k8s.io" }) {
+		t.Error("All lists kinds that cannot be watched")
+	}
+}

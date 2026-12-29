@@ -182,6 +182,60 @@ func TestGoldenPluginView(t *testing.T) {
 	h.golden()
 }
 
+// openReleases opens the view whose rows have an action and a tab.
+func openReleases(t *testing.T) (*harness, *enginetest.Fake) {
+	t.Helper()
+	f := pluginsFake()
+	f.SeedRowView()
+	h := newHarness(t, f, Options{Namespace: "payments"})
+	h.waitFor("Pods (6)")
+	h.clearToasts()
+	h.key("ctrl+k")
+	h.typeText("releases")
+	h.waitFor("Argo: releases")
+	h.key("enter")
+	h.waitFor("Argo: releases (3)", "release of api")
+	h.waitGone("needs your approval —")
+	return h, f
+}
+
+func TestGoldenPluginViewRowDetails(t *testing.T) {
+	h, _ := openReleases(t)
+	h.golden()
+}
+
+func TestPluginViewRowActions(t *testing.T) {
+	h, f := openReleases(t)
+	h.key("space") // marks api and moves to web
+	h.waitFor("release of web")
+	h.key("space")
+	h.key("U")
+	h.waitFor("Argo: undo release", "from ◇ argo-helper")
+	h.key("y")
+	deadline := time.Now().Add(5 * time.Second)
+	for len(f.Executed()) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("nothing executed:\n%s", ansi.Strip(h.m.LastFrame()))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	p := f.Executed()[0]
+	var names []string
+	for _, r := range p.Target.Refs {
+		names = append(names, r.Name)
+	}
+	if p.Action.ID != enginetest.ActionReleaseUndo || !p.Target.Kind.IsViewRow() || !slices.Equal(names, []string{"api", "web"}) {
+		t.Fatalf("executed %s on %s %v", p.Action.ID, p.Target.Kind.ID(), names)
+	}
+}
+
+func TestPluginViewEnterOpensTheObject(t *testing.T) {
+	h, _ := openReleases(t)
+	h.key("enter")
+	h.waitFor("Deployments (", "api")
+	h.waitGone("release of api")
+}
+
 func TestGoldenStatusSegments(t *testing.T) {
 	f := pluginsFake()
 	f.SetStatusSegments([]engine.StatusSegment{

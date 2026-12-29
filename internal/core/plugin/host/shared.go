@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -32,6 +33,8 @@ type SharedOptions struct {
 	// Exec runs k8s/exec commands (default: SPDY exec with the session's
 	// credentials).
 	Exec ExecFunc
+	// Sigstore serves sigstore/verify (nil: the method answers Unavailable).
+	Sigstore SigstoreFunc
 	// Logger receives host diagnostics (default slog.Default()).
 	Logger *slog.Logger
 }
@@ -46,6 +49,8 @@ type Shared struct {
 	version  string
 	limits   protocol.Limits
 	exec     ExecFunc
+	sigstore SigstoreFunc
+	fetch    http.RoundTripper
 	log      *slog.Logger
 
 	confirm *Confirmer
@@ -59,7 +64,7 @@ type Shared struct {
 func NewShared(opts SharedOptions) *Shared {
 	s := &Shared{
 		backend: opts.Backend, actions: opts.Actions, executor: opts.Executor,
-		version: opts.VigieVersion, exec: opts.Exec, log: opts.Logger,
+		version: opts.VigieVersion, exec: opts.Exec, sigstore: opts.Sigstore, log: opts.Logger, fetch: newFetcher(),
 		tokens: map[string]*RunScope{}, pending: map[string]*pendingWrite{},
 	}
 	if s.version == "" {
@@ -121,6 +126,9 @@ type RunScope struct {
 	Targets     []protocol.Ref
 	Writes      bool
 	Destructive bool
+	// Previewed are the fingerprints of the writes whose diff the user saw
+	// before confirming (protocol.WriteFingerprint).
+	Previewed []string
 }
 
 // by is the contribution recorded in the audit log for writes under this
@@ -133,10 +141,14 @@ func (r *RunScope) by() string {
 }
 
 // covers reports whether a write is covered by the confirmation of this
-// scope (protocol §13.1 step 5).
-func (r *RunScope) covers(plugin, contextName string, target protocol.Ref, isDelete bool) bool {
+// scope (protocol §13.1 step 5): it targets a confirmed object, or it is
+// exactly one of the previewed writes.
+func (r *RunScope) covers(plugin, contextName string, target protocol.Ref, isDelete bool, fingerprint string) bool {
 	if r.Plugin != plugin || r.Context != contextName || !r.Writes || (isDelete && !r.Destructive) {
 		return false
+	}
+	if fingerprint != "" && slices.Contains(r.Previewed, fingerprint) {
+		return true
 	}
 	return slices.ContainsFunc(r.Targets, func(t protocol.Ref) bool {
 		return t.Kind == target.Kind && t.Namespace == target.Namespace && t.Name == target.Name
@@ -152,6 +164,7 @@ func (s *Shared) NewRunToken(scope RunScope) (token string, release func(), err 
 	}
 	sc := scope
 	sc.Targets = slices.Clone(scope.Targets)
+	sc.Previewed = slices.Clone(scope.Previewed)
 	s.mu.Lock()
 	s.tokens[token] = &sc
 	s.mu.Unlock()

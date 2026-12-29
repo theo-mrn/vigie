@@ -148,7 +148,7 @@ func (e *engine) spawnWatchdogRefresh(name string) {
 		id := e.id
 		e.mu.Unlock()
 
-		rep := e.computeProblems(st, id, AllNamespaces, e.now())
+		rep := e.withPluginProblems(st, e.detectProblems(st, id, AllNamespaces, e.now()))
 		e.watchdog.mu.Lock()
 		if ent := e.watchdog.entries[name]; ent != nil {
 			ent.health = ContextHealth{

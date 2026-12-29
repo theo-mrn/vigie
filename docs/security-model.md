@@ -49,7 +49,7 @@ Le RBAC reste la vraie barrière : si vous pouvez `get secrets`, `kubectl` vous 
 
 ## Le circuit d'écriture : aperçu, confirmation, audit
 
-Toute écriture — action intégrée, plugin T1 ou T2, et demain plugin T3 — passe par **un seul exécuteur** dans le moteur. L'interface ne fait que demander.
+Toute écriture — action intégrée, plugin T1, T2 ou T3 — passe par **un seul exécuteur** dans le moteur. L'interface ne fait que demander.
 
 1. **Plan** : l'exécuteur calcule l'aperçu (diff, conséquences) et les garde-fous à partir de la politique **en vigueur** (config rechargée à chaud comprise). Il n'écrit rien.
 2. **Confirmation** : `y`/`n` par défaut ; nom de la ressource à retaper sur un contexte protégé (nom du contexte pour une sélection multiple).
@@ -94,21 +94,25 @@ Un cluster peut contenir des données contrôlées par d'autres : noms, labels, 
 
 ## Plugins : ce que Vigie garantit et ce qu'il ne garantit pas
 
-Vigie a quatre niveaux de plugins (ARCHITECTURE.md §9). Aujourd'hui, les **plugins T1** (commandes déclarées dans `config.yaml`) et les **plugins T2** (processus RPC installés avec `vigie plugin install`, voir [plugins.md](plugins.md)) existent ; T3 (WASM) viendra plus tard.
+Vigie a quatre niveaux de plugins (ARCHITECTURE.md §9). Aujourd'hui, les **plugins T1** (commandes déclarées dans `config.yaml`), les **plugins T2** (processus RPC) et les **plugins T3** (modules WebAssembly) existent ; ces deux derniers s'installent avec `vigie plugin install` (voir [plugins.md](plugins.md)).
 
 **Ce que Vigie garantit**
 
 - Les arguments d'un plugin T1 sont passés **en tableau**, jamais via un shell.
 - L'environnement transmis est **filtré** : ni `KUBECONFIG`, ni `KUBERNETES_SERVICE_HOST`/`KUBERNETES_SERVICE_PORT`, ni aucun token venant de Vigie.
 - Un plugin T1 marqué `confirm` ou `destructive` passe par le circuit d'écriture : aperçu de la commande exacte, confirmation, respect de la lecture seule et des contextes protégés, audit avec `source: plugin:<id>`.
-- Pour T2 : toutes les requêtes Kubernetes d'un plugin passent par Vigie, qui vérifie la capacité déclarée (`k8s:read:pods`, `k8s:secrets`…) **avant** l'appel, puis applique votre RBAC réel ; les valeurs de Secrets sont masquées sauf capacité `k8s:secrets` ; les écritures passent par le même circuit que les actions natives (dry-run, diff, confirmation, audit avec `source: plugin:<nom>`). Un plugin ne peut jamais faire plus que vous.
+- Pour T2 et T3 : toutes les requêtes Kubernetes d'un plugin passent par Vigie, qui vérifie la capacité déclarée (`k8s:read:pods`, `k8s:secrets`…) **avant** l'appel, puis applique votre RBAC réel ; les valeurs de Secrets sont masquées sauf capacité `k8s:secrets` ; les écritures passent par le même circuit que les actions natives (dry-run, diff, confirmation, audit avec `source: plugin:<nom>`). Votre confirmation couvre les objets sélectionnés et les écritures exactes montrées dans l'aperçu ; toute autre écriture, même sur un objet de l'aperçu, est confirmée à part. Les valeurs de Secrets restent masquées dans l'aperçu, même si le plugin peut les lire. Un plugin ne peut jamais faire plus que vous.
+
+- `k8s:secrets:type=<type>` ne démasque que les Secrets de ce type, lu par Vigie sur l'objet reçu du cluster.
+- **Pour T3, les capacités sont appliquées par le runtime** : ni processus, ni socket, ni variable d'environnement, ni fichier en dehors des répertoires de ses permissions `fs:`. Les requêtes HTTP passent par Vigie, qui vérifie chaque URL contre les permissions `network:`, redirections comprises. `kubeconfig` est refusé à un plugin WASM. Un module qui ne répond plus est arrêté net : Vigie insère dans son code, avant de le compiler, un test d'arrêt à chaque tour de boucle, et le tue après 5 délais dépassés sans aucun message de sa part. Sa mémoire est limitée à 256 Mio.
 
 **Ce que Vigie ne garantit pas — à lire avant d'installer un plugin**
 
 - **T1 et T2 sont des processus lancés avec vos droits d'utilisateur.** Vigie ne leur donne ni `KUBECONFIG` ni token, mais un plugin malveillant peut **lire `~/.kube/config` sur le disque**, vos clés SSH, vos variables d'environnement (hors celles filtrées), et parler au réseau. Le filtrage de l'environnement empêche les fuites par inadvertance ; il **n'est pas une isolation**.
 - Pour T1/T2, **le contrôle repose sur la confiance** : la signature (cosign, pour T2) et les permissions déclarées disent qui a publié le plugin et ce qu'il prétend faire, pas ce qu'il peut faire.
-- **Seul T3 (WASM) offrira une isolation réelle** : pas de système de fichiers, pas de réseau, pas d'environnement sauf autorisation, capacités appliquées par le runtime.
-- En conséquence, les plugins T2 **non signés** demandent une confirmation renforcée à l'installation (retaper le nom du plugin), et `plugins.requireSigned: true` les refuse.
+- **Seul T3 (WASM) offre une isolation réelle**, et elle ne protège pas des permissions que vous accordez : un plugin autorisé à lire des Secrets et à joindre une URL peut les y envoyer.
+- Les permissions d'un `plugins.lock` partagé sont l'accord de son auteur : `vigie plugin sync` vous redemande le vôtre.
+- En conséquence, les plugins T2 et T3 **non signés** demandent une confirmation renforcée à l'installation (retaper le nom du plugin), et `plugins.requireSigned: true` les refuse.
 
 En pratique : traitez un plugin T1/T2 comme n'importe quel programme que vous installez sur votre machine. Ne déclarez dans `plugins.commands` que des outils en lesquels vous avez confiance.
 
