@@ -519,7 +519,15 @@ func (h *Host) write(req *protocol.Request) (any, error) {
 		}
 		return protocol.WriteResult{Outcome: protocol.OutcomeUnchanged, Object: &o}, nil
 	}
+	fingerprint, err := protocol.WriteFingerprint(req.Method, req.Params)
+	if err != nil {
+		return nil, protocol.NewError(protocol.CodeInvalidParams, err.Error())
+	}
 	if opts.DryRun {
+		if h.previewing != nil {
+			h.previewing.fingerprints = append(h.previewing.fingerprints, fingerprint)
+			h.previewing.diffs = append(h.previewing.diffs, "# "+target.String()+"\n"+d)
+		}
 		res := protocol.WriteResult{Outcome: protocol.OutcomeDryRun, Diff: d}
 		if after != nil {
 			raw, _ := json.Marshal(after)
@@ -534,7 +542,7 @@ func (h *Host) write(req *protocol.Request) (any, error) {
 
 	covered := false
 	if scope, ok := h.runs[opts.RunToken]; ok && opts.RunToken != "" && scope.writes && (!isDelete || scope.destructive) {
-		covered = slices.ContainsFunc(scope.targets, func(r protocol.Ref) bool {
+		covered = slices.Contains(scope.previewed, fingerprint) || slices.ContainsFunc(scope.targets, func(r protocol.Ref) bool {
 			return r.Kind == kind && r.Namespace == ns && r.Name == name
 		})
 	}

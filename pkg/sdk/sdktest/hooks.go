@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/theo-mrn/vigie/pkg/sdk"
 	"github.com/theo-mrn/vigie/pkg/sdk/manifest"
@@ -285,23 +286,38 @@ func (h *Host) PreviewAction(action string, targets []sdk.Object, params map[str
 }
 
 func (h *Host) preview(ap protocol.ActionParams) (sdk.Preview, error) {
+	pv, _, err := h.previewWrites(ap)
+	return pv, err
+}
+
+// previewWrites also returns the dry-run writes made by the preview.
+func (h *Host) previewWrites(ap protocol.ActionParams) (pv sdk.Preview, w *dryWrites, err error) {
 	ctx, cancel := h.hookCtx()
 	defer cancel()
-	var pv sdk.Preview
+	w = &dryWrites{}
+	h.mu.Lock()
+	h.previewing = w
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		h.previewing = nil
+		h.mu.Unlock()
+	}()
 	if err := h.conn.Call(ctx, protocol.MethodActionPreview, ap, &pv); err != nil {
-		return pv, err
+		return pv, w, err
 	}
 	if err := pv.Validate(); err != nil {
-		return pv, invalid("%v", err)
+		return pv, w, invalid("%v", err)
 	}
-	return pv, nil
+	return pv, w, nil
 }
 
 // RunAction runs an action through Vigie's flow: for actions that write
 // (per the manifest; every action without a manifest), refuse in read-only
 // sessions, call "action/preview", ask the user (Options.Confirm; a
 // declined prompt returns protocol.CodeRejected without running), then
-// call "action/run" with a run token covering the confirmed targets.
+// call "action/run" with a run token covering the confirmed targets and the
+// exact writes the preview dry-ran.
 func (h *Host) RunAction(action string, targets []sdk.Object, params map[string]string) (sdk.Result, error) {
 	ap, err := h.actionParams(action, targets, params)
 	if err != nil {
@@ -323,11 +339,16 @@ func (h *Host) run(ap protocol.ActionParams) (sdk.Result, error) {
 		if h.Session().ReadOnly {
 			return sdk.Result{}, protocol.NewError(protocol.CodeReadOnly, "read-only session")
 		}
-		pv, err := h.preview(ap)
+		pv, w, err := h.previewWrites(ap)
 		if err != nil {
 			return sdk.Result{}, err
 		}
-		if !h.ask(Prompt{Kind: PromptAction, Title: action, Message: pv.Summary, Diff: pv.Diff, Destructive: scope.destructive}) {
+		scope.previewed = w.fingerprints
+		diff := pv.Diff
+		if len(w.diffs) > 0 {
+			diff = strings.Join(w.diffs, "\n")
+		}
+		if !h.ask(Prompt{Kind: PromptAction, Title: action, Message: pv.Summary, Diff: diff, Destructive: scope.destructive}) {
 			return sdk.Result{}, protocol.NewError(protocol.CodeRejected, "the user declined")
 		}
 	}

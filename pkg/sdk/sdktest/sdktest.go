@@ -148,6 +148,7 @@ type Host struct {
 	watches       map[string]*watchSub
 	nextWatch     int
 	runs          map[string]runScope
+	previewing    *dryWrites // the "action/preview" in flight, if any
 	closed        bool
 }
 
@@ -155,6 +156,13 @@ type runScope struct {
 	targets     []protocol.Ref
 	writes      bool
 	destructive bool
+	previewed   []string // fingerprints of the writes the preview showed
+}
+
+// dryWrites are the dry-run writes made during one preview.
+type dryWrites struct {
+	fingerprints []string
+	diffs        []string
 }
 
 // New starts p against a fake host, performs the handshake and registers

@@ -1491,7 +1491,7 @@ user        host                                      plugin
  │           │◀── k8s/patch {runToken} ─────────────────│  covered: no prompt
  │           │    write, audit (source plugin:<name>)   │
  │           │── {outcome: applied, diff} ─────────────▶│
- │           │◀── k8s/patch other object {runToken} ────│  not covered
+ │           │◀── k8s/patch other object {runToken} ────│  not previewed
  │◀ confirm ─│ shows Vigie's diff of that write         │
  │           │── Rejected / applied ───────────────────▶│
  │           │◀── {message} ────────────────────────────│
@@ -1507,20 +1507,27 @@ user        host                                      plugin
    targets, the plugin's `summary`, and **the diffs computed by Vigie
    during the dry runs**. The plugin's own `diff` is displayed only when
    the preview made no dry run, labelled as provided by the plugin.
+   Secret values are always masked there, whatever the plugin may read;
+   the ones that change are marked `(changed)`.
    Protected contexts require the stronger confirmation (typing the
    context name); `destructive` actions are highlighted. Actions declaring
    neither `writes` nor `destructive` (e.g. open a URL) are not confirmed.
 4. **Run token.** On confirmation the host creates a random, unguessable
-   `runToken` bound to the plugin, the action, the targets and the
-   context, and calls `action/run`. The token expires when `action/run`
+   `runToken` bound to the plugin, the action, the targets, the previewed
+   writes and the context, and calls `action/run`. The token expires when `action/run`
    returns.
 5. **Covered writes.** A write carrying the token is **covered** by the
    user's confirmation — no further prompt — when all of the following
-   hold: the target is one of the confirmed targets, the action declares
-   `writes: true` (a `k8s/delete` additionally needs `destructive: true`),
-   and the plugin holds the permission. Any other write — another object, a
-   delete by a non-destructive action, no or an expired token — is
-   **confirmed separately**, with Vigie's diff of that write.
+   hold: the target is one of the confirmed targets, **or the request is
+   exactly one the preview dry-ran** and whose diff was shown (same method
+   and params, `reason`, `dryRun` and `runToken` aside); the action declares
+   `writes: true` (a `k8s/delete` additionally needs `destructive: true`);
+   and the plugin holds the permission. Any other write — another object,
+   another patch of a previewed object, a delete by a non-destructive
+   action, no or an expired token — is **confirmed separately**, with
+   Vigie's diff of that write. An action writing many objects (a Helm
+   rollback) therefore asks once, provided its preview dry-runs every write
+   and its run repeats them unchanged.
 6. **Audit.** Every applied write (covered or not) is audited like a native
    action, with `source: plugin:<name>`, the action or command ID, the
    `reason`, the target, the diff and the outcome. `unchanged` and
