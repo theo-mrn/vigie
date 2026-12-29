@@ -14,7 +14,10 @@ GORELEASER_VERSION ?= v2.20.5
 GORELEASER ?= $(shell command -v goreleaser 2>/dev/null || echo go run github.com/goreleaser/goreleaser/v2@$(GORELEASER_VERSION))
 ACTIONLINT ?= go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
-.PHONY: all build install uninstall run test test-race cover bench lint vuln fmt tidy e2e integration kind-up kind-down kind-seed kind-wait release-check release-snapshot actionlint clean
+# Every module of go.work: "./..." stops at the SDK's go.mod.
+PKGS       := ./... ./pkg/sdk/...
+
+.PHONY: all build install uninstall run test test-race cover bench lint vuln fmt tidy e2e integration kind-up kind-down kind-seed kind-wait release-check release-snapshot check-sdk-tag actionlint clean
 
 all: lint test build
 
@@ -33,29 +36,37 @@ run: build ## Build and run against the current context
 	./$(BIN) $(ARGS)
 
 test: ## Unit tests
-	go test ./...
+	go test $(PKGS)
 
 test-race: ## Unit tests with the race detector
-	go test -race ./...
+	go test -race $(PKGS)
 
 cover: ## Coverage report
-	go test -coverprofile=coverage.out ./... && go tool cover -func=coverage.out | tail -1
+	go test -coverprofile=coverage.out $(PKGS) && go tool cover -func=coverage.out | tail -1
 
 bench: ## Benchmarks (render, filter, table)
 	go test -run '^$$' -bench . -benchmem ./internal/...
 
 lint: ## golangci-lint (includes the depguard layer rules)
-	$(GOLANGCI) run ./...
+	$(GOLANGCI) run $(PKGS)
 
 vuln: ## govulncheck
-	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	go run golang.org/x/vuln/cmd/govulncheck@latest $(PKGS)
 
 fmt:
 	gofmt -s -w .
-	$(GOLANGCI) fmt ./...
+	$(GOLANGCI) fmt $(PKGS)
 
-tidy:
+tidy: ## Needs the tag of the required SDK version to be published
+	cd pkg/sdk && go mod tidy
 	go mod tidy
+
+check-sdk-tag: ## Fail unless the SDK required by go.mod is tagged and unchanged since
+	@v=$$(sed -n 's|^.*github.com/theo-mrn/vigie/pkg/sdk \(v[^ ]*\).*$$|\1|p' go.mod); \
+	git rev-parse -q --verify "refs/tags/pkg/sdk/$$v^{commit}" >/dev/null || \
+		{ echo "go.mod requires the SDK $$v: tag pkg/sdk/$$v is missing" >&2; exit 1; }; \
+	git diff --quiet "pkg/sdk/$$v" HEAD -- pkg/sdk || \
+		{ echo "pkg/sdk changed since pkg/sdk/$$v: tag a new SDK version and require it in go.mod" >&2; exit 1; }
 
 kind-up: ## Create a local kind cluster with sample workloads
 	kind get clusters | grep -qx $(KIND_NAME) || kind create cluster --name $(KIND_NAME) --wait 120s

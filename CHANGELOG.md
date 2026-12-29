@@ -22,6 +22,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Watchdog** : jusqu'à 5 contextes épinglés, surveillés en arrière-plan, avec une alerte quand l'un passe au rouge.
 - **Comparaison de contextes** : `:diff` montre ce qui change entre deux clusters, pour un objet ou tout un namespace.
 - **Volumes sur le disque du nœud** (`local-path`, `hostPath`) : un disque plein est signalé une fois, pour le nœud, et non plus pour chaque PVC.
+- **SDK** : `github.com/theo-mrn/vigie/pkg/sdk` est un module Go à part, versionné par les tags `pkg/sdk/vX.Y.Z`.
 
 ### Corrigé
 

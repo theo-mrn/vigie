@@ -3,9 +3,9 @@ module [[.Module]]
 go [[.GoVersion]]
 [[- if .SDKVersion]]
 
-require github.com/theo-mrn/vigie [[.SDKVersion]]
+require github.com/theo-mrn/vigie/pkg/sdk [[.SDKVersion]]
 [[- end]]
 [[- if .Replace]]
 
-replace github.com/theo-mrn/vigie => [[.Replace]]
+replace github.com/theo-mrn/vigie/pkg/sdk => [[.Replace]]/pkg/sdk
 [[- end]]

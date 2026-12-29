@@ -13,9 +13,16 @@ make test          # unit tests against the fake host (pkg/sdk/sdktest)
 make dev           # build and link into your Vigie: vigie plugin install . --dev
 ```
 
-In development mode Vigie runs `bin/[[.Name]]` from this directory and picks
+In development mode Vigie runs `bin/[[.Name]][[if .WASM]].wasm[[end]]` from this directory and picks
 up rebuilds; it still asks again when `vigie-plugin.yaml` requests new
 permissions.
+
+[[- if .WASM]]
+
+The plugin runs in a WebAssembly sandbox: no process, no socket, no file
+besides the `fs:` permissions. For HTTP, ask for a `network:<url>` permission
+and use `pkg/sdk/sdkhttp`, which gives an ordinary `http.Client`.
+[[- end]]
 
 Files:
 
@@ -29,7 +36,7 @@ Files:
 1. Set `version:` in `vigie-plugin.yaml` and `version` in `plugin.go`.
 2. Tag and push: `git tag v0.1.0 && git push origin v0.1.0`.
 
-The release workflow publishes `[[.Name]]_<version>_<os>_<arch>.tar.gz`,
+The release workflow publishes `[[.Name]]_<version>_[[if .WASM]]wasm[[else]]<os>_<arch>[[end]].tar.gz`,
 `checksums.txt` and its cosign keyless signature
 `checksums.txt.sigstore.json`. Users install with:
 

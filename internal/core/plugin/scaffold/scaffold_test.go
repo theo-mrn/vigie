@@ -48,6 +48,21 @@ func TestGoVersionMatchesModule(t *testing.T) {
 	t.Fatal("no go directive")
 }
 
+func TestSDKVersionMatchesModule(t *testing.T) {
+	for file, want := range map[string]string{
+		"go.mod":  "\t" + SDKModule + " " + SDKVersion + "\n",
+		"go.work": "replace " + SDKModule + " " + SDKVersion + " => ./pkg/sdk\n",
+	} {
+		data, err := os.ReadFile(filepath.Join(repoRoot(t), file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), want) {
+			t.Errorf("%s does not have %q: scaffold.SDKVersion, go.mod and go.work must name the same SDK version", file, want)
+		}
+	}
+}
+
 func TestGenerateFilesAndValidation(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "my-plugin")
 	files, err := Generate(Options{Name: "my-plugin", Dir: dir, Module: "github.com/acme/vigie-my-plugin", SDKVersion: "0.6.0"})
@@ -70,7 +85,7 @@ func TestGenerateFilesAndValidation(t *testing.T) {
 		t.Fatalf("warnings: %v", ws)
 	}
 	gomod, _ := os.ReadFile(filepath.Join(dir, "go.mod"))
-	if !strings.Contains(string(gomod), "require github.com/theo-mrn/vigie v0.6.0") {
+	if !strings.Contains(string(gomod), "require github.com/theo-mrn/vigie/pkg/sdk v0.6.0") {
 		t.Errorf("go.mod:\n%s", gomod)
 	}
 	for _, f := range []string{".goreleaser.yml", ".github/workflows/release.yml"} {
@@ -100,7 +115,7 @@ func TestGenerateFilesAndValidation(t *testing.T) {
 	if _, err := Generate(Options{Name: "my-plugin", Dir: dir}); err == nil {
 		t.Error("overwrote a non-empty directory")
 	}
-	for _, bad := range []Options{{Name: "Bad_Name"}, {Name: "ok", Module: "bad module"}} {
+	for _, bad := range []Options{{Name: "Bad_Name"}, {Name: "ok", Module: "bad module"}, {Name: "ok", Runtime: "command"}} {
 		bad.Dir = t.TempDir()
 		if _, err := Generate(bad); err == nil {
 			t.Errorf("accepted %+v", bad)
@@ -112,6 +127,12 @@ func TestGenerateFilesAndValidation(t *testing.T) {
 // checkout, then runs go vet, test and build in it, and installs
 // the result in a store in development mode.
 func TestGeneratedProjectBuildsAndPasses(t *testing.T) {
+	for _, rt := range []string{manifest.RuntimeRPC, manifest.RuntimeWASM} {
+		t.Run(rt, func(t *testing.T) { testGeneratedProject(t, rt) })
+	}
+}
+
+func testGeneratedProject(t *testing.T, rt string) {
 	if testing.Short() {
 		t.Skip("builds a Go project")
 	}
@@ -120,7 +141,7 @@ func TestGeneratedProjectBuildsAndPasses(t *testing.T) {
 		t.Skip("go not in PATH")
 	}
 	dir := filepath.Join(t.TempDir(), "hello-vigie")
-	if _, err := Generate(Options{Name: "hello-vigie", Dir: dir, Module: "example.com/hello-vigie", SDKVersion: "v0.0.0", Replace: repoRoot(t)}); err != nil {
+	if _, err := Generate(Options{Name: "hello-vigie", Dir: dir, Module: "example.com/hello-vigie", SDKVersion: "v0.0.0", Replace: repoRoot(t), Runtime: rt}); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -136,19 +157,19 @@ func TestGeneratedProjectBuildsAndPasses(t *testing.T) {
 			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 	}
-	// Warm the module cache with the whole module graph of this checkout
+	// Warm the module cache with the whole module graph of the SDK
 	// (go.mod files of unpruned dependencies such as gopkg.in/yaml.v3 →
 	// gopkg.in/check.v1), so the offline steps below can load it. Uses the
 	// default GOPROXY; a no-op when the cache is already complete.
 	warm := exec.CommandContext(ctx, goBin, "mod", "download", "-json", "all")
-	warm.Dir = repoRoot(t)
+	warm.Dir = filepath.Join(repoRoot(t), "pkg", "sdk")
 	warm.Env = append(os.Environ(), "GOWORK=off")
 	if out, err := warm.CombinedOutput(); err != nil {
 		t.Fatalf("cannot warm module cache: %v\n%s", err, out)
 	}
 	// The checkout's go.sum covers the SDK's dependencies: no network, no
 	// checksum database lookups.
-	sums, err := os.ReadFile(filepath.Join(repoRoot(t), "go.sum"))
+	sums, err := os.ReadFile(filepath.Join(repoRoot(t), "pkg", "sdk", "go.sum"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,10 +182,15 @@ func TestGeneratedProjectBuildsAndPasses(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
+	if rt == manifest.RuntimeWASM {
+		t.Setenv("GOOS", "wasip1")
+		t.Setenv("GOARCH", "wasm")
+		bin = filepath.Join("bin", "hello-vigie.wasm")
+	}
 	run("build", "-trimpath", "-o", bin, ".")
 
 	base := t.TempDir()
-	s, err := store.Open(store.Options{DataDir: filepath.Join(base, "data"), LockPath: filepath.Join(base, "plugins.lock"), VigieVersion: "0.6.0"})
+	s, err := store.Open(store.Options{DataDir: filepath.Join(base, "data"), LockPath: filepath.Join(base, "plugins.lock"), VigieVersion: strings.TrimPrefix(SDKVersion, "v")})
 	if err != nil {
 		t.Fatal(err)
 	}

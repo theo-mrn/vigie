@@ -10,15 +10,21 @@ author: TODO Your Name <you@example.com>
 homepage: [[.Homepage]]
 [[- end]]
 license: Apache-2.0
-vigie: ">=0.6.0"
+vigie: ">=0.5.0"
 protocol: 1
 
 runtime:
+[[- if .WASM]]
+  # A sandboxed module: it can do what the permissions below say, no more.
+  type: wasm
+  entrypoint: ./bin/[[.Name]].wasm
+[[- else]]
   type: rpc
   entrypoint: ./bin/[[.Name]]
   platforms:
     windows/amd64: ./bin/[[.Name]].exe
     windows/arm64: ./bin/[[.Name]].exe
+[[- end]]
 
 # Ask for the least you need: users see these, grouped by risk, before
 # installing. Vigie checks every host API call against them.
