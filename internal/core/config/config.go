@@ -81,6 +81,8 @@ type UI struct {
 	// MetricsInterval is how often metrics-server is polled while CPU/MEM
 	// columns or metrics are displayed (read at startup).
 	MetricsInterval time.Duration `yaml:"metricsInterval"`
+	// PinnedContexts lists up to 5 contexts watched live by the Watchdog.
+	PinnedContexts []string `yaml:"pinnedContexts"`
 }
 
 // IsBuiltinTheme reports whether Theme names a theme shipped with Vigie

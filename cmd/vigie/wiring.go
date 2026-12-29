@@ -129,13 +129,15 @@ func buildApp(ctx context.Context, o options) (*app, error) {
 			}
 			return out
 		},
-		ReadOnly:       o.readonly,
-		Actions:        a.actions,
-		Executor:       exec,
-		CacheIdleTTL:   cfg.Cache.IdleTTL,
-		SessionIdleTTL: cfg.Cache.SessionIdleTTL,
-		LogBufferLines: cfg.Logs.BufferLines,
-		Metrics:        engine.MetricsOptions{Interval: cfg.UI.MetricsInterval, Background: true},
+		ReadOnly:          o.readonly,
+		ImpersonateUser:   o.impersonateUser,
+		ImpersonateGroups: o.impersonateGroups,
+		Actions:           a.actions,
+		Executor:          exec,
+		CacheIdleTTL:      cfg.Cache.IdleTTL,
+		SessionIdleTTL:    cfg.Cache.SessionIdleTTL,
+		LogBufferLines:    cfg.Logs.BufferLines,
+		Metrics:           engine.MetricsOptions{Interval: cfg.UI.MetricsInterval, Background: true},
 		Security: engine.SecurityOptions{
 			AllowedRegistries: cfg.Security.AllowedRegistries,
 			ExcludeNamespaces: cfg.Security.ExcludeNamespaces,

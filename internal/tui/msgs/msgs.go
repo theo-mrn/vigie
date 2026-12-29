@@ -71,6 +71,26 @@ type SwitchNamespace struct{ Namespace string }
 // SwitchContext asks for a context switch (async).
 type SwitchContext struct{ Name string }
 
+// PromptImpersonate opens the modal to impersonate a ServiceAccount or User.
+type PromptImpersonate struct{}
+
+// Impersonate switches the active context into a temporary read-only session
+// impersonating User/Groups.
+type Impersonate struct {
+	User   string
+	Groups []string
+}
+
+// ClearImpersonation closes the temporary impersonated session and restores
+// the real user on the active context.
+type ClearImpersonation struct{}
+
+// PinContext pins a context to the Watchdog.
+type PinContext struct{ Name string }
+
+// UnpinContext removes a context from the Watchdog.
+type UnpinContext struct{ Name string }
+
 // StartPortForwardProfile starts every tunnel in the named config profile.
 type StartPortForwardProfile struct{ Name string }
 

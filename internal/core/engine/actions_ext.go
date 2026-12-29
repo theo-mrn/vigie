@@ -58,6 +58,8 @@ func (s *actionsState) close() { s.manager().Close() }
 func hiddenAction(d action.Descriptor) bool { return builtin.IsInternal(d.ID) }
 
 // ClusterSession returns the session of a context, opening it if needed.
+// While impersonating, the impersonated context resolves to the temporary
+// session: an action never falls back to the real user's identity.
 func (e *engine) ClusterSession(ctx context.Context, name string) (*cluster.Session, error) {
 	e.mu.RLock()
 	closed := e.closed
@@ -65,7 +67,7 @@ func (e *engine) ClusterSession(ctx context.Context, name string) (*cluster.Sess
 	if closed {
 		return nil, ErrNoSession
 	}
-	if s, ok := e.mgr.Get(name); ok {
+	if s, ok := e.sessionFor(name); ok {
 		return s, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, e.opts.ConnectTimeout)

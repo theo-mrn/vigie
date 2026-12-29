@@ -121,13 +121,29 @@ func (m *Model) header(w int) string {
 	}
 	d := header.Data{
 		Context: s.Context, Cluster: s.Cluster, Namespace: m.env.Namespace, Crumbs: crumbs,
-		Protected: s.Protected, ReadOnly: s.ReadOnly, Busy: busy,
+		Protected: s.Protected, ReadOnly: s.ReadOnly, Impersonating: impersonateLabel(s), Busy: busy,
 	}
 	if m.noSession == nil && m.switching == "" {
 		sum, synced := views.ProblemsSummary(m.env)
 		d.Problems = &header.Problems{Critical: sum.Critical, Warning: sum.Warning, Synced: synced}
 	}
 	return header.Render(m.env.Theme, d, w)
+}
+
+func impersonateLabel(s engine.SessionInfo) string {
+	u := strings.TrimSpace(s.Impersonating)
+	if u != "" {
+		if rest, ok := strings.CutPrefix(u, "system:serviceaccount:"); ok {
+			if ns, name, ok := strings.Cut(rest, ":"); ok {
+				return "sa:" + ns + "/" + name
+			}
+		}
+		return u
+	}
+	if len(s.ImpersonateGroups) > 0 {
+		return "group:" + strings.Join(s.ImpersonateGroups, ",")
+	}
+	return ""
 }
 
 // statusLine is the security line, with the status segments on its right

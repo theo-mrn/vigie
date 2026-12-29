@@ -46,14 +46,17 @@ type engine struct {
 	states   map[string]*state // by context name
 	closed   bool
 
-	acts actionsState // port-forwards… (actions_ext.go)
-	plug pluginsState // plugin host (plugin_backend.go)
+	acts     actionsState  // port-forwards… (actions_ext.go)
+	plug     pluginsState  // plugin host (plugin_backend.go)
+	watchdog watchdogState // pinned context health (watchdog.go)
 }
 
 // state is the engine's per-session data: row caches and CRD renderers.
 type state struct {
-	name string
-	sess *cluster.Session
+	name          string
+	baseContext   string
+	impersonating bool
+	sess          *cluster.Session
 
 	rowsMu sync.Mutex
 	rows   map[rowKey]*rowCache
@@ -121,6 +124,12 @@ func New(opts Options) (Engine, error) {
 		e.Close()
 		return nil, fmt.Errorf("engine: %w", err)
 	}
+	if opts.ImpersonateUser != "" || len(opts.ImpersonateGroups) > 0 {
+		if _, err := e.Impersonate(cctx, opts.ImpersonateUser, opts.ImpersonateGroups); err != nil {
+			e.Close()
+			return nil, fmt.Errorf("engine: %w", err)
+		}
+	}
 	return e, nil
 }
 
@@ -146,6 +155,9 @@ func (e *engine) readOnly() bool {
 	if st == nil {
 		return e.opts.ReadOnly
 	}
+	if st.impersonating {
+		return true
+	}
 	_, _, ro := e.policy(st.name)
 	return ro
 }
@@ -153,9 +165,13 @@ func (e *engine) readOnly() bool {
 func (e *engine) info(st *state, id uint64) SessionInfo {
 	labels, protected, ro := e.policy(st.name)
 	s := st.sess
+	if st.impersonating {
+		ro = true
+	}
 	return SessionInfo{
 		ID: id, Context: s.Context, Cluster: s.Cluster, User: s.User, Namespace: s.Namespace,
 		Labels: labels, Protected: protected, ReadOnly: ro, Server: s.Server,
+		Impersonating: s.Impersonate.User, ImpersonateGroups: s.Impersonate.Groups,
 	}
 }
 
@@ -209,11 +225,18 @@ func (e *engine) SwitchContext(ctx context.Context, name string) (SessionInfo, e
 		return SessionInfo{}, ErrNoSession
 	}
 	st := e.stateForLocked(name, sess)
+	var prevTemp *cluster.Session
+	if e.active != nil && e.active.impersonating && e.active != st {
+		prevTemp = e.active.sess
+	}
 	e.active = st
 	e.startErr = nil
 	e.id++
 	id := e.id
 	e.mu.Unlock()
+	if prevTemp != nil {
+		prevTemp.Close()
+	}
 
 	// Keep the namespace list warm and refresh the permissions in the background.
 	sess.Cache().Status(resource.Namespaces, "")
@@ -413,13 +436,17 @@ func (e *engine) Actions(k resource.Kind) []action.Descriptor {
 	var out []action.Descriptor
 	for _, a := range e.opts.Actions.For(k) {
 		d := a.Descriptor()
-		if ro && (d.Writes || d.Destructive || d.WriteIntent) || hiddenAction(d) {
+		if ro && leadsToWrite(d) || hiddenAction(d) {
 			continue
 		}
 		out = append(out, d)
 	}
 	return out
 }
+
+// leadsToWrite reports whether read-only mode refuses an action: it writes,
+// or it only exists to lead to a write (resource.edit).
+func leadsToWrite(d action.Descriptor) bool { return d.Writes || d.Destructive || d.WriteIntent }
 
 // Plan delegates to the executor, filling the target context.
 func (e *engine) Plan(ctx context.Context, actionID string, t action.Target) (action.Plan, error) {
@@ -435,7 +462,7 @@ func (e *engine) Plan(ctx context.Context, actionID string, t action.Target) (ac
 	if err != nil {
 		return p, fmt.Errorf("plan %s: %w", actionID, err)
 	}
-	if p.Action.Writes && p.Blocked == "" && e.readOnly() {
+	if leadsToWrite(p.Action) && p.Blocked == "" && e.readOnly() {
 		p.Blocked = ErrReadOnly.Error()
 	}
 	return p, nil
@@ -446,7 +473,7 @@ func (e *engine) Execute(ctx context.Context, p action.Plan) (action.Result, err
 	if e.opts.Executor == nil {
 		return action.Result{}, ErrNoActions
 	}
-	if p.Action.Writes && e.readOnly() {
+	if leadsToWrite(p.Action) && e.readOnly() {
 		return action.Result{}, ErrReadOnly
 	}
 	res, err := e.opts.Executor.Execute(ctx, p)
@@ -464,11 +491,18 @@ func (e *engine) Close() {
 		return
 	}
 	e.closed = true
+	var prevTemp *cluster.Session
+	if e.active != nil && e.active.impersonating {
+		prevTemp = e.active.sess
+	}
 	e.active = nil
 	e.mu.Unlock()
 	e.cancel()
 	e.acts.close()
 	e.closePlugins()
+	if prevTemp != nil {
+		prevTemp.Close()
+	}
 	e.mgr.CloseAll()
 	e.wg.Wait()
 }

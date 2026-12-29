@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
+
+	"k8s.io/client-go/rest"
 
 	"github.com/theo-mrn/vigie/internal/core/cache"
 )
@@ -162,6 +165,39 @@ func (m *Manager) open(ctx context.Context, name string) (*Session, error) {
 		return nil, err
 	}
 	slog.Info("session opened", "context", name, "server", ep.Server)
+	return s, nil
+}
+
+// OpenTemporary opens an uncached session for name using imp without altering
+// the manager's warm session pool. Callers must Close the returned session.
+func (m *Manager) OpenTemporary(ctx context.Context, name string, imp Impersonation) (*Session, error) {
+	ep, err := m.kc.Endpoint(name)
+	if err != nil {
+		return nil, err
+	}
+	if ep.REST != nil && imp.Active() {
+		rc := rest.CopyConfig(ep.REST)
+		rc.Impersonate = rest.ImpersonationConfig{
+			UserName: imp.User,
+			Groups:   slices.Clone(imp.Groups),
+		}
+		ep.REST = rc
+	}
+	clients, err := m.opts.NewClients(ep.REST)
+	if err != nil {
+		return nil, fmt.Errorf("context %q (impersonate %s): %w", name, imp.Label(), err)
+	}
+	s, err := NewSession(ctx, ep, clients, SessionOptions{
+		Now:   m.opts.Now,
+		Cache: cache.Options{IdleTTL: m.opts.CacheIdleTTL, Now: m.opts.Now, SweepInterval: m.opts.CacheSweepInterval},
+	})
+	if err != nil {
+		if clients.HTTP != nil {
+			clients.HTTP.CloseIdleConnections()
+		}
+		return nil, err
+	}
+	s.Impersonate = imp
 	return s, nil
 }
 

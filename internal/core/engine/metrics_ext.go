@@ -419,7 +419,7 @@ func (ms *metricsState) poll(ctx context.Context) {
 // pollOnce runs one poll round (every active scope, or only the ones not
 // polled yet) and reports whether the poller must keep running.
 func (ms *metricsState) pollOnce(ctx context.Context, all bool) bool {
-	if s, ok := ms.e.mgr.Get(ms.st.name); !ok || s != ms.st.sess {
+	if !ms.e.sessionOpen(ms.st) {
 		ms.stop() // session closed
 		return false
 	}

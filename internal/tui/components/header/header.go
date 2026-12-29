@@ -16,13 +16,14 @@ import (
 
 // Data is what the header shows.
 type Data struct {
-	Context   string
-	Cluster   string
-	Namespace string // "" = all namespaces
-	Crumbs    []string
-	Protected bool
-	ReadOnly  bool
-	Busy      string // spinner frame + text while switching context, "" otherwise
+	Context       string
+	Cluster       string
+	Namespace     string // "" = all namespaces
+	Crumbs        []string
+	Protected     bool
+	ReadOnly      bool
+	Impersonating string // compact label when impersonating ("sa:ns/name" or user); "" otherwise
+	Busy          string // spinner frame + text while switching context, "" otherwise
 	// Problems is the problem count of the namespace (nil: not shown).
 	Problems *Problems
 }
@@ -58,6 +59,9 @@ func Render(th *theme.Theme, d Data, w int) string {
 	}
 	if p := d.Problems; p != nil {
 		right = append(right, problemsBadge(th, *p, base))
+	}
+	if d.Impersonating != "" {
+		right = append(right, s.BadgeReadOnly.Render(" as: "+d.Impersonating+" "))
 	}
 	if d.ReadOnly {
 		right = append(right, s.BadgeReadOnly.Render(" "+ic.Lock+" READ-ONLY "))

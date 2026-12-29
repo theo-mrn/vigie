@@ -147,7 +147,7 @@ func (b pluginBackend) Session(name string) (*cluster.Session, bool) {
 	if closed {
 		return nil, false
 	}
-	return e.mgr.Get(name)
+	return e.sessionFor(name)
 }
 
 // Active implements host.Backend.
@@ -158,6 +158,7 @@ func (b pluginBackend) Active() (protocol.SessionInfo, bool) {
 		return protocol.SessionInfo{}, false
 	}
 	_, protected, ro := e.policy(st.name)
+	ro = ro || st.impersonating
 	return protocol.SessionInfo{
 		Context: st.sess.Context, Cluster: st.sess.Cluster, Namespace: b.Namespace(),
 		ReadOnly: ro, Protected: protected,
@@ -167,6 +168,7 @@ func (b pluginBackend) Active() (protocol.SessionInfo, bool) {
 // Guard implements host.Backend.
 func (b pluginBackend) Guard(name string) action.Guard {
 	_, protected, ro := b.e.policy(name)
+	ro = ro || b.e.impersonatingOn(name)
 	return action.Guard{ReadOnly: ro, Protected: protected}
 }
 

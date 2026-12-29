@@ -24,6 +24,7 @@ import (
 
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/bundle"
+	"github.com/theo-mrn/vigie/internal/core/diff"
 	"github.com/theo-mrn/vigie/internal/core/engine"
 	"github.com/theo-mrn/vigie/internal/core/graph"
 	"github.com/theo-mrn/vigie/internal/core/problems"
@@ -186,6 +187,12 @@ type Fake struct {
 
 	// Phase 6 (plugins.go): nil unless WithPlugins.
 	plug *pluginSet
+
+	// Impersonation and watchdog.
+	impersonateUser   string
+	impersonateGroups []string
+	watchdog          map[string]engine.ContextHealth
+	diffFn            func(context.Context, diff.Request) (diff.Result, error)
 }
 
 var _ engine.Engine = (*Fake)(nil)
@@ -343,16 +350,19 @@ func (f *Fake) sessionLocked() (engine.SessionInfo, error) {
 	if !ok {
 		return engine.SessionInfo{}, engine.ErrNoSession
 	}
+	ro := e.info.ReadOnly || f.readOnly || f.impersonateUser != "" || len(f.impersonateGroups) > 0
 	return engine.SessionInfo{
-		ID:        f.sessionID,
-		Context:   e.info.Name,
-		Cluster:   e.info.Cluster,
-		User:      e.info.User,
-		Namespace: e.info.Namespace,
-		Labels:    copyLabels(e.info.Labels),
-		Protected: e.info.Protected,
-		ReadOnly:  e.info.ReadOnly || f.readOnly,
-		Server:    e.srv,
+		ID:                f.sessionID,
+		Context:           e.info.Name,
+		Cluster:           e.info.Cluster,
+		User:              e.info.User,
+		Namespace:         e.info.Namespace,
+		Labels:            copyLabels(e.info.Labels),
+		Protected:         e.info.Protected,
+		ReadOnly:          ro,
+		Server:            e.srv,
+		Impersonating:     f.impersonateUser,
+		ImpersonateGroups: slices.Clone(f.impersonateGroups),
 	}, nil
 }
 

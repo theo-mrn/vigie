@@ -58,6 +58,7 @@ vigie: config.yaml: 3 problem(s) found
 | `ui.icons` | `auto` | `auto` (Unicode ; Nerd Font si `VIGIE_NERD_FONT=1` ; ASCII si la locale n'est pas UTF-8), `nerd`, `ascii`. `--no-icons` force `ascii`. |
 | `ui.refreshMs` | `100` | 10 à 5000. Délai minimal entre deux rafraîchissements d'une liste déclenchés par le cluster (coalescence des mises à jour). |
 | `ui.wide` | `false` | Affiche les colonnes « wide » au démarrage (`w` bascule). |
+| `ui.pinnedContexts` | `[]` | 5 contextes au plus, surveillés en direct, avec une alerte quand l'un passe au rouge ([guide](user-guide.md#watchdog)). |
 
 ## `contexts`
 

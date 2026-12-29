@@ -12,6 +12,8 @@ ui:
   refreshMs: 100         # UI refresh coalescing, 10–5000 ms
   wide: false            # show extra columns by default
   metricsInterval: 15s   # metrics-server poll period while CPU/MEM are shown, 5s–5m
+  pinnedContexts: []     # up to 5 contexts watched live: an alert when one turns critical
+#  pinnedContexts: [ staging, prod-eu, prod-us ]
 
 # Per-context policy. Keys are exact context names or glob patterns
 # ("*" also matches "/", e.g. EKS ARNs). Every matching pattern applies,
