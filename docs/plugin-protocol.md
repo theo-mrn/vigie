@@ -61,7 +61,7 @@ The protocol is the same for two runtime tiers declared in the manifest
 | Tier | `runtime.type` | Process                                | Isolation |
 |------|----------------|----------------------------------------|-----------|
 | T2   | `rpc`          | native executable, user's OS privileges | **none**: permissions bound what the plugin can do *through Vigie*, not what the process can do on its own |
-| T3   | `wasm`         | WebAssembly module run by Vigie (WASI preview 1, stdio) | real: the runtime grants only declared `fs:` paths and no ambient network or environment |
+| T3   | `wasm`         | WebAssembly module run by Vigie (WASI preview 1, stdio) | real: the module reaches only the granted `fs:` paths and the host API; no sockets, no processes, no ambient environment |
 
 Tier T1 (`runtime.type: command`, and the `plugins.commands` of
 `config.yaml`) runs a command with templated arguments per action; it does
@@ -116,8 +116,24 @@ plugin rests on its signature and its declared permissions.
 
 The module is a WASI preview 1 command (`_start`); stdin, stdout and stderr
 are the WASI file descriptors 0, 1 and 2, with exactly the same framing.
-The module gets no environment besides the variables above, no pre-opened
-directory besides the granted `fs:` paths, and no sockets.
+One module serves every platform (`runtime.entrypoint: plugin.wasm`). What
+differs from a process:
+
+- **Environment**: the `VIGIE_*` variables above, plus `HOME` when the
+  plugin was granted a `~`-relative `fs:` permission, and `GOGC` for the Go
+  runtime. Nothing else.
+- **Files**: only the paths of the granted `fs:` permissions, at the same
+  path as on the host. `fs:read` paths are read-only; a symbolic link that
+  leads out of a granted path is refused. The plugin's own directory is not
+  visible.
+- **Network**: no sockets. HTTP goes through `net/fetch` (§12.9), checked
+  against the `network:` permissions (the Go SDK's `sdkhttp` package wraps
+  it in an `http.Client`).
+- **Processes**: none.
+- **Memory**: at most 256 MiB.
+- `kubeconfig` is meaningless here: a manifest asking for it is invalid.
+
+A module that imports anything besides WASI preview 1 is refused.
 
 ## 3. Framing
 
@@ -441,9 +457,11 @@ The full grammar is the regular expression `PermissionPattern` of
 | `k8s:write:<kind>`      | `k8s/apply`, `k8s/patch`, `k8s/delete` of that kind; **implies** `k8s:read:<kind>` | high |
 | `k8s:write:*`           | the same for every kind                               | dangerous  |
 | `k8s:exec`              | `k8s/exec` in any pod                                 | dangerous  |
+| `k8s:logs`              | `k8s/logs` of any container                           | high       |
+| `k8s:proxy:<pods\|services>:<port>` | `k8s/proxy` to that port of any pod, or of any service | high |
 | `k8s:secrets:type=<type>` | unmasked values of the Secrets of that type only (needs `k8s:read:secrets` too) | high (`Opaque`, `kubernetes.io/*`: dangerous) |
 | `k8s:secrets`           | unmasked values of every Secret (never implied, needs `k8s:read:secrets` too) | dangerous |
-| `network:<url-prefix>`  | `ui/openURL` of URLs under the prefix          | high       |
+| `network:<url-prefix>`  | `net/fetch` and `ui/openURL` of URLs under the prefix | high       |
 | `fs:read:<path>`        | T3: read access to the path                           | medium (`/`, `~`: high; credential directories such as `~/.kube`, `~/.ssh`: dangerous) |
 | `fs:write:<path>`       | T3: write access to the path                          | high (`/`, `~`: dangerous) |
 | `kubeconfig`            | receive `KUBECONFIG` (bypasses fine-grained control)  | dangerous  |
@@ -453,6 +471,8 @@ The full grammar is the regular expression `PermissionPattern` of
 
 - `<kind>` is a kind ID (§1) or `*`. `k8s:read:argoproj.io/applications`
   is **invalid**: write `k8s:read:applications.argoproj.io`.
+- `k8s:proxy` names one kind of target and one port
+  (`k8s:proxy:pods:9187`): the user sees what is read, whatever the pod.
 - `<url-prefix>` is `http://` or `https://`, a lower-case host name, an
   optional port, and an optional path (`network:https://grafana.example.com/d/`).
 - `<type>` is the `type` of the Secret, compared exactly
@@ -461,15 +481,17 @@ The full grammar is the regular expression `PermissionPattern` of
 - `<path>` is absolute or `~`-relative, without `.` or `..` segments.
 - `fs:*` permissions are **declared only** in T2 (shown at consent,
   informational: the process can access files anyway); the T3 runtime
-  enforces them. `network:` permissions gate `ui/openURL` in both tiers;
-  T3 modules have no sockets.
+  enforces them. `network:` permissions gate `net/fetch` and `ui/openURL`
+  in both tiers; they bound a T3 module completely (it has no sockets),
+  while a T2 process can open its own connections.
 
 ### 9.2 Checks
 
 For every host API request, the host:
 
 1. checks the method's permission (§16) against `grantedPermissions`, with
-   the request's **kind** (`k8s/*`) or **URL** (`ui/openURL`) as resource,
+   the request's **kind** (`k8s/*`), **kind and port** (`k8s/proxy`) or
+   **URL** (`ui/openURL`, `net/fetch`) as resource,
    and answers `PermissionDenied` with `data.permission` set to the exact
    missing permission otherwise;
 2. validates the target (known kind and context, else `InvalidTarget`);
@@ -1135,7 +1157,39 @@ Opens the URL with the system's opener and shows it in a toast. Requires a
 `network:` permission whose prefix covers the URL (§9.2); only `http` and
 `https`. Result `null`.
 
-### 12.9 `clipboard/write`
+### 12.9 `net/fetch`
+
+<!-- params: net/fetch -->
+```json
+{"method": "GET", "url": "https://prometheus.example.com/api/v1/query?query=up",
+ "headers": {"Accept": "application/json"}, "timeoutSeconds": 5}
+```
+
+<!-- result: net/fetch -->
+```json
+{"status": 200, "url": "https://prometheus.example.com/api/v1/query?query=up",
+ "headers": {"Content-Type": ["application/json"]}, "body": "eyJzdGF0dXMiOiJzdWNjZXNzIn0="}
+```
+
+Performs one HTTP request from Vigie, the only network access of a T3
+module. Requires a `network:` permission whose prefix covers the URL
+(§9.2); **each redirect is checked again**, and one that leaves the granted
+prefixes fails with `PermissionDenied`.
+
+- `method` defaults to `GET`. `body` is base64, both ways, at most 2 MiB
+  (`LimitExceeded` beyond).
+- `timeoutSeconds` is at most 30 (the default).
+- Vigie sets `User-Agent: vigie-plugin/<name>`, and refuses headers that
+  change how the request is sent (`Host`, `Connection`, `Proxy-*`…). It
+  uses the user's proxy settings, and never adds credentials or cookies.
+- A host **name** that resolves to a loopback or link-local address is
+  refused with `Blocked` (a name cannot be used to reach local services or a cloud
+  metadata endpoint); write the address, or `localhost`, in the permission
+  to allow it.
+- An HTTP error status is a normal result. A request that cannot be
+  performed answers `Unavailable` or `Timeout`.
+
+### 12.10 `clipboard/write`
 
 <!-- params: clipboard/write -->
 ```json
@@ -1144,7 +1198,7 @@ Opens the URL with the system's opener and shows it in a toast. Requires a
 
 At most 1 MiB. Vigie uses the system clipboard or OSC 52. Result `null`.
 
-### 12.10 `storage/get`, `storage/set`, `storage/delete`
+### 12.11 `storage/get`, `storage/set`, `storage/delete`
 
 A private key-value store per plugin, persisted by Vigie in
 `$XDG_DATA_HOME/vigie/plugins/<name>/state`. No permission needed. Keys
@@ -1175,6 +1229,89 @@ value.
 not an error. A value over `limits.storageMaxValueBytes` (64 KiB), or a set
 that would bring the total over `limits.storageMaxTotalBytes` (1 MiB),
 fails with `LimitExceeded`.
+
+### 12.12 `k8s/logs`
+
+The end of the logs of a container, as text (not followed).
+
+<!-- params: k8s/logs -->
+```json
+{"namespace": "falco", "pod": "falco-x2k9d", "container": "falco",
+ "tailLines": 500, "sinceTime": "2026-12-06T10:00:00Z", "timestamps": true}
+```
+
+<!-- result: k8s/logs -->
+```json
+{"text": "2026-12-06T10:00:03.1Z {\"rule\":\"Terminal shell in container\"}\n", "truncated": false}
+```
+
+`container` may be left out when the pod has only one. `tailLines` defaults
+to 500 and is capped at 10000. `sinceTime` has a precision of one second:
+expect to read a few lines twice. `previous` reads the previous run of the
+container. The text is capped at 1 MiB; its beginning is then left out
+(`truncated`).
+
+### 12.13 `k8s/proxy`
+
+An HTTP GET to a port of a pod or a service, through the API server's
+`proxy` subresource, with the user's credentials: the user needs `get` on
+`pods/proxy` or `services/proxy` (`Forbidden` otherwise).
+
+<!-- params: k8s/proxy -->
+```json
+{"kind": "pods", "namespace": "shop", "name": "db-1", "port": 9187,
+ "path": "/metrics", "query": {"name[]": "cnpg_pg_replication_lag"}}
+```
+
+<!-- result: k8s/proxy -->
+```json
+{"status": 200, "contentType": "text/plain; version=0.0.4", "body": "Y25wZ19wZ19yZXBsaWNhdGlvbl9sYWcgMAo="}
+```
+
+`kind` is `pods` or `services`. `https: true` talks TLS to the port; the API
+server does not check the certificate. `path` starts with `/`, without a
+query, escapes or dot segments (`InvalidParams`). `body` is base64, at most
+2 MiB (`LimitExceeded`). Redirects are never followed: they are results, as
+is every status the pod or service answers. An error of the API server
+itself is an error (`Forbidden`, `NotFound`, `Unavailable` when nothing
+listens).
+
+### 12.14 `sigstore/verify`
+
+<!-- params: sigstore/verify -->
+```json
+{"bundle": {"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "verificationMaterial": {}, "dsseEnvelope": {}},
+ "artifactDigest": "sha256:9b2cd3e0f4b1a1d0c7b6e1f7a3d2c4b5e6f708192a3b4c5d6e7f8091a2b3c4d5"}
+```
+
+<!-- result: sigstore/verify -->
+```json
+{"verified": true, "signedAt": "2026-11-03T09:12:44Z",
+ "certificate": {"identity": "https://github.com/acme/api/.github/workflows/release.yaml@refs/tags/v1.4.0",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "sourceRepository": "https://github.com/acme/api", "sourceDigest": "4f1c0e2a9d"}}
+```
+
+Verifies a keyless Sigstore signature in Vigie, with the trusted root it
+uses for plugin signatures (the public instance, kept up to date with TUF,
+or `VIGIE_SIGSTORE_TRUSTED_ROOT`). A plugin need not embed a Sigstore
+library, which would make its module several times larger. No permission
+is needed: it reads nothing of the cluster and sends nothing of the plugin.
+
+- `bundle` is a Sigstore bundle in its JSON form, from v0.1 (the old
+  annotations of cosign fit in one), at most 1 MiB. What it signs is
+  `artifact` (base64, at most 2 MiB) or `artifactDigest`
+  (`sha256:<hex>`), one of them.
+- The policy is the default of `cosign verify`: a certificate from a
+  trusted Fulcio with a certificate transparency timestamp, an entry in a
+  trusted Rekor log, at least one verified timestamp while the
+  certificate was valid. **No identity is checked**: `certificate` says
+  whose signature it is, the plugin decides whether to trust it.
+- A signature that does not verify is a result: `verified` false and
+  `reason`. A bundle signed with a key answers `reason` `"not a keyless
+  signature"`: the plugin checks it with the keys it knows.
+- When Vigie has no trusted root (offline, first run), the call fails with
+  `Unavailable`: that says nothing of the signature.
 
 ## 13. The write flow
 
@@ -1271,6 +1408,10 @@ Announced in `initialize.limits`; defaults:
 | `ui/notify` rate              | 1/s, burst 5   | `RateLimited`                                    |
 | watches per plugin            | 16             | `LimitExceeded`                                  |
 | objects per hook batch        | 500            | (host side)                                      |
+| `net/fetch` body (each way), `k8s/proxy` body | 2 MiB | `LimitExceeded`                          |
+| `k8s/logs` text               | 1 MiB, 10000 lines | `truncated`                                  |
+| `sigstore/verify` bundle / artifact | 1 MiB / 2 MiB | `LimitExceeded`                             |
+| memory of a T3 module         | 256 MiB        | allocation fails in the module                   |
 | storage value / total         | 64 KiB / 1 MiB | `LimitExceeded`                                  |
 | stderr                        | 64 KiB/s, 4 KiB lines | dropped / truncated                       |
 | pending notifications         | 1024           | connection closed                                |
@@ -1319,9 +1460,13 @@ Announced in `initialize.limits`; defaults:
 | plugin → host | `k8s/patch` | request | `k8s:write:<kind>` | 15 s + 5 min |
 | plugin → host | `k8s/delete` | request | `k8s:write:<kind>` | 15 s + 5 min |
 | plugin → host | `k8s/exec` | request | `k8s:exec` | 60 s + 5 min |
+| plugin → host | `k8s/logs` | request | `k8s:logs` | 10 s |
+| plugin → host | `k8s/proxy` | request | `k8s:proxy:<kind>:<port>` | 10 s |
 | plugin → host | `ui/notify` | request | `ui:notify` | 2 s |
 | plugin → host | `ui/confirm` | request | `ui:confirm` | 2 s + 5 min |
 | plugin → host | `ui/openURL` | request | `network:<url>` | 2 s |
+| plugin → host | `net/fetch` | request | `network:<url>` | 30 s |
+| plugin → host | `sigstore/verify` | request | — | 30 s |
 | plugin → host | `clipboard/write` | request | `clipboard` | 2 s |
 | plugin → host | `storage/get` | request | — | 2 s |
 | plugin → host | `storage/set` | request | — | 2 s |

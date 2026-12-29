@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"slices"
 	"sync"
 	"testing"
@@ -139,6 +140,8 @@ type Host struct {
 	prompts       []Prompt
 	writes        []Write
 	handlers      map[string]HandlerFunc
+	web           http.Handler
+	sigstore      func(context.Context, protocol.SigstoreVerifyParams) (protocol.SigstoreVerifyResult, error)
 	watches       map[string]*watchSub
 	nextWatch     int
 	runs          map[string]runScope
@@ -294,6 +297,25 @@ func (h *Host) Handle(method string, fn HandlerFunc) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.handlers[method] = fn
+}
+
+// SetHTTP makes web answer the plugin's HTTP requests (net/fetch), whatever
+// their host: look at the request's Host and URL. Without it they fail as
+// if the network were down. Nothing ever leaves the test.
+func (h *Host) SetHTTP(web http.Handler) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.web = web
+}
+
+// SetSigstore makes verify answer "sigstore/verify". Without it the
+// method fails with Unavailable, as when Vigie cannot read the trusted root.
+// A test that needs real verification passes a function built with
+// sigstore-go: only the test depends on it, not the plugin.
+func (h *Host) SetSigstore(verify func(context.Context, protocol.SigstoreVerifyParams) (protocol.SigstoreVerifyResult, error)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.sigstore = verify
 }
 
 // SetConfirm replaces the prompt answerer.

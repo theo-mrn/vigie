@@ -132,6 +132,8 @@ func (h *Host) serve(ctx context.Context, req *protocol.Request) (any, error) {
 		return h.write(req)
 	case protocol.MethodK8sExec:
 		return h.exec(req)
+	case protocol.MethodK8sLogs, protocol.MethodK8sProxy:
+		return nil, protocol.Errorf(protocol.CodeUnavailable, "sdktest: %s is not scripted: use Handle", req.Method)
 	case protocol.MethodUINotify:
 		var p protocol.UINotifyParams
 		if err := req.DecodeParams(&p); err != nil {
@@ -162,6 +164,10 @@ func (h *Host) serve(ctx context.Context, req *protocol.Request) (any, error) {
 		h.urls = append(h.urls, resource)
 		h.mu.Unlock()
 		return nil, nil
+	case protocol.MethodNetFetch:
+		return h.fetch(ctx, req)
+	case protocol.MethodSigstoreVerify:
+		return h.sigstoreVerify(ctx, req)
 	case protocol.MethodClipboardWrite:
 		var p protocol.ClipboardWriteParams
 		if err := req.DecodeParams(&p); err != nil {
@@ -192,8 +198,16 @@ func resourceOf(req *protocol.Request) (string, error) {
 			return "", protocol.Errorf(protocol.CodeInvalidTarget, "invalid kind ID %q", p.Kind)
 		}
 		return p.Kind, nil
-	case protocol.MethodUIOpenURL:
-		var p protocol.UIOpenURLParams
+	case protocol.MethodK8sProxy:
+		var p protocol.K8sProxyParams
+		if err := req.DecodeParams(&p); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s:%d", p.Kind, p.Port), nil
+	case protocol.MethodUIOpenURL, protocol.MethodNetFetch:
+		var p struct {
+			URL string `json:"url"`
+		}
 		if err := req.DecodeParams(&p); err != nil {
 			return "", err
 		}
@@ -624,4 +638,23 @@ func (h *Host) storageCall(req *protocol.Request) (any, error) {
 		h.storage[p.Key] = append(json.RawMessage(nil), p.Value...)
 		return nil, nil
 	}
+}
+
+// sigstoreVerify serves "sigstore/verify" with the function of SetSigstore,
+// after the checks of Vigie.
+func (h *Host) sigstoreVerify(ctx context.Context, req *protocol.Request) (any, error) {
+	var p protocol.SigstoreVerifyParams
+	if err := req.DecodeParams(&p); err != nil {
+		return nil, err
+	}
+	if err := protocol.CheckSigstoreVerify(p); err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	verify := h.sigstore
+	h.mu.Unlock()
+	if verify == nil {
+		return nil, protocol.NewError(protocol.CodeUnavailable, "no Sigstore verifier in this test (sdktest.Host.SetSigstore)")
+	}
+	return verify(ctx, p)
 }

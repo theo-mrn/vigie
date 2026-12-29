@@ -85,12 +85,22 @@ const (
 	MethodK8sDelete = "k8s/delete"
 	// MethodK8sExec runs a non-interactive command in a container.
 	MethodK8sExec = "k8s/exec"
+	// MethodK8sLogs reads the end of the logs of a container.
+	MethodK8sLogs = "k8s/logs"
+	// MethodK8sProxy makes a GET request to a pod or a service through the
+	// API server.
+	MethodK8sProxy = "k8s/proxy"
 	// MethodUINotify shows a toast.
 	MethodUINotify = "ui/notify"
 	// MethodUIConfirm asks the user a yes/no question.
 	MethodUIConfirm = "ui/confirm"
 	// MethodUIOpenURL opens a URL in the user's browser.
 	MethodUIOpenURL = "ui/openURL"
+	// MethodNetFetch makes an HTTP request on behalf of the plugin.
+	MethodNetFetch = "net/fetch"
+	// MethodSigstoreVerify verifies a Sigstore signature with the host's
+	// trusted root.
+	MethodSigstoreVerify = "sigstore/verify"
 	// MethodClipboardWrite writes text to the clipboard.
 	MethodClipboardWrite = "clipboard/write"
 	// MethodStorageGet reads a value of the plugin's private storage.
@@ -190,9 +200,13 @@ var methodTable = []MethodInfo{
 	{Name: MethodK8sPatch, Direction: PluginToHost, Permission: "k8s:write:<kind>", Timeout: 15 * time.Second, UserWait: UserDecisionTimeout},
 	{Name: MethodK8sDelete, Direction: PluginToHost, Permission: "k8s:write:<kind>", Timeout: 15 * time.Second, UserWait: UserDecisionTimeout},
 	{Name: MethodK8sExec, Direction: PluginToHost, Permission: "k8s:exec", Timeout: 60 * time.Second, UserWait: UserDecisionTimeout},
+	{Name: MethodK8sLogs, Direction: PluginToHost, Permission: "k8s:logs", Timeout: 10 * time.Second},
+	{Name: MethodK8sProxy, Direction: PluginToHost, Permission: "k8s:proxy:<kind>:<port>", Timeout: 10 * time.Second},
 	{Name: MethodUINotify, Direction: PluginToHost, Permission: "ui:notify", Timeout: 2 * time.Second},
 	{Name: MethodUIConfirm, Direction: PluginToHost, Permission: "ui:confirm", Timeout: 2 * time.Second, UserWait: UserDecisionTimeout},
 	{Name: MethodUIOpenURL, Direction: PluginToHost, Permission: "network:<url>", Timeout: 2 * time.Second},
+	{Name: MethodNetFetch, Direction: PluginToHost, Permission: "network:<url>", Timeout: 30 * time.Second},
+	{Name: MethodSigstoreVerify, Direction: PluginToHost, Timeout: 30 * time.Second},
 	{Name: MethodClipboardWrite, Direction: PluginToHost, Permission: "clipboard", Timeout: 2 * time.Second},
 	{Name: MethodStorageGet, Direction: PluginToHost, Timeout: 2 * time.Second},
 	{Name: MethodStorageSet, Direction: PluginToHost, Timeout: 2 * time.Second},

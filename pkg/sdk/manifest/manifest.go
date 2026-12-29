@@ -330,6 +330,13 @@ func (m *Manifest) semanticProblems() []Problem {
 	} else if len(m.Runtime.Args) > 0 || m.Runtime.Mode != "" {
 		add("runtime", "args and mode only apply to a command runtime")
 	}
+	if m.Runtime.Type == RuntimeWASM {
+		for i, p := range m.Permissions {
+			if p == "kubeconfig" {
+				add(fmt.Sprintf("permissions[%d]", i), "a wasm plugin has no access to the kubeconfig: use the k8s permissions")
+			}
+		}
+	}
 	return ps
 }
 

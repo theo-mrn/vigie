@@ -1,7 +1,9 @@
 package protocol
 
 import (
+	"bytes"
 	"encoding/json"
+	"regexp"
 	"time"
 )
 
@@ -580,6 +582,72 @@ type K8sExecResult struct {
 	Truncated bool `json:"truncated,omitempty"`
 }
 
+// MaxLogsBytes bounds the text of a "k8s/logs" result: the end of the logs
+// is kept.
+const MaxLogsBytes = 1 << 20
+
+// Lines of "k8s/logs".
+const (
+	DefaultLogsLines = 500
+	MaxLogsLines     = 10000
+)
+
+// K8sLogsParams are the params of "k8s/logs": the last lines of the logs of
+// a container, not followed.
+type K8sLogsParams struct {
+	Context   string `json:"context,omitempty"`
+	Namespace string `json:"namespace"`
+	Pod       string `json:"pod"`
+	// Container may be left out when the pod has only one.
+	Container string `json:"container,omitempty"`
+	// TailLines is how many lines to read from the end (default
+	// [DefaultLogsLines], maximum [MaxLogsLines]).
+	TailLines int `json:"tailLines,omitempty"`
+	// SinceTime leaves out the lines written before.
+	SinceTime time.Time `json:"sinceTime,omitzero"`
+	// Previous reads the previous run of the container.
+	Previous bool `json:"previous,omitempty"`
+	// Timestamps starts each line with its RFC 3339 time.
+	Timestamps bool `json:"timestamps,omitempty"`
+}
+
+// K8sLogsResult is the result of "k8s/logs".
+type K8sLogsResult struct {
+	Text string `json:"text"`
+	// Truncated is true when the beginning was left out because the text
+	// exceeded [MaxLogsBytes].
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// MaxProxyBodyBytes bounds the body of a "k8s/proxy" response.
+const MaxProxyBodyBytes = 2 << 20
+
+// K8sProxyParams are the params of "k8s/proxy": an HTTP GET to a port of a
+// pod or a service, through the API server.
+type K8sProxyParams struct {
+	Context string `json:"context,omitempty"`
+	// Kind is "pods" or "services".
+	Kind      string `json:"kind"`
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	Port      int    `json:"port"`
+	// HTTPS talks TLS to the port (the API server does not check the
+	// certificate).
+	HTTPS bool `json:"https,omitempty"`
+	// Path starts with "/" (default "/"), without a query.
+	Path  string            `json:"path,omitempty"`
+	Query map[string]string `json:"query,omitempty"`
+}
+
+// K8sProxyResult is the result of "k8s/proxy". Any HTTP status the pod or
+// service answers is a result, not an error.
+type K8sProxyResult struct {
+	Status      int    `json:"status"`
+	ContentType string `json:"contentType,omitempty"`
+	// Body is the response body (base64 in JSON).
+	Body []byte `json:"body,omitempty"`
+}
+
 // Notification levels.
 const (
 	LevelInfo    = "info"
@@ -611,6 +679,104 @@ type UIConfirmResult struct {
 // UIOpenURLParams are the params of "ui/openURL".
 type UIOpenURLParams struct {
 	URL string `json:"url"`
+}
+
+// MaxFetchBodyBytes bounds the body of a "net/fetch" request and response.
+const MaxFetchBodyBytes = 2 << 20
+
+// MaxFetchTimeoutSeconds is the default and the longest deadline of a
+// "net/fetch" request.
+const MaxFetchTimeoutSeconds = 30
+
+// NetFetchParams are the params of "net/fetch".
+type NetFetchParams struct {
+	// Method is the HTTP method (default "GET").
+	Method string `json:"method,omitempty"`
+	URL    string `json:"url"`
+	// Headers are the request headers, one value each.
+	Headers map[string]string `json:"headers,omitempty"`
+	// Body is the request body (base64 in JSON).
+	Body []byte `json:"body,omitempty"`
+	// TimeoutSeconds bounds the request (default and maximum 30).
+	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
+}
+
+// NetFetchResult is the result of "net/fetch". Any HTTP status is a result,
+// not an error.
+type NetFetchResult struct {
+	Status int `json:"status"`
+	// URL is the URL that answered, after redirects.
+	URL     string              `json:"url"`
+	Headers map[string][]string `json:"headers,omitempty"`
+	// Body is the response body (base64 in JSON).
+	Body []byte `json:"body,omitempty"`
+}
+
+// MaxSigstoreBundleBytes bounds the bundle of a "sigstore/verify" request,
+// and MaxSigstoreArtifactBytes its artifact.
+const (
+	MaxSigstoreBundleBytes   = 1 << 20
+	MaxSigstoreArtifactBytes = 2 << 20
+)
+
+// SigstoreVerifyParams are the params of "sigstore/verify": a Sigstore
+// bundle and what it signs, either the artifact itself or its digest.
+type SigstoreVerifyParams struct {
+	// Bundle is a Sigstore bundle, in its JSON form (any version sigstore-go
+	// reads, from v0.1).
+	Bundle json.RawMessage `json:"bundle"`
+	// Artifact is what is signed (base64 in JSON), at most 2 MiB.
+	Artifact []byte `json:"artifact,omitempty"`
+	// ArtifactDigest is the SHA-256 of what is signed, "sha256:<hex>",
+	// when Artifact is not given.
+	ArtifactDigest string `json:"artifactDigest,omitempty"`
+}
+
+// CheckSigstoreVerify checks the params of "sigstore/verify" as hosts do:
+// a JSON bundle of at most MaxSigstoreBundleBytes, and an artifact of at
+// most MaxSigstoreArtifactBytes or else a SHA-256 digest.
+func CheckSigstoreVerify(p SigstoreVerifyParams) error {
+	switch {
+	case !json.Valid(p.Bundle) || bytes.TrimSpace(p.Bundle)[0] != '{':
+		return NewError(CodeInvalidParams, "bundle must be a JSON object")
+	case len(p.Bundle) > MaxSigstoreBundleBytes:
+		return Errorf(CodeLimitExceeded, "bundle larger than %d bytes", MaxSigstoreBundleBytes).WithData(ErrorData{Limit: MaxSigstoreBundleBytes})
+	case len(p.Artifact) > MaxSigstoreArtifactBytes:
+		return Errorf(CodeLimitExceeded, "artifact larger than %d bytes", MaxSigstoreArtifactBytes).WithData(ErrorData{Limit: MaxSigstoreArtifactBytes})
+	case p.Artifact != nil && p.ArtifactDigest != "":
+		return NewError(CodeInvalidParams, "give artifact or artifactDigest, not both")
+	case p.Artifact == nil && !sha256Digest.MatchString(p.ArtifactDigest):
+		return NewError(CodeInvalidParams, `artifactDigest must be "sha256:" and 64 hexadecimal digits`)
+	}
+	return nil
+}
+
+var sha256Digest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+// SigstoreVerifyResult is the result of "sigstore/verify". A signature that
+// does not verify is a result (Verified false, Reason set), not an error.
+type SigstoreVerifyResult struct {
+	Verified bool `json:"verified"`
+	// Reason says why it does not verify.
+	Reason string `json:"reason,omitempty"`
+	// Certificate describes the signing certificate of a keyless signature.
+	// A bundle signed with a key verifies nothing here: Reason says so, and
+	// the plugin checks the key itself.
+	Certificate *SigstoreCertificate `json:"certificate,omitempty"`
+	// SignedAt is the first verified timestamp of the signature.
+	SignedAt time.Time `json:"signedAt,omitzero"`
+}
+
+// SigstoreCertificate is what a Fulcio certificate says of its holder.
+type SigstoreCertificate struct {
+	// Identity is the subject alternative name (an email, a workflow URI).
+	Identity string `json:"identity"`
+	// Issuer is the OIDC issuer.
+	Issuer string `json:"issuer"`
+	// SourceRepository and SourceDigest are the repository and commit the
+	// CI declared, when it did.
+	SourceRepository string `json:"sourceRepository,omitempty"`
+	SourceDigest     string `json:"sourceDigest,omitempty"`
 }
 
 // ClipboardWriteParams are the params of "clipboard/write".
