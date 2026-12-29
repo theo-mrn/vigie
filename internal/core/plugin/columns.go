@@ -213,11 +213,11 @@ func (c *cellCache) compute(ctx context.Context, bk batchKey, kind resource.Kind
 		if err != nil {
 			return err
 		}
-		perms := in.Permissions()
+		perms, fields := in.Permissions(), c.m.columnFields(bk.plugin, bk.column)
 		objs := make([]protocol.Object, 0, len(batch))
 		rvs := make(map[types.UID]string, len(batch))
 		for uid, o := range batch {
-			wo, err := host.WireObject(kind, o, perms)
+			wo, err := host.WireObject(kind, o, perms, fields)
 			if err != nil {
 				continue
 			}
@@ -258,6 +258,18 @@ func (c *cellCache) compute(ctx context.Context, bk batchKey, kind resource.Kind
 		c.m.log.Debug("plugin column failed", "plugin", bk.plugin, "column", bk.column, "err", err)
 	}
 	c.notify.add(joinKey(bk.context, bk.kind))
+}
+
+// columnFields is what the hook of a column reads of the objects.
+func (m *Manager) columnFields(plugin, column string) []string {
+	if mf := m.manifestOf(plugin); mf != nil {
+		for i := range mf.Contributes.Columns {
+			if c := &mf.Contributes.Columns[i]; c.ID == column {
+				return c.Fields
+			}
+		}
+	}
+	return nil
 }
 
 // sweepLocked drops the cells not looked at recently.

@@ -20,6 +20,7 @@ import (
 	"github.com/theo-mrn/vigie/internal/core/engine"
 	"github.com/theo-mrn/vigie/internal/core/plugin"
 	pluginbuiltin "github.com/theo-mrn/vigie/internal/core/plugin/builtin"
+	"github.com/theo-mrn/vigie/internal/core/plugin/install"
 	"github.com/theo-mrn/vigie/internal/core/plugin/store"
 	"github.com/theo-mrn/vigie/internal/core/portforward"
 	"github.com/theo-mrn/vigie/internal/core/resource"
@@ -183,6 +184,7 @@ func buildPlugins(cfg *config.Config, reg action.Registry, exec action.Executor,
 		Builtins:      builtins,
 		Kubeconfig:    kubeconfig,
 		CacheDir:      wasmCacheDir(),
+		Sigstore:      install.DefaultPluginSigstore().Verify,
 	})
 }
 

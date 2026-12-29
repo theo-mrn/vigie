@@ -74,15 +74,19 @@ func NewFetcher(o Options) *Fetcher {
 	if f.verifier == nil {
 		cache := o.TUFCacheDir
 		if cache == "" {
-			if d, err := os.UserCacheDir(); err == nil {
-				cache = filepath.Join(d, "vigie", "sigstore-tuf")
-			} else {
-				cache = filepath.Join(os.TempDir(), "vigie-sigstore-tuf")
-			}
+			cache = DefaultTUFCacheDir()
 		}
 		f.verifier = NewSigVerifier(PublicGoodTrustedRoot(cache, f.client))
 	}
 	return f
+}
+
+// DefaultTUFCacheDir is where the Sigstore TUF metadata is cached.
+func DefaultTUFCacheDir() string {
+	if d, err := os.UserCacheDir(); err == nil {
+		return filepath.Join(d, "vigie", "sigstore-tuf")
+	}
+	return filepath.Join(os.TempDir(), "vigie-sigstore-tuf")
 }
 
 // Request is one fetch.

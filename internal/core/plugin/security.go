@@ -200,7 +200,7 @@ func (c *checkCache) check(ctx context.Context, bk checkBatchKey, kind resource.
 		perms := in.Permissions()
 		objs := make([]protocol.Object, 0, len(batch))
 		for uid, o := range batch {
-			wo, err := host.WireObject(kind, o, perms)
+			wo, err := host.WireObject(kind, o, perms, r.def.Fields)
 			if err != nil {
 				continue
 			}

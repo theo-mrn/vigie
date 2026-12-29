@@ -12,6 +12,7 @@ import (
 	"k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/metadata"
 	"k8s.io/client-go/rest"
 
 	"github.com/theo-mrn/vigie/internal/version"
@@ -35,6 +36,8 @@ type Clients struct {
 	Kube kubernetes.Interface
 	// Dynamic serves CRDs and unstructured access.
 	Dynamic dynamic.Interface
+	// Metadata lists objects without their content; nil = use Dynamic.
+	Metadata metadata.Interface
 	// Discovery is memory-cached; Invalidate it to see new CRDs.
 	Discovery discovery.CachedDiscoveryInterface
 	// Version answers the connectivity check; nil = Discovery.
@@ -71,6 +74,10 @@ func NewClients(cfg *rest.Config) (Clients, error) {
 	if err != nil {
 		return Clients{}, fmt.Errorf("create clientset: %w", err)
 	}
+	md, err := metadata.NewForConfigAndClient(metadata.ConfigFor(cfg), httpClient)
+	if err != nil {
+		return Clients{}, fmt.Errorf("create metadata client: %w", err)
+	}
 	dyn, err := dynamic.NewForConfigAndClient(cfg, httpClient)
 	if err != nil {
 		return Clients{}, fmt.Errorf("create dynamic client: %w", err)
@@ -79,7 +86,7 @@ func NewClients(cfg *rest.Config) (Clients, error) {
 	if err != nil {
 		return Clients{}, fmt.Errorf("create discovery client: %w", err)
 	}
-	return Clients{Kube: kube, Dynamic: dyn, Discovery: memory.NewMemCacheClient(disc), HTTP: httpClient}, nil
+	return Clients{Kube: kube, Dynamic: dyn, Metadata: md, Discovery: memory.NewMemCacheClient(disc), HTTP: httpClient}, nil
 }
 
 // slogWarnings sends API server warnings to the log file instead of stderr.

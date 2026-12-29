@@ -18,7 +18,7 @@ const stateFile = "storage.json"
 
 var storageKeyRE = regexp.MustCompile(protocol.StorageKeyPattern)
 
-// storage is a plugin's private key-value store (protocol §12.10): one
+// storage is a plugin's private key-value store (protocol §12.11): one
 // JSON file written atomically (0600, directory 0700), loaded lazily.
 type storage struct {
 	dir    string

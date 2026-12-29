@@ -41,14 +41,22 @@ func Describe(perm string) string {
 		return "create, change and delete " + p.Resource + " through Vigie (preview, confirmation, audit)"
 	case protocol.PermK8sExec:
 		return "run commands inside pods"
+	case protocol.PermK8sLogs:
+		return "read the logs of your containers"
+	case protocol.PermK8sProxy:
+		kind, port, _ := strings.Cut(p.Resource, ":")
+		return "send GET requests to port " + port + " of any of your " + kind + " through the API server"
 	case protocol.PermK8sSecrets:
-		return "read Secret VALUES unmasked"
+		if p.SecretType != "" {
+			return "read the VALUES of Secrets of type " + p.SecretType + " unmasked"
+		}
+		return "read the VALUES of every Secret unmasked"
 	case protocol.PermNetwork:
-		return "network access to " + p.URL + " (enforced for WASM plugins only)"
+		return "send requests to " + p.URL + " through Vigie and open its URLs (a native plugin can reach any address on its own)"
 	case protocol.PermFSRead:
-		return "read files under " + p.Path + " (enforced for WASM plugins only)"
+		return "read files under " + p.Path + " (a native plugin can read any file of yours)"
 	case protocol.PermFSWrite:
-		return "write files under " + p.Path + " (enforced for WASM plugins only)"
+		return "write files under " + p.Path + " (a native plugin can write any file of yours)"
 	case protocol.PermKubeconfig:
 		return "receive KUBECONFIG and talk to the API server directly, bypassing Vigie's checks"
 	case protocol.PermClipboard:

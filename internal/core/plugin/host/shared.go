@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -32,6 +33,8 @@ type SharedOptions struct {
 	// Exec runs k8s/exec commands (default: SPDY exec with the session's
 	// credentials).
 	Exec ExecFunc
+	// Sigstore serves sigstore/verify (nil: the method answers Unavailable).
+	Sigstore SigstoreFunc
 	// Logger receives host diagnostics (default slog.Default()).
 	Logger *slog.Logger
 }
@@ -46,6 +49,8 @@ type Shared struct {
 	version  string
 	limits   protocol.Limits
 	exec     ExecFunc
+	sigstore SigstoreFunc
+	fetch    http.RoundTripper
 	log      *slog.Logger
 
 	confirm *Confirmer
@@ -59,7 +64,7 @@ type Shared struct {
 func NewShared(opts SharedOptions) *Shared {
 	s := &Shared{
 		backend: opts.Backend, actions: opts.Actions, executor: opts.Executor,
-		version: opts.VigieVersion, exec: opts.Exec, log: opts.Logger,
+		version: opts.VigieVersion, exec: opts.Exec, sigstore: opts.Sigstore, log: opts.Logger, fetch: newFetcher(),
 		tokens: map[string]*RunScope{}, pending: map[string]*pendingWrite{},
 	}
 	if s.version == "" {

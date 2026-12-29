@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/metadata"
 
 	"github.com/theo-mrn/vigie/internal/core/cache"
 	"github.com/theo-mrn/vigie/internal/core/cluster"
@@ -50,11 +54,15 @@ func (a *api) target(contextName, kindID string) (*cluster.Session, resource.Kin
 	return sess, k, sess.Context, nil
 }
 
-// KindByID resolves a kind ID against a session's discovered kinds, then
-// the builtin kinds.
+// KindByID resolves a kind ID against a session's discovered kinds
+// (including the ones that cannot be watched, such as metrics), then the
+// builtin kinds.
 func KindByID(sess *cluster.Session, id string) (resource.Kind, bool) {
 	if sess != nil && sess.Registry() != nil {
 		if k, ok := sess.Registry().ByID(id); ok {
+			return k, true
+		}
+		if k, ok := sess.Registry().ListOnly(id); ok {
 			return k, true
 		}
 	}
@@ -108,7 +116,8 @@ func MapAPIError(err error) error {
 }
 
 // ToUnstructured returns the content of an object as unstructured JSON
-// with apiVersion and kind set (typed informer objects have no TypeMeta).
+// with apiVersion and kind set (typed informer objects have no TypeMeta). It
+// is to be read only: it may be the content of obj.
 func ToUnstructured(k resource.Kind, obj runtime.Object) (map[string]any, error) {
 	var content map[string]any
 	if u, ok := obj.(*unstructured.Unstructured); ok {
@@ -120,10 +129,16 @@ func ToUnstructured(k resource.Kind, obj runtime.Object) (map[string]any, error)
 		}
 		content = c
 	}
-	if s, _ := content["apiVersion"].(string); s == "" && !k.GVK.Empty() {
+	apiVersion, _ := content["apiVersion"].(string)
+	kind, _ := content["kind"].(string)
+	if k.GVK.Empty() || apiVersion != "" && kind != "" {
+		return content, nil
+	}
+	content = maps.Clone(content) // the one of an unstructured object is shared
+	if apiVersion == "" {
 		content["apiVersion"] = k.GVK.GroupVersion().String()
 	}
-	if s, _ := content["kind"].(string); s == "" && k.GVK.Kind != "" {
+	if kind == "" {
 		content["kind"] = k.GVK.Kind
 	}
 	return content, nil
@@ -132,8 +147,9 @@ func ToUnstructured(k resource.Kind, obj runtime.Object) (map[string]any, error)
 // WireObject converts an object into what a plugin receives (protocol
 // §11.1): its reference and resourceVersion and, when perms can read the
 // kind, its content — Secret values masked unless k8s:secrets, without
-// managedFields (protocol.PrepareObject).
-func WireObject(k resource.Kind, obj runtime.Object, perms protocol.PermissionSet) (protocol.Object, error) {
+// managedFields (protocol.PrepareContent), reduced to fields when there are
+// some (protocol.SelectFields).
+func WireObject(k resource.Kind, obj runtime.Object, perms protocol.PermissionSet, fields []string) (protocol.Object, error) {
 	m, err := meta.Accessor(obj)
 	if err != nil {
 		return protocol.Object{}, fmt.Errorf("object of kind %s: %w", k.ID(), err)
@@ -145,23 +161,102 @@ func WireObject(k resource.Kind, obj runtime.Object, perms protocol.PermissionSe
 	if !perms.CanRead(k.ID()) {
 		return o, nil
 	}
-	content, err := ToUnstructured(k, obj)
-	if err != nil {
-		return protocol.Object{}, err
+	if onlyMetadata(fields) {
+		p := meta.AsPartialObjectMetadata(m) // most of an object is elsewhere
+		p.SetGroupVersionKind(k.GVK)
+		obj = p
 	}
-	raw, err := json.Marshal(content)
-	if err != nil {
+	content, ok := partialContent(k, obj, m, fields)
+	if !ok {
+		if content, err = ToUnstructured(k, obj); err != nil {
+			return protocol.Object{}, err
+		}
+	}
+	content = protocol.PrepareContent(content, k.ID(), perms.RevealSecret)
+	if len(fields) > 0 {
+		content = protocol.SelectFields(content, fields)
+	}
+	if o.Raw, err = json.Marshal(content); err != nil {
 		return protocol.Object{}, fmt.Errorf("encode %s: %w", k.ID(), err)
-	}
-	o.Raw, err = protocol.PrepareObject(raw, k.ID(), perms.RevealSecret)
-	if err != nil {
-		return protocol.Object{}, fmt.Errorf("prepare %s: %w", k.ID(), err)
 	}
 	return o, nil
 }
 
-func (a *api) wire(k resource.Kind, obj runtime.Object) (protocol.Object, error) {
-	o, err := WireObject(k, obj, a.in.perms)
+// partialContent converts only the top-level fields of a typed object that
+// fields need (most of a pod is not in "status.containerStatuses"). It
+// reports false when it cannot: unstructured objects, Secrets (masking needs
+// their type), fields that are not structures.
+func partialContent(k resource.Kind, obj runtime.Object, m metav1.Object, fields []string) (map[string]any, bool) {
+	if len(fields) == 0 || k.GVK.Empty() || k.ID() == "secrets" {
+		return nil, false
+	}
+	v := reflect.ValueOf(obj)
+	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
+		return nil, false
+	}
+	if _, ok := obj.(*unstructured.Unstructured); ok {
+		return nil, false
+	}
+	md := map[string]any{"name": m.GetName()}
+	if ns := m.GetNamespace(); ns != "" {
+		md["namespace"] = ns
+	}
+	content := map[string]any{"apiVersion": k.GVK.GroupVersion().String(), "kind": k.GVK.Kind, "metadata": md}
+	top := map[string]bool{}
+	for _, f := range fields {
+		name, _, _ := strings.Cut(f, ".")
+		top[name] = true
+	}
+	delete(top, "apiVersion")
+	delete(top, "kind")
+	if top["metadata"] {
+		delete(top, "metadata")
+		md, err := runtime.DefaultUnstructuredConverter.ToUnstructured(objectMeta(m))
+		if err != nil {
+			return nil, false
+		}
+		content["metadata"] = md
+	}
+	typ := v.Elem().Type()
+	for i := range typ.NumField() {
+		sf := typ.Field(i)
+		name, _, _ := strings.Cut(sf.Tag.Get("json"), ",")
+		if !top[name] {
+			continue
+		}
+		delete(top, name)
+		fv := v.Elem().Field(i)
+		if fv.Kind() != reflect.Struct || !fv.CanAddr() {
+			return nil, false
+		}
+		sub, err := runtime.DefaultUnstructuredConverter.ToUnstructured(fv.Addr().Interface())
+		if err != nil {
+			return nil, false
+		}
+		content[name] = sub
+	}
+	return content, len(top) == 0 // a field it did not find: the converter decides
+}
+
+// objectMeta returns m as a structure the converter takes.
+func objectMeta(m metav1.Object) any {
+	if om, ok := m.(*metav1.ObjectMeta); ok {
+		return om
+	}
+	return &metav1.ObjectMeta{
+		Name: m.GetName(), Namespace: m.GetNamespace(), UID: m.GetUID(), ResourceVersion: m.GetResourceVersion(),
+		Labels: m.GetLabels(), Annotations: m.GetAnnotations(), OwnerReferences: m.GetOwnerReferences(),
+		CreationTimestamp: m.GetCreationTimestamp(), DeletionTimestamp: m.GetDeletionTimestamp(),
+		Generation: m.GetGeneration(), Finalizers: m.GetFinalizers(),
+	}
+}
+
+func onlyMetadata(fields []string) bool {
+	return len(fields) > 0 && !slices.ContainsFunc(fields, func(f string) bool { return !strings.HasPrefix(f, "metadata.") })
+}
+
+func (a *api) wire(k resource.Kind, obj runtime.Object, fields ...string) (protocol.Object, error) {
+	o, err := WireObject(k, obj, a.in.perms, fields)
 	if err != nil {
 		return protocol.Object{}, protocol.Errorf(protocol.CodeInternalError, "%s", err.Error())
 	}
@@ -173,9 +268,11 @@ func (a *api) wire(k resource.Kind, obj runtime.Object) (protocol.Object, error)
 // by reading), and the cache holds what the plugin may see (the cache
 // strips Secret values: plugins granted k8s:secrets read from the API).
 func (a *api) fromCache(sess *cluster.Session, k resource.Kind, ns string) bool {
-	if k.ID() == protocol.SecretsKind && a.in.perms.RevealsSecrets() {
-		return false
-	}
+	return (k.ID() != protocol.SecretsKind || !a.in.perms.RevealsSecrets()) && cached(sess, k, ns)
+}
+
+// cached reports whether an informer of (k, ns) runs and is synced.
+func cached(sess *cluster.Session, k resource.Kind, ns string) bool {
 	c := sess.Cache()
 	if c == nil {
 		return false
@@ -200,6 +297,14 @@ func (a *api) list(ctx context.Context, req *protocol.Request) (any, error) {
 	if limit <= 0 || limit > maxListLimit {
 		limit = maxListLimit
 	}
+	if len(p.Fields) > protocol.MaxListFields {
+		return nil, protocol.Errorf(protocol.CodeInvalidParams, "more than %d fields", protocol.MaxListFields)
+	}
+	for _, path := range p.Fields {
+		if !protocol.ValidFieldPath(path) {
+			return nil, protocol.Errorf(protocol.CodeInvalidParams, "invalid field path %q", protocol.SanitizeLine(path, 64))
+		}
+	}
 	sel := labels.Everything()
 	if p.LabelSelector != "" {
 		if sel, err = labels.Parse(p.LabelSelector); err != nil {
@@ -207,7 +312,7 @@ func (a *api) list(ctx context.Context, req *protocol.Request) (any, error) {
 		}
 	}
 	cacheToken := p.Continue == "" || strings.HasPrefix(p.Continue, cachePrefix)
-	if p.FieldSelector == "" && cacheToken && a.fromCache(sess, k, p.Namespace) {
+	if p.FieldSelector == "" && cacheToken && (a.fromCache(sess, k, p.Namespace) || p.MetadataOnly && cached(sess, k, p.Namespace)) {
 		return a.listCache(sess, k, p, sel, limit)
 	}
 	if strings.HasPrefix(p.Continue, cachePrefix) {
@@ -215,15 +320,52 @@ func (a *api) list(ctx context.Context, req *protocol.Request) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, protocol.DefaultTimeout(protocol.MethodK8sList))
 	defer cancel()
-	ul, err := resourceClient(sess.Dynamic(), k, p.Namespace).List(ctx, metav1.ListOptions{
+	opts := metav1.ListOptions{
 		LabelSelector: p.LabelSelector, FieldSelector: p.FieldSelector, Limit: int64(limit), Continue: p.Continue,
-	})
+	}
+	if p.MetadataOnly && sess.Metadata() != nil {
+		return a.listMetadata(ctx, sess.Metadata(), k, p, opts)
+	}
+	ul, err := resourceClient(sess.Dynamic(), k, p.Namespace).List(ctx, opts)
 	if err != nil {
 		return nil, MapAPIError(err)
 	}
 	res := protocol.K8sListResult{Items: make([]protocol.Object, 0, len(ul.Items)), ResourceVersion: ul.GetResourceVersion(), Continue: ul.GetContinue()}
 	for i := range ul.Items {
-		o, err := a.wire(k, &ul.Items[i])
+		o, err := a.wireListed(k, &ul.Items[i], p)
+		if err != nil {
+			return nil, err
+		}
+		res.Items = append(res.Items, o)
+	}
+	return res, nil
+}
+
+// wireListed is wire, reduced to what the list asked for.
+func (a *api) wireListed(k resource.Kind, obj runtime.Object, p protocol.K8sListParams) (protocol.Object, error) {
+	o, err := a.wire(k, obj, p.Fields...)
+	if err == nil && len(o.Raw) > 0 && p.MetadataOnly {
+		o.Raw, err = protocol.MetadataOnly(o.Raw)
+	}
+	return o, err
+}
+
+// listMetadata lists through the metadata client: the API server sends no
+// content at all.
+func (a *api) listMetadata(ctx context.Context, c metadata.Interface, k resource.Kind, p protocol.K8sListParams, opts metav1.ListOptions) (any, error) {
+	var ri metadata.ResourceInterface = c.Resource(k.GVR)
+	if k.Namespaced && p.Namespace != "" {
+		ri = c.Resource(k.GVR).Namespace(p.Namespace)
+	}
+	pl, err := ri.List(ctx, opts)
+	if err != nil {
+		return nil, MapAPIError(err)
+	}
+	res := protocol.K8sListResult{Items: make([]protocol.Object, 0, len(pl.Items)), ResourceVersion: pl.ResourceVersion, Continue: pl.Continue}
+	for i := range pl.Items {
+		m := &pl.Items[i]
+		m.APIVersion, m.Kind = k.GVK.GroupVersion().String(), k.GVK.Kind // else PartialObjectMetadata
+		o, err := a.wireListed(k, m, p)
 		if err != nil {
 			return nil, err
 		}
@@ -261,7 +403,7 @@ func (a *api) listCache(sess *cluster.Session, k resource.Kind, p protocol.K8sLi
 	end := min(start+limit, len(items))
 	res := protocol.K8sListResult{Items: make([]protocol.Object, 0, end-start)}
 	for _, it := range items[start:end] {
-		o, err := a.wire(k, it.obj)
+		o, err := a.wireListed(k, it.obj, p)
 		if err != nil {
 			return nil, err
 		}
@@ -291,7 +433,7 @@ func (a *api) get(ctx context.Context, req *protocol.Request) (any, error) {
 		return nil, protocol.Errorf(protocol.CodeInvalidTarget, "%s is namespaced: namespace is required", k.ID())
 	}
 	var obj runtime.Object
-	if a.fromCache(sess, k, p.Namespace) {
+	if !p.Live && a.fromCache(sess, k, p.Namespace) {
 		obj, err = sess.Cache().Get(k, p.Namespace, p.Name)
 	} else {
 		ctx, cancel := context.WithTimeout(ctx, protocol.DefaultTimeout(protocol.MethodK8sGet))

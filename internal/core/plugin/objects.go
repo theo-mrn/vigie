@@ -81,7 +81,7 @@ func wireRefs(ctx context.Context, sess *cluster.Session, k resource.Kind, refs 
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", ref, err)
 		}
-		o, err := host.WireObject(k, obj, perms)
+		o, err := host.WireObject(k, obj, perms, nil)
 		if err != nil {
 			return nil, err
 		}

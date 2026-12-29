@@ -57,6 +57,9 @@ func (a *api) watch(req *protocol.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !k.Can("watch") {
+		return nil, protocol.Errorf(protocol.CodeInvalidTarget, "%s cannot be watched: list it instead", k.ID())
+	}
 	if !k.Namespaced {
 		p.Namespace = ""
 	}

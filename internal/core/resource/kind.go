@@ -120,6 +120,9 @@ type Registry interface {
 	Lookup(aliasOrName string) (Kind, bool)
 	// ByID returns the kind with this exact ID.
 	ByID(id string) (Kind, bool)
+	// ListOnly returns a kind that can be listed but not watched, by exact
+	// ID ("pods.metrics.k8s.io"); no other method returns those.
+	ListOnly(id string) (Kind, bool)
 	// Refresh re-runs discovery (new CRDs).
 	Refresh(ctx context.Context) error
 }

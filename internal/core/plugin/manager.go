@@ -115,6 +115,8 @@ type Options struct {
 	Limits *protocol.Limits
 	// Exec overrides k8s/exec (tests).
 	Exec host.ExecFunc
+	// Sigstore serves sigstore/verify (nil: unavailable to plugins).
+	Sigstore host.SigstoreFunc
 	// Environ returns the environment filtered for plugins (default os.Environ).
 	Environ func() []string
 	// Logger receives diagnostics (default slog.Default()).
@@ -208,7 +210,7 @@ func (m *Manager) Attach(b Backend) error {
 	m.backend = b
 	m.shared = host.NewShared(host.SharedOptions{
 		Backend: b, Actions: m.opts.Actions, Executor: m.opts.Executor,
-		VigieVersion: m.opts.VigieVersion, Limits: m.opts.Limits, Exec: m.opts.Exec, Logger: m.opts.Logger,
+		VigieVersion: m.opts.VigieVersion, Limits: m.opts.Limits, Exec: m.opts.Exec, Sigstore: m.opts.Sigstore, Logger: m.opts.Logger,
 	})
 	m.mu.Unlock()
 	_, err := m.Discover()

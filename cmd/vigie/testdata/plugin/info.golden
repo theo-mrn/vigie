@@ -21,7 +21,7 @@ Permissions (5):
     kubeconfig                              receive KUBECONFIG and talk to the API server directly, bypassing Vigie's checks
   HIGH
     k8s:write:deployments.apps              create, change and delete deployments.apps through Vigie (preview, confirmation, audit)
-    network:https://grafana.example.com/d/  network access to https://grafana.example.com/d/ (enforced for WASM plugins only)
+    network:https://grafana.example.com/d/  send requests to https://grafana.example.com/d/ through Vigie and open its URLs (a native plugin can reach any address on its own)
   LOW
     k8s:read:pods                           read pods through Vigie
     ui:notify                               show notifications

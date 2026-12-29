@@ -23,6 +23,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Comparaison de contextes** : `:diff` montre ce qui change entre deux clusters, pour un objet ou tout un namespace.
 - **Volumes sur le disque du nœud** (`local-path`, `hostPath`) : un disque plein est signalé une fois, pour le nœud, et non plus pour chaque PVC.
 - **Plugins WASM (T3)** : exécutés dans un bac à sable réel (`wazero`), sans disque, réseau ni environnement hors de leurs permissions ; HTTP par l'hôte (`net/fetch`, `sdkhttp`) ; un seul fichier pour tous les systèmes. `vigie plugin new --runtime wasm` en génère un.
+- **Plugins, protocole (suite)** : réglages des plugins dans `config.yaml` (`plugins.settings`), logs d'un conteneur (`k8s/logs`), GET vers un pod ou un service par l'API server (`k8s/proxy`), objets réduits aux champs utiles (`fields`, sur `k8s/list`, les colonnes et les règles), onglets de détail rafraîchis tant qu'ils sont affichés (`refreshSeconds`).
 - **SDK** : `github.com/theo-mrn/vigie/pkg/sdk` est un module Go à part, versionné par les tags `pkg/sdk/vX.Y.Z`.
 
 ### Corrigé

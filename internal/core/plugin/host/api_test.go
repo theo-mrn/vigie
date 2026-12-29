@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -381,5 +382,43 @@ func TestStorage(t *testing.T) {
 	}
 	if got, _ := s2.call(&protocol.Request{Method: protocol.MethodStorageGet, Params: json.RawMessage(`{"key":"seen"}`)}); got.(protocol.StorageGetResult).Found {
 		t.Fatal("deleted key still present")
+	}
+}
+
+func TestSigstoreVerify(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.bareAPI(t)
+	digest := "sha256:" + strings.Repeat("ab", 32)
+	p := protocol.SigstoreVerifyParams{Bundle: json.RawMessage(`{"mediaType":"x"}`), ArtifactDigest: digest}
+	if _, err := call(a, protocol.MethodSigstoreVerify, p); codeOf(err) != protocol.CodeUnavailable {
+		t.Fatalf("without a verifier: %v", err)
+	}
+	var got protocol.SigstoreVerifyParams
+	e.shared.sigstore = func(_ context.Context, p protocol.SigstoreVerifyParams) (protocol.SigstoreVerifyResult, error) {
+		got = p
+		return protocol.SigstoreVerifyResult{Reason: "bad\x1b[31m signature"}, nil
+	}
+	res, err := call(a, protocol.MethodSigstoreVerify, p)
+	if err != nil || got.ArtifactDigest != digest || strings.Contains(res.(protocol.SigstoreVerifyResult).Reason, "\x1b") {
+		t.Fatalf("result %+v, %v; params %+v", res, err, got)
+	}
+	for name, bad := range map[string]protocol.SigstoreVerifyParams{
+		"both":       {Bundle: p.Bundle, Artifact: []byte("a"), ArtifactDigest: digest},
+		"no digest":  {Bundle: p.Bundle},
+		"bad bundle": {Bundle: json.RawMessage(`"x"`), Artifact: []byte("a")},
+	} {
+		if _, err := call(a, protocol.MethodSigstoreVerify, bad); codeOf(err) != protocol.CodeInvalidParams {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	big := protocol.SigstoreVerifyParams{Bundle: p.Bundle, Artifact: make([]byte, protocol.MaxSigstoreArtifactBytes+1)}
+	if _, err := call(a, protocol.MethodSigstoreVerify, big); codeOf(err) != protocol.CodeLimitExceeded {
+		t.Errorf("large artifact: %v", err)
+	}
+	e.shared.sigstore = func(context.Context, protocol.SigstoreVerifyParams) (protocol.SigstoreVerifyResult, error) {
+		return protocol.SigstoreVerifyResult{}, errors.New("offline")
+	}
+	if _, err := call(a, protocol.MethodSigstoreVerify, p); codeOf(err) != protocol.CodeUnavailable {
+		t.Errorf("no trusted root: %v", err)
 	}
 }
