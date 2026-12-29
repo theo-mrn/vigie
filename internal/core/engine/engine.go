@@ -31,15 +31,17 @@ var ErrNoSession = errors.New("no active session")
 // SessionInfo describes the active session. ID changes on every context
 // switch; the UI drops messages carrying a stale ID (§6.2).
 type SessionInfo struct {
-	ID        uint64
-	Context   string
-	Cluster   string
-	User      string
-	Namespace string // default namespace of the context
-	Labels    map[string]string
-	Protected bool
-	ReadOnly  bool
-	Server    string // API server URL
+	ID                uint64
+	Context           string
+	Cluster           string
+	User              string
+	Namespace         string // default namespace of the context
+	Labels            map[string]string
+	Protected         bool
+	ReadOnly          bool
+	Server            string // API server URL
+	Impersonating     string
+	ImpersonateGroups []string
 }
 
 // Snapshot is the content of a list at one point in time, served from cache.
@@ -88,6 +90,12 @@ type Engine interface {
 	Contexts() ([]ContextInfo, error)
 	// SwitchContext opens (or reuses a warm) session and makes it active.
 	SwitchContext(ctx context.Context, name string) (SessionInfo, error)
+	// Impersonate opens a temporary read-only session on the active context
+	// impersonating user/groups (accepts "ns/sa" or "sa:ns/sa" shorthand).
+	Impersonate(ctx context.Context, user string, groups []string) (SessionInfo, error)
+	// ClearImpersonation closes the temporary impersonated session and returns
+	// to the real user on the active context.
+	ClearImpersonation(ctx context.Context) (SessionInfo, error)
 
 	// Kinds lists the kinds the user may list, sorted by title.
 	Kinds() []resource.Kind

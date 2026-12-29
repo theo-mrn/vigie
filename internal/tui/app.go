@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 
+	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/engine"
 	"github.com/theo-mrn/vigie/internal/core/resource"
 	"github.com/theo-mrn/vigie/internal/tui/components/modal"
@@ -384,6 +386,21 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.switchNamespace(msg.Namespace)
 	case msgs.SwitchContext:
 		return m.switchContext(msg.Name)
+	case msgs.PromptImpersonate:
+		d := action.Descriptor{
+			ID:    "session.impersonate",
+			Title: "Impersonate ServiceAccount / User",
+			Params: []action.Param{
+				{Name: "user", Prompt: "User or ServiceAccount (user, ns/sa or sa:ns/sa)", Optional: true},
+				{Name: "groups", Prompt: "Groups (optional, comma-separated)", Optional: true},
+			},
+		}
+		m.modal = modal.NewPrompt(m.env.Theme, d, action.Target{})
+		return nil
+	case msgs.Impersonate:
+		return m.startImpersonate(msg.User, msg.Groups)
+	case msgs.ClearImpersonation:
+		return m.clearImpersonation()
 	case msgs.StartPortForwardProfile:
 		name := msg.Name
 		eng, ctx := m.eng, m.env.Ctx
@@ -410,6 +427,19 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case paramsMsg:
 		return m.paramsResolved(msg)
 	case modal.ParamsMsg:
+		if msg.Action.ID == "session.impersonate" {
+			user := strings.TrimSpace(msg.Target.Params["user"])
+			var groups []string
+			for _, g := range strings.Split(msg.Target.Params["groups"], ",") {
+				if g = strings.TrimSpace(g); g != "" {
+					groups = append(groups, g)
+				}
+			}
+			if user == "" && len(groups) == 0 {
+				return m.toast(toast.Warn, "Impersonation cancelled: enter a user, ServiceAccount or group")
+			}
+			return m.startImpersonate(user, groups)
+		}
 		return m.plan(msg.Action.ID, msg.Target)
 	case planMsg:
 		return m.planned(msg)
@@ -750,6 +780,9 @@ func (m *Model) switchNamespace(ns string) tea.Cmd {
 // responsive and the cache of the new context warms up hot (§5.1).
 func (m *Model) switchContext(name string) tea.Cmd {
 	if name == m.env.Session.Context && m.noSession == nil {
+		if impersonateLabel(m.env.Session) != "" {
+			return m.clearImpersonation() // back to the context as oneself
+		}
 		return m.toast(toast.Info, "Already on "+name)
 	}
 	if m.switching != "" {
@@ -802,10 +835,51 @@ func (m *Model) contextSwitched(msg switchedMsg) tea.Cmd {
 	}
 	m.drawer.Refresh()
 	cmds := []tea.Cmd{m.replaceStack(root), cancelled}
-	if msg.info.Protected {
+	if msg.info.Impersonating != "" || len(msg.info.ImpersonateGroups) > 0 {
+		cmds = append(cmds, m.toast(toast.Warn, "Impersonating "+impersonateLabel(msg.info)+" (read-only mode)"))
+	} else if msg.info.Protected {
 		cmds = append(cmds, m.toast(toast.Warn, msg.info.Context+" is a protected context: writes require retyping the resource name"))
 	} else {
 		cmds = append(cmds, m.toast(toast.Success, "Switched to "+msg.info.Context))
 	}
 	return tea.Batch(cmds...)
+}
+
+func (m *Model) startImpersonate(user string, groups []string) tea.Cmd {
+	if m.noSession != nil {
+		return m.toast(toast.Warn, "No active session")
+	}
+	if m.switching != "" {
+		return m.toast(toast.Warn, "Already switching to "+m.switching)
+	}
+	m.switching = user
+	if m.switching == "" {
+		m.switching = strings.Join(groups, ",")
+	}
+	eng, ctx, base := m.eng, m.ctx, m.env.Session.Context
+	run := func() tea.Msg {
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		info, err := eng.Impersonate(cctx, user, groups)
+		return switchedMsg{name: base, info: info, err: err}
+	}
+	return tea.Batch(run, m.startSpin())
+}
+
+func (m *Model) clearImpersonation() tea.Cmd {
+	if m.noSession != nil {
+		return m.toast(toast.Warn, "No active session")
+	}
+	if m.switching != "" {
+		return m.toast(toast.Warn, "Already switching to "+m.switching)
+	}
+	m.switching = "real user"
+	eng, ctx, base := m.eng, m.ctx, m.env.Session.Context
+	run := func() tea.Msg {
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		info, err := eng.ClearImpersonation(cctx)
+		return switchedMsg{name: base, info: info, err: err}
+	}
+	return tea.Batch(run, m.startSpin())
 }

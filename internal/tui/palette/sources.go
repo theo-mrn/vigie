@@ -214,6 +214,24 @@ func (ContextsSource) Entries(ctx Context) []Entry {
 			Keywords: keywords, Danger: c.Protected, Msg: msgs.SwitchContext{Name: c.Name},
 		})
 	}
+	if ctx.Engine != nil {
+		if sess, err := ctx.Engine.Session(); err == nil {
+			out = append(out, Entry{
+				ID: "ctx:impersonate", Title: "Impersonate ServiceAccount / User…", Category: CatContexts,
+				Detail:   "temporarily switch identity on " + sess.Context + " (read-only)",
+				Keywords: []string{"impersonate", "as", "serviceaccount", "rbac", "user"},
+				Msg:      msgs.PromptImpersonate{},
+			})
+			if sess.Impersonating != "" || len(sess.ImpersonateGroups) > 0 {
+				out = append(out, Entry{
+					ID: "ctx:impersonate:clear", Title: "Stop impersonation (return to real user)", Category: CatContexts,
+					Detail:   "restore " + sess.User + " on " + sess.Context,
+					Keywords: []string{"impersonate", "stop", "clear", "reset", "user"},
+					Msg:      msgs.ClearImpersonation{},
+				})
+			}
+		}
+	}
 	return out
 }
 

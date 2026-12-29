@@ -47,6 +47,10 @@ type Options struct {
 	ContextPolicy ContextPolicy
 	// ReadOnly disables every write action, whatever the context (--readonly).
 	ReadOnly bool
+	// ImpersonateUser and ImpersonateGroups start the session impersonating
+	// that identity in read-only mode (--as / --as-group).
+	ImpersonateUser   string
+	ImpersonateGroups []string
 	// Actions and Executor provide actions; nil means no action at all.
 	Actions  action.Registry
 	Executor action.Executor

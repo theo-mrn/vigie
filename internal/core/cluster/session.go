@@ -31,11 +31,12 @@ type SessionOptions struct {
 // registry, permission cache and informer cache (ARCHITECTURE.md §5.1).
 // Its exported fields are read-only.
 type Session struct {
-	Context   string
-	Cluster   string
-	User      string
-	Namespace string // default namespace of the context ("default" if unset)
-	Server    string // API server URL
+	Context     string
+	Cluster     string
+	User        string
+	Namespace   string // default namespace of the context ("default" if unset)
+	Server      string // API server URL
+	Impersonate Impersonation
 
 	rest     *rest.Config
 	clients  Clients

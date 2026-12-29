@@ -6,6 +6,7 @@ Vigie est un client Kubernetes : il agit **avec vos droits**, sur des clusters q
 - [Ce que Vigie ne stocke jamais](#ce-que-vigie-ne-stocke-jamais)
 - [Secrets](#secrets)
 - [Le circuit d'écriture : aperçu, confirmation, audit](#le-circuit-décriture--aperçu-confirmation-audit)
+- [Impersonation](#impersonation)
 - [Journal d'audit](#journal-daudit)
 - [Contenu hostile venu du cluster](#contenu-hostile-venu-du-cluster)
 - [Plugins : ce que Vigie garantit et ce qu'il ne garantit pas](#plugins--ce-que-vigie-garantit-et-ce-quil-ne-garantit-pas)
@@ -62,6 +63,14 @@ Garde-fous appliqués à l'étape 1 **et** à l'étape 3 :
 - les actions qui ne font que lire (copier un nom, ouvrir les logs) ne demandent rien.
 
 Un panic dans le code d'une action est contenu : il devient une erreur, pas un crash de l'interface en plein milieu d'une écriture.
+
+## Impersonation
+
+`--as`, `--as-group` ou la palette ouvrent une session sous une autre identité (en-têtes `Impersonate-User` et `Impersonate-Group`). Vigie n'obtient aucun droit de plus : votre compte doit avoir le verbe `impersonate`, et l'API server inscrit les deux identités dans son journal d'audit.
+
+- La session est **en lecture seule**, sans option pour le changer. Le moteur refuse les écritures à l'aperçu et à l'exécution, y compris celles qui commencent par une étape anodine (un edit ouvre d'abord l'éditeur).
+- Les actions, les métriques et les **plugins** utilisent la même session : un plugin ne peut pas repasser par votre identité.
+- L'en-tête montre l'identité en permanence.
 
 ## Journal d'audit
 

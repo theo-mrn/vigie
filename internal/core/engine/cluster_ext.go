@@ -140,7 +140,7 @@ func (cs *clusterState) run(ctx context.Context) {
 // keep reports whether collection goes on, clearing the state when not
 // (session closed, or idle without Background).
 func (cs *clusterState) keep() bool {
-	if s, ok := cs.e.mgr.Get(cs.st.name); !ok || s != cs.st.sess {
+	if !cs.e.sessionOpen(cs.st) {
 		cs.stop()
 		return false
 	}

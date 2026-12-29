@@ -186,6 +186,10 @@ type Fake struct {
 
 	// Phase 6 (plugins.go): nil unless WithPlugins.
 	plug *pluginSet
+
+	// Impersonation.
+	impersonateUser   string
+	impersonateGroups []string
 }
 
 var _ engine.Engine = (*Fake)(nil)
@@ -343,16 +347,19 @@ func (f *Fake) sessionLocked() (engine.SessionInfo, error) {
 	if !ok {
 		return engine.SessionInfo{}, engine.ErrNoSession
 	}
+	ro := e.info.ReadOnly || f.readOnly || f.impersonateUser != "" || len(f.impersonateGroups) > 0
 	return engine.SessionInfo{
-		ID:        f.sessionID,
-		Context:   e.info.Name,
-		Cluster:   e.info.Cluster,
-		User:      e.info.User,
-		Namespace: e.info.Namespace,
-		Labels:    copyLabels(e.info.Labels),
-		Protected: e.info.Protected,
-		ReadOnly:  e.info.ReadOnly || f.readOnly,
-		Server:    e.srv,
+		ID:                f.sessionID,
+		Context:           e.info.Name,
+		Cluster:           e.info.Cluster,
+		User:              e.info.User,
+		Namespace:         e.info.Namespace,
+		Labels:            copyLabels(e.info.Labels),
+		Protected:         e.info.Protected,
+		ReadOnly:          ro,
+		Server:            e.srv,
+		Impersonating:     f.impersonateUser,
+		ImpersonateGroups: slices.Clone(f.impersonateGroups),
 	}, nil
 }
 

@@ -5,6 +5,8 @@ Ce guide couvre l'utilisation quotidienne de Vigie. La configuration est détail
 - [Lancer Vigie](#lancer-vigie)
 - [L'écran](#lécran)
 - [Problèmes : ce qui est en échec](#problèmes--ce-qui-est-en-échec)
+- [Monitoring du cluster](#monitoring-du-cluster)
+- [Voir le cluster comme quelqu'un d'autre](#voir-le-cluster-comme-quelquun-dautre)
 - [Naviguer](#naviguer)
 - [La palette](#la-palette)
 - [Filtrer, trier, sélectionner](#filtrer-trier-sélectionner)
@@ -34,6 +36,7 @@ vigie --kubeconfig ~/.kube/autre.yaml
 | `-n`, `--namespace` | namespace d'ouverture (incompatible avec `-A`) |
 | `-A`, `--all-namespaces` | ouvre sur tous les namespaces |
 | `--readonly` | désactive toutes les actions d'écriture |
+| `--as`, `--as-group` | ouvre Vigie sous une autre identité, en lecture seule (voir [plus bas](#voir-le-cluster-comme-quelquun-dautre)) |
 | `--config` | fichier de configuration (voir `vigie config path`) |
 | `--no-icons` | symboles ASCII au lieu des icônes |
 | `--log-file`, `--log-level` | journal interne (`debug`, `info`, `warn`, `error`) |
@@ -148,6 +151,20 @@ D'où viennent les chiffres :
 - le disque des nœuds et des PVC vient de l'**API stats du kubelet** (`nodes/<nœud>/proxy/stats/summary`), qui demande le droit `get` sur `nodes/proxy`. Sans ce droit, la vue l'indique ; le reste fonctionne.
 
 Les saturations (mémoire, CPU ou disque d'un nœud, PVC presque plein) apparaissent aussi dans le [tiroir des problèmes](#problèmes--ce-qui-est-en-échec).
+
+## Voir le cluster comme quelqu'un d'autre
+
+Pour vérifier ce qu'un ServiceAccount ou un utilisateur voit vraiment :
+
+```sh
+vigie --as payments/api                       # un ServiceAccount : ns/nom ou sa:ns/nom
+vigie --as alice --as-group developers        # un utilisateur et ses groupes
+```
+
+Dans l'interface : `Ctrl+K`, « Impersonate ServiceAccount / User… ». L'en-tête affiche alors `as: …` et `READ-ONLY`. « Stop impersonation », ou choisir à nouveau le contexte courant, revient à votre identité. La palette ne propose que les types que cette identité peut lister.
+
+- La session est **toujours en lecture seule**, plugins compris.
+- C'est l'API server qui applique les droits : la réponse est celle du cluster, pas un calcul de Vigie. Votre compte doit avoir le verbe `impersonate`.
 
 ## Naviguer
 
@@ -498,6 +515,7 @@ tail -f /tmp/vigie.log      # dans un autre terminal
 | L'écran se brouille avec un plugin d'auth exec | Signalez-le : la sortie d'erreur est normalement redirigée vers `vigie.log`. En attendant, authentifiez-vous avant (`kubectl get ns`). |
 | Une vue affiche « forbidden » | Votre RBAC ne permet pas de lister cette ressource. `:can` montre ce que vous pouvez faire. |
 | Les actions d'écriture n'apparaissent pas | Mode lecture seule : badge `READ-ONLY`, flag `--readonly` ou `readonly: true` sur le contexte (`vigie config view`). |
+| Une vue est presque vide, l'en-tête affiche `as:` | Vous voyez le cluster sous une autre identité : « Stop impersonation » dans la palette. |
 | Je dois retaper le nom pour supprimer | Le contexte est protégé (`protected: true` ou label `env=prod`). C'est voulu. |
 | Pas de CVE dans l'onglet Security | Ni Trivy Operator ni `trivy` dans le `PATH`, ou `security.trivy.enabled: false`. Le scan local ne part qu'avec `i`. |
 | Icônes illisibles (carrés) | `--no-icons`, ou `ui.icons: ascii`. Les glyphes Nerd Font ne sont utilisés qu'avec `ui.icons: nerd` ou `VIGIE_NERD_FONT=1`. |

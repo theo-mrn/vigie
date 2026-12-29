@@ -21,17 +21,19 @@ import (
 
 // options holds the kubectl-compatible global flags.
 type options struct {
-	kubeconfig    string
-	context       string
-	namespace     string
-	allNamespaces bool
-	readonly      bool
-	logFile       string
-	logLevel      string
-	pprof         string
-	noIcons       bool
-	demo          bool
-	configFile    string
+	kubeconfig        string
+	context           string
+	namespace         string
+	allNamespaces     bool
+	readonly          bool
+	impersonateUser   string
+	impersonateGroups []string
+	logFile           string
+	logLevel          string
+	pprof             string
+	noIcons           bool
+	demo              bool
+	configFile        string
 	// startOffline starts the TUI without a session when the initial
 	// context cannot be reached (set by the root command, not a flag).
 	startOffline bool
@@ -64,6 +66,8 @@ func newRootCmd() *cobra.Command {
 	f.StringVarP(&o.namespace, "namespace", "n", "", "namespace to open")
 	f.BoolVarP(&o.allNamespaces, "all-namespaces", "A", false, "start on all namespaces")
 	f.BoolVar(&o.readonly, "readonly", false, "disable every write action")
+	f.StringVar(&o.impersonateUser, "as", "", "impersonate this user or ServiceAccount (supports ns/sa or sa:ns/sa; forces --readonly)")
+	f.StringSliceVar(&o.impersonateGroups, "as-group", nil, "impersonate this group (repeatable or comma-separated; forces --readonly)")
 	f.StringVar(&o.logFile, "log-file", "", "internal log file (default: $XDG_STATE_HOME/vigie/vigie.log)")
 	f.StringVar(&o.logLevel, "log-level", "info", "internal log level: debug, info, warn, error")
 	f.StringVar(&o.pprof, "pprof", "", "serve pprof on this address (e.g. :6060)")
