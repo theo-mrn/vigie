@@ -136,6 +136,13 @@ var corpus = []struct {
 }{
 	{"base", baseManifest, true, true},
 	{"minimal", "apiVersion: vigie.dev/v1\nname: x\nversion: 0.0.1\nprotocol: 1\nruntime: {type: rpc, entrypoint: x}\n", true, true},
+	{"row contributions", repl("      kinds: [applications.argoproj.io]\n      key", "      views: [argo.apps]\n      key"), true, true},
+	{"row action of an unknown view", repl("      kinds: [applications.argoproj.io]\n      key", "      views: [other.apps]\n      key"), true, false},
+	{"problem detector", repl("  views:\n", "  problemDetectors:\n    - {id: argo.drift, title: Drift}\n  views:\n"), true, true},
+	{"duplicate detector", repl("  views:\n", "  problemDetectors:\n    - {id: argo.drift, title: Drift}\n    - {id: argo.drift, title: Again}\n  views:\n"), true, false},
+	{"wasm with the kubeconfig", "apiVersion: vigie.dev/v1\nname: x\nversion: 0.0.1\nprotocol: 1\nruntime: {type: wasm, entrypoint: x.wasm}\npermissions: [kubeconfig]\n", true, false},
+	{"scoped secrets", repl("  - ui:notify\n", "  - ui:notify\n  - k8s:secrets:type=helm.sh/release.v1\n"), true, true},
+	{"empty secret type", repl("  - ui:notify\n", "  - ui:notify\n  - \"k8s:secrets:type=\"\n"), false, false},
 	{"json syntax", `{"apiVersion":"vigie.dev/v1","name":"x","version":"1.0.0","protocol":1,"runtime":{"type":"wasm","entrypoint":"x.wasm"}}`, true, true},
 	{"platforms only", repl("  entrypoint: ./argo-helper\n", ""), true, true},
 	{"unknown field next to empty string", repl("vigie: \">=0.6.0\"", "vigie: \"\"\nhomepage2: x"), false, false},

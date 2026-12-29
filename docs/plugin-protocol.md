@@ -82,7 +82,7 @@ plugin rests on its signature and its declared permissions.
   dots (`KindIDPattern`). The version is never part of it.
 - **Context**: a Kubernetes context name from the user's kubeconfig.
 - **Contribution**: a column, action, detail tab, rule, findings provider,
-  command, view or status segment declared in the manifest
+  problem detector, command, view or status segment declared in the manifest
   (`contributes`), identified by its **contribution ID**.
 
 ## 2. Transport
@@ -279,7 +279,8 @@ A second `initialize` is answered with `InvalidRequest`.
     "storageMaxValueBytes": 65536,
     "storageMaxTotalBytes": 1048576,
     "timeoutsMs": {"columns/compute": 500, "details/render": 2000}
-  }
+  },
+  "settings": {"refresh": "30s"}
 }
 ```
 
@@ -293,6 +294,12 @@ A second `initialize` is answered with `InvalidRequest`.
   decoration.
 - `limits`: §14. `timeoutsMs` overrides the default deadline of hooks
   (§7.3); hooks absent from it use the defaults of §16.
+- `settings`: the JSON object the user wrote for this plugin in
+  `config.yaml` (`plugins.settings.<name>`), absent when there is none. The
+  host passes it on unchecked: the plugin documents it, validates it, and
+  reports a mistake as the error of its hooks. The host restarts the plugin
+  when the settings change. They are configuration, not consent: a URL or a
+  kind named there still needs its permission.
 
 <!-- result: initialize -->
 ```json
@@ -308,7 +315,8 @@ A second `initialize` is answered with `InvalidRequest`.
 
 `capabilities` lists the contribution IDs the plugin actually serves, per
 contribution type (`columns`, `actions`, `detailTabs`, `rules`,
-`findingsProviders`, `commands`, `views`, `statusSegments`), and
+`findingsProviders`, `problemDetectors`, `commands`, `views`,
+`statusSegments`), and
 `contextChanged: true` if it wants `context/changed` notifications. The
 host uses the **intersection** of the manifest and the capabilities:
 declared but not served contributions are hidden (and logged); served but
@@ -339,6 +347,35 @@ The host stops (shutdown/exit) a plugin that has received no hook call for
 **10 minutes** and holds no watch, and starts it again on next need. A
 plugin MUST NOT rely on staying in memory: persistent state belongs in
 `storage/*`.
+
+### 6.5 Activation
+
+A manifest may declare `activation.kinds`: the kinds the plugin is about,
+such as the custom resources of an operator. In a cluster that serves none
+of them (or where the user cannot list them), the host asks the plugin for
+no column, finding or problem, so it does not start for that cluster. Its
+views, commands, actions and detail tabs stay available: the user opens
+them. Without `activation`, the plugin is asked everywhere.
+
+`activation.onDemand: true` declares that the plugin keeps nothing in memory
+that is long to get again. The host then stops it (`shutdown`) soon after
+each use, instead of keeping it running for its problem detectors, findings
+providers and status segments: about a second after a call made in the
+background (`problems/detect`, `security/findings`, `status/render`), ten
+seconds after `columns/compute`, two minutes after any other, and ten after
+`action/preview`, whose confirmation may take time. It never does so while a
+request is in flight in either direction, less than a second after a message,
+or while a watch is open. What it answers in the background is refreshed
+every 2 minutes at most, and such plugins are asked one after the other.
+
+A plugin that remembers things can set it too: it keeps them with
+`storage/set`, or holds a watch for as long as it must stay.
+
+```yaml
+activation:
+  kinds: [clusters.postgresql.cnpg.io]
+  onDemand: true
+```
 
 ## 7. Concurrency, cancellation and timeouts
 
@@ -599,6 +636,11 @@ A field has `key`, `value` (one line), optional `health`, `attrs`,
 A section's `text` is multi-line, preformatted, displayed in a monospace
 block (no wrapping changes).
 
+`"refreshSeconds": 5` beside `sections` asks the host to render the tab
+again after this delay, as long as it is shown (at most 3600). Use it when
+the content comes from work going on in the background ("verifying…"), or
+from more than the object of the tab; leave it out otherwise.
+
 ### 10.3 Previews, results, findings
 
 - `Preview` (`action/preview`): `summary` (multi-line) and optional `diff`.
@@ -703,6 +745,12 @@ Values of a column for a **batch** of rows of the column's kind.
   calls for the visible rows first.
 - Deadline 500 ms: this hook is on the rendering path. Do the expensive
   work in the background (watches, storage) and answer from memory.
+- `fields` on the column in the manifest (`fields: [metadata.name]`)
+  reduces each `object` to these paths, as in `k8s/list` (§12.1), besides
+  `apiVersion`, `kind`, `metadata.name` and `metadata.namespace`. A column
+  that only needs the name of the row, or its labels, should declare them:
+  encoding 10 000 whole pods for it costs the host more than the plugin's
+  answer.
 
 ### 11.3 `details/render`
 
@@ -731,6 +779,24 @@ Content of a detail tab for one object.
 
 The host calls it again when the object's `resourceVersion` changes while
 the tab is open.
+
+**Tabs of view rows.** A tab declared with `views` is shown for the rows of
+those views (§11.9), in a detail panel beside the view. `view` and `row` are
+then set, `row` being the row as `view/rows` returned it; `object` is the
+object behind the row (its `ref`), without content if the plugin may not
+read it, and with empty members when the row has no `ref`:
+
+```json
+{
+  "tab": "helm.values",
+  "context": "prod-eu",
+  "view": "helm.releases",
+  "row": {"id": "shop/api", "cells": {"name": {"text": "api"}}},
+  "object": {"kind": "", "name": ""}
+}
+```
+
+The host calls it again when the row changes.
 
 ### 11.4 `action/preview` and `action/run`
 
@@ -788,6 +854,29 @@ NOT have side effects; they MAY call the host API with `dryRun: true`.
 
 `message` is shown in a toast, `output` (if any) in an output panel. An
 error result is shown as an error toast.
+
+**Actions on view rows.** An action declared with `views` applies to the
+rows of those views (§11.9), and goes through the same flow. `view` and
+`rows` are then set, `rows` being the selected rows as `view/rows` last
+returned them. `targets` are the objects behind the rows that have a `ref`:
+they may be of several kinds (`kind` is then empty), or none. They are the
+**confirmed targets** of §13: Vigie lists them in the confirmation, and a
+write on any other object is confirmed separately.
+
+```json
+{
+  "action": "helm.rollback",
+  "context": "prod-eu",
+  "kind": "deployments.apps",
+  "view": "helm.releases",
+  "rows": [{"id": "shop/api", "cells": {"name": {"text": "api"}},
+            "ref": {"kind": "deployments.apps", "namespace": "shop", "name": "api"}}],
+  "targets": [{"kind": "deployments.apps", "namespace": "shop", "name": "api", "uid": "d1", "resourceVersion": "5531"}]
+}
+```
+
+If a refresh made a row disappear, or point at another object, between the
+selection and the run, Vigie refuses the action.
 
 ### 11.5 `command/run`
 
@@ -851,6 +940,8 @@ kinds.
   the batch's objects; the host drops others.
 - The host caches findings by `(rule, uid, resourceVersion)` like columns,
   and shows them in the security panel next to Vigie's own rules.
+- `fields` on the rule in the manifest reduces the objects as for columns
+  (§11.2).
 
 ### 11.7 `security/findings`
 
@@ -877,7 +968,45 @@ admission log…). Called when the security panel opens and on refresh.
 `ruleId` defaults to the provider's ID; `namespace` absent means all
 namespaces.
 
-### 11.8 `view/rows`
+### 11.8 `problems/detect`
+
+What is wrong according to the plugin (`contributes.problemDetectors`),
+for the Problems view: failed releases, degraded applications, budgets
+exceeded. Vigie already reports the usual failures of built-in kinds and of
+well-known operators; a detector adds what only the plugin knows.
+
+<!-- params: problems/detect -->
+```json
+{"detector": "helm.failed", "context": "prod-eu", "namespace": "shop"}
+```
+
+<!-- result: problems/detect -->
+```json
+{
+  "problems": [
+    {"severity": "critical",
+     "target": {"kind": "deployments.apps", "namespace": "shop", "name": "api"},
+     "status": "Release failed",
+     "message": "helm upgrade api failed: timed out waiting for the condition",
+     "since": "2026-12-06T10:00:00Z"}
+  ]
+}
+```
+
+- `namespace` absent means the whole cluster. Problems in another namespace
+  are dropped.
+- `target` is an existing object of a kind the cluster serves: Enter opens
+  it. `severity` is `critical` (broken now) or `warning` (degraded, at
+  risk). `status` is a short label, `message` one line.
+- Each object is listed once: if Vigie (or another plugin) already reports
+  it, the more severe problem is kept, Vigie's own at equal severity.
+- The host calls it in the background while something shows problems (the
+  status bar does, all the time), unless the plugin is dormant in the
+  cluster (§6.5), at most every 30 s, and serves the last
+  answer meanwhile, also when a call fails. At most 500 problems are kept
+  per detector.
+
+### 11.9 `view/rows`
 
 Rows of a view (`contributes.views`), a list screen whose columns the
 manifest declares.
@@ -901,9 +1030,12 @@ manifest declares.
 `id` is stable across calls (selection is kept by id). `cells` is keyed by
 the view's declared column IDs; others are ignored. `ref`, if set, makes
 the row navigable (Enter opens the object) and gives it the object's
-actions. The host polls while the view is open (every 2 s, or on demand).
+actions. When the plugin declares actions or detail tabs for the view
+(`views` in the manifest), those apply to the rows instead; Enter still
+opens the object behind the row. The host polls while the view is open
+(every 5 s, or on demand).
 
-### 11.9 `status/render`
+### 11.10 `status/render`
 
 A segment of the status bar (`contributes.statusSegments`).
 
@@ -920,7 +1052,7 @@ A segment of the status bar (`contributes.statusSegments`).
 Called on context or namespace change and every `refreshSeconds` of the
 segment (manifest; default 30 s, 5 s minimum, 0 = only on change).
 
-### 11.10 `context/changed`
+### 11.11 `context/changed`
 
 Notification sent to plugins that reported `contextChanged: true`, after
 the user switched context or namespace.
@@ -1470,11 +1602,12 @@ Announced in `initialize.limits`; defaults:
 | both | `$/cancelRequest` | notification | — | — |
 | host → plugin | `columns/compute` | request | — | 500 ms |
 | host → plugin | `details/render` | request | — | 2 s |
-| host → plugin | `action/preview` | request | — | 5 s |
+| host → plugin | `action/preview` | request | — | 20 s |
 | host → plugin | `action/run` | request | — | 60 s + 5 min |
 | host → plugin | `command/run` | request | — | 60 s + 5 min |
 | host → plugin | `security/check` | request | — | 2 s |
 | host → plugin | `security/findings` | request | — | 5 s |
+| host → plugin | `problems/detect` | request | — | 5 s |
 | host → plugin | `view/rows` | request | — | 2 s |
 | host → plugin | `status/render` | request | — | 500 ms |
 | host → plugin | `context/changed` | notification | — | — |

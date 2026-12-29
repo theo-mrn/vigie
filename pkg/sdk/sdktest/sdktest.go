@@ -53,6 +53,9 @@ type Options struct {
 	Theme protocol.ThemeInfo
 	// Limits override protocol.DefaultLimits().
 	Limits *protocol.Limits
+	// Settings is what the user wrote under plugins.settings.<name>: any
+	// value that encodes to a JSON object.
+	Settings any
 	// VigieVersion is sent in "initialize" (default "0.6.0").
 	VigieVersion string
 	// Confirm answers every prompt (action and write confirmations,
@@ -198,12 +201,19 @@ func New(t testing.TB, p *sdk.Plugin, opts Options) *Host {
 	})
 	t.Cleanup(h.Close)
 
+	var settings json.RawMessage
+	if opts.Settings != nil {
+		if settings, err = json.Marshal(opts.Settings); err != nil {
+			t.Fatalf("sdktest: settings: %v", err)
+		}
+	}
 	var res protocol.InitializeResult
 	err = h.conn.Call(ctx, protocol.MethodInitialize, protocol.InitializeParams{
 		Protocol: protocol.ProtocolVersion, SupportedProtocols: protocol.SupportedVersions(),
 		VigieVersion:       opts.VigieVersion,
 		Plugin:             protocol.PluginInfo{Name: p.Name(), Version: manifestVersion(opts.Manifest)},
 		GrantedPermissions: perms.Strings(), Session: opts.Session, Theme: opts.Theme, Limits: limits,
+		Settings: settings,
 	}, &res)
 	if err != nil {
 		t.Fatalf("sdktest: initialize: %v", err)
@@ -252,6 +262,7 @@ func (h *Host) checkCapabilities(m *manifest.Manifest) {
 	missing("detailTabs", declared.DetailTabs, effective.DetailTabs)
 	missing("rules", declared.Rules, effective.Rules)
 	missing("findingsProviders", declared.FindingsProviders, effective.FindingsProviders)
+	missing("problemDetectors", declared.ProblemDetectors, effective.ProblemDetectors)
 	missing("commands", declared.Commands, effective.Commands)
 	missing("views", declared.Views, effective.Views)
 	missing("statusSegments", declared.StatusSegments, effective.StatusSegments)

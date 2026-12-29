@@ -123,6 +123,7 @@ var specTypes = map[string][2]any{
 	MethodCommandRun:       {&CommandRunParams{}, &RunResult{}},
 	MethodSecurityCheck:    {&SecurityCheckParams{}, &FindingsResult{}},
 	MethodSecurityFindings: {&SecurityFindingsParams{}, &FindingsResult{}},
+	MethodProblemsDetect:   {&ProblemsDetectParams{}, &ProblemsDetectResult{}},
 	MethodViewRows:         {&ViewRowsParams{}, &ViewRowsResult{}},
 	MethodStatusRender:     {&StatusRenderParams{}, &StatusRenderResult{}},
 	MethodContextChanged:   {&ContextChangedParams{}, nil},
@@ -231,6 +232,12 @@ func checkRendering(t *testing.T, where string, v any) {
 		}
 	case *StatusRenderResult:
 		cells = append(cells, r.Cell)
+	case *ProblemsDetectResult:
+		for _, p := range r.Problems {
+			if err := p.Validate(); err != nil {
+				t.Errorf("%s: %v", where, err)
+			}
+		}
 	case *FindingsResult:
 		for _, f := range r.Findings {
 			if err := f.Validate(); err != nil {

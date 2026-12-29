@@ -56,6 +56,8 @@ const (
 	MethodSecurityCheck = "security/check"
 	// MethodSecurityFindings asks a findings provider for its findings.
 	MethodSecurityFindings = "security/findings"
+	// MethodProblemsDetect asks a problem detector for the current problems.
+	MethodProblemsDetect = "problems/detect"
 	// MethodViewRows returns the rows of a plugin view.
 	MethodViewRows = "view/rows"
 	// MethodStatusRender renders a status bar segment.
@@ -181,11 +183,12 @@ var methodTable = []MethodInfo{
 	// Hooks.
 	{Name: MethodColumnsCompute, Direction: HostToPlugin, Timeout: 500 * time.Millisecond, Contribution: "columns"},
 	{Name: MethodDetailsRender, Direction: HostToPlugin, Timeout: 2 * time.Second, Contribution: "detailTabs"},
-	{Name: MethodActionPreview, Direction: HostToPlugin, Timeout: 5 * time.Second, Contribution: "actions"},
+	{Name: MethodActionPreview, Direction: HostToPlugin, Timeout: 20 * time.Second, Contribution: "actions"},
 	{Name: MethodActionRun, Direction: HostToPlugin, Timeout: 60 * time.Second, UserWait: UserDecisionTimeout, Contribution: "actions"},
 	{Name: MethodCommandRun, Direction: HostToPlugin, Timeout: 60 * time.Second, UserWait: UserDecisionTimeout, Contribution: "commands"},
 	{Name: MethodSecurityCheck, Direction: HostToPlugin, Timeout: 2 * time.Second, Contribution: "rules"},
 	{Name: MethodSecurityFindings, Direction: HostToPlugin, Timeout: 5 * time.Second, Contribution: "findingsProviders"},
+	{Name: MethodProblemsDetect, Direction: HostToPlugin, Timeout: 5 * time.Second, Contribution: "problemDetectors"},
 	{Name: MethodViewRows, Direction: HostToPlugin, Timeout: 2 * time.Second, Contribution: "views"},
 	{Name: MethodStatusRender, Direction: HostToPlugin, Timeout: 500 * time.Millisecond, Contribution: "statusSegments"},
 	{Name: MethodContextChanged, Direction: HostToPlugin, Notification: true},

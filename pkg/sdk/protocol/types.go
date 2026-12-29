@@ -172,6 +172,10 @@ type InitializeParams struct {
 	Theme ThemeInfo `json:"theme"`
 	// Limits are the limits the host enforces.
 	Limits Limits `json:"limits"`
+	// Settings is what the user's config.yaml says under
+	// plugins.settings.<name>: a JSON object, absent when there is none.
+	// The host does not check it, and restarts the plugin when it changes.
+	Settings json.RawMessage `json:"settings,omitempty"`
 }
 
 // InitializeResult is the result of "initialize".
@@ -193,6 +197,7 @@ type Capabilities struct {
 	DetailTabs        []string `json:"detailTabs,omitempty"`
 	Rules             []string `json:"rules,omitempty"`
 	FindingsProviders []string `json:"findingsProviders,omitempty"`
+	ProblemDetectors  []string `json:"problemDetectors,omitempty"`
 	Commands          []string `json:"commands,omitempty"`
 	Views             []string `json:"views,omitempty"`
 	StatusSegments    []string `json:"statusSegments,omitempty"`
@@ -235,7 +240,13 @@ type ColumnsComputeResult struct {
 type DetailsRenderParams struct {
 	Tab     string `json:"tab"`
 	Context string `json:"context"`
-	Object  Object `json:"object"`
+	// Object is the object the tab is shown for. For a row of a view, it
+	// is the object behind the row (its Ref), empty when it has none.
+	Object Object `json:"object"`
+	// View and Row are set when the tab is shown for a row of a plugin
+	// view: the view ID and the row as "view/rows" returned it.
+	View string `json:"view,omitempty"`
+	Row  *Row   `json:"row,omitempty"`
 }
 
 // ActionParams are the params of "action/preview" and "action/run".
@@ -246,7 +257,13 @@ type ActionParams struct {
 	// Kind is the kind ID of the targets.
 	Kind string `json:"kind"`
 	// Targets are the selected objects (one, or several for multi actions).
+	// For rows of a view, they are the objects behind the rows (their Ref),
+	// possibly of several kinds (Kind is then empty), possibly none.
 	Targets []Object `json:"targets"`
+	// View and Rows are set when the action runs on rows of a plugin view:
+	// the view ID and the selected rows as "view/rows" returned them.
+	View string `json:"view,omitempty"`
+	Rows []Row  `json:"rows,omitempty"`
 	// Params are the values the user entered for the action's params.
 	Params map[string]string `json:"params,omitempty"`
 	// RunToken is set on "action/run" only: an opaque token valid while
@@ -339,6 +356,46 @@ type SecurityFindingsParams struct {
 // FindingsResult is the result of "security/check" and "security/findings".
 type FindingsResult struct {
 	Findings []Finding `json:"findings"`
+}
+
+// ProblemSeverity orders problems.
+type ProblemSeverity string
+
+// Problem severities.
+const (
+	// ProblemWarning is degraded or at risk.
+	ProblemWarning ProblemSeverity = "warning"
+	// ProblemCritical is broken now.
+	ProblemCritical ProblemSeverity = "critical"
+)
+
+// Valid reports whether s is a defined problem severity.
+func (s ProblemSeverity) Valid() bool { return s == ProblemWarning || s == ProblemCritical }
+
+// Problem is an object that needs attention, shown in the Problems view
+// beside the ones Vigie detects.
+type Problem struct {
+	Target   Ref             `json:"target"`
+	Severity ProblemSeverity `json:"severity"`
+	// Status is a short label ("Degraded", "Rollout paused").
+	Status string `json:"status"`
+	// Message says why, on one line.
+	Message string `json:"message,omitempty"`
+	// Since is when the problem started (zero: unknown).
+	Since time.Time `json:"since,omitzero"`
+}
+
+// ProblemsDetectParams are the params of "problems/detect".
+type ProblemsDetectParams struct {
+	Detector string `json:"detector"`
+	Context  string `json:"context"`
+	// Namespace restricts the search; "" means the whole cluster.
+	Namespace string `json:"namespace,omitempty"`
+}
+
+// ProblemsDetectResult is the result of "problems/detect".
+type ProblemsDetectResult struct {
+	Problems []Problem `json:"problems"`
 }
 
 // ViewRowsParams are the params of "view/rows".

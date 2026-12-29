@@ -39,6 +39,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -65,6 +66,10 @@ type (
 	Finding = protocol.Finding
 	// Severity is the severity of a finding.
 	Severity = protocol.Severity
+	// Problem is an object that needs attention.
+	Problem = protocol.Problem
+	// ProblemSeverity is the severity of a problem.
+	ProblemSeverity = protocol.ProblemSeverity
 	// Preview tells the user what an action is about to do.
 	Preview = protocol.Preview
 	// Result is the outcome of an action or a command.
@@ -104,6 +109,12 @@ const (
 	SeverityCritical = protocol.SeverityCritical
 )
 
+// Problem severities.
+const (
+	ProblemWarning  = protocol.ProblemWarning
+	ProblemCritical = protocol.ProblemCritical
+)
+
 // Handler signatures, one per contribution type.
 type (
 	// ColumnFunc computes a column's cells for a batch of objects, keyed by
@@ -116,8 +127,12 @@ type (
 	RuleFunc func(ctx Context, objs []Object) ([]Finding, error)
 	// FindingsFunc returns a findings provider's current findings.
 	FindingsFunc func(ctx Context, req FindingsRequest) ([]Finding, error)
+	// ProblemsFunc returns what a problem detector currently finds.
+	ProblemsFunc func(ctx Context, req ProblemsRequest) ([]Problem, error)
 	// DetailTabFunc renders a detail tab for one object.
 	DetailTabFunc func(ctx Context, obj Object) (Details, error)
+	// RowTabFunc renders a detail tab for one row of a plugin view.
+	RowTabFunc func(ctx Context, row ViewRow) (Details, error)
 	// ViewFunc returns the rows of a plugin view.
 	ViewFunc func(ctx Context, req ViewRequest) ([]Row, error)
 	// StatusFunc renders a status bar segment; an empty text hides it.
@@ -138,12 +153,18 @@ type ActionFuncs struct {
 	Run func(ctx Context, t Target) (Result, error)
 }
 
-// Target is what an action runs on.
+// Target is what an action runs on: objects, or rows of a plugin view.
 type Target struct {
-	// Kind is the kind ID of the objects.
+	// Kind is the kind ID of the objects ("" for rows whose objects are of
+	// several kinds).
 	Kind string
-	// Objects are the selected objects (one, or several for multi actions).
+	// Objects are the selected objects (one, or several for multi
+	// actions). For rows, they are the objects behind the rows that have a
+	// Ref: the writes the user's confirmation covers.
 	Objects []Object
+	// View and Rows are set when the action runs on rows of a view.
+	View string
+	Rows []Row
 	// Params are the values the user entered for the action's params.
 	Params map[string]string
 }
@@ -164,6 +185,23 @@ type FindingsRequest struct {
 	Namespace string
 }
 
+// ProblemsRequest is a problem detector's request.
+type ProblemsRequest struct {
+	// Namespace restricts the search ("" for the whole cluster).
+	Namespace string
+}
+
+// ViewRow is the row of a plugin view a detail tab is shown for.
+type ViewRow struct {
+	// View is the view ID.
+	View string
+	// Row is the row as the view returned it.
+	Row Row
+	// Object is the object behind the row (its Ref), zero when it has
+	// none.
+	Object Object
+}
+
 // ViewRequest is a view's request.
 type ViewRequest struct {
 	// Namespace is the active namespace ("" for all).
@@ -182,7 +220,9 @@ type Plugin struct {
 	commands  map[string]CommandFunc
 	rules     map[string]RuleFunc
 	providers map[string]FindingsFunc
+	detectors map[string]ProblemsFunc
 	tabs      map[string]DetailTabFunc
+	rowTabs   map[string]RowTabFunc
 	views     map[string]ViewFunc
 	segments  map[string]StatusFunc
 	onContext []ContextChangedFunc
@@ -221,7 +261,9 @@ func New(name string, opts ...Option) *Plugin {
 		commands:  map[string]CommandFunc{},
 		rules:     map[string]RuleFunc{},
 		providers: map[string]FindingsFunc{},
+		detectors: map[string]ProblemsFunc{},
 		tabs:      map[string]DetailTabFunc{},
+		rowTabs:   map[string]RowTabFunc{},
 		views:     map[string]ViewFunc{},
 		segments:  map[string]StatusFunc{},
 	}
@@ -284,9 +326,22 @@ func (p *Plugin) FindingsProvider(id string, fn FindingsFunc) {
 	register(p, p.providers, "findings provider", id, fn == nil, fn)
 }
 
-// DetailTab registers the handler of a detail tab.
+// ProblemDetector registers the handler of a problem detector.
+func (p *Plugin) ProblemDetector(id string, fn ProblemsFunc) {
+	register(p, p.detectors, "problem detector", id, fn == nil, fn)
+}
+
+// DetailTab registers the handler of a detail tab shown for objects (the
+// "kinds" of the manifest).
 func (p *Plugin) DetailTab(id string, fn DetailTabFunc) {
 	register(p, p.tabs, "detail tab", id, fn == nil, fn)
+}
+
+// RowTab registers the handler of a detail tab shown for rows of the
+// plugin's views (the "views" of the manifest). A tab declared for both
+// kinds and views has both handlers.
+func (p *Plugin) RowTab(id string, fn RowTabFunc) {
+	register(p, p.rowTabs, "row tab", id, fn == nil, fn)
 }
 
 // View registers the handler of a plugin view.
@@ -327,12 +382,20 @@ func register[V any](p *Plugin, m map[string]V, what, id string, missing bool, v
 
 // capabilities lists the registered contributions.
 func (p *Plugin) capabilities() protocol.Capabilities {
+	tabs := sortedKeys(p.tabs)
+	for _, id := range sortedKeys(p.rowTabs) {
+		if _, both := p.tabs[id]; !both {
+			tabs = append(tabs, id)
+		}
+	}
+	slices.Sort(tabs)
 	return protocol.Capabilities{
 		Columns:           sortedKeys(p.columns),
 		Actions:           sortedKeys(p.actions),
-		DetailTabs:        sortedKeys(p.tabs),
+		DetailTabs:        tabs,
 		Rules:             sortedKeys(p.rules),
 		FindingsProviders: sortedKeys(p.providers),
+		ProblemDetectors:  sortedKeys(p.detectors),
 		Commands:          sortedKeys(p.commands),
 		Views:             sortedKeys(p.views),
 		StatusSegments:    sortedKeys(p.segments),

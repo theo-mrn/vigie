@@ -1,7 +1,10 @@
 package sdk
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"sort"
@@ -23,6 +26,10 @@ type Context interface {
 	KubeContext() string
 	// Session returns the active session as last reported by Vigie.
 	Session() Session
+	// Settings decodes what the user wrote under plugins.settings.<name> in
+	// config.yaml into v, which keeps its values for what is absent. Unknown
+	// names are an error: return it from the hook, the user reads it.
+	Settings(v any) error
 	// Logger returns a logger annotated with the method being served.
 	Logger() *slog.Logger
 }
@@ -50,6 +57,23 @@ func (c *hookContext) Session() Session {
 		return st.sessionInfo()
 	}
 	return Session{}
+}
+
+func (c *hookContext) Settings(v any) error {
+	st := c.p.currentState()
+	if st == nil {
+		return nil
+	}
+	raw := st.settings()
+	if len(raw) == 0 {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("plugins.settings.%s in config.yaml: %s", c.p.name, strings.TrimPrefix(err.Error(), "json: "))
+	}
+	return nil
 }
 
 func (p *Plugin) newContext(parent context.Context, method, kubeContext, runToken string) Context {
