@@ -381,6 +381,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			// A root view, like a kind list.
 			return m.replaceStack(d.New(m.env))
 		}
+		if msg.ID == views.ViewDiff {
+			return m.push(views.NewDiffViewFor(m.env, m.currentRef()))
+		}
 		return m.push(d.New(m.env))
 	case msgs.OpenSubject:
 		return m.push(views.NewSubjectView(m.env, msg.Subject))
@@ -870,6 +873,17 @@ func (m *Model) contextSwitched(msg switchedMsg) tea.Cmd {
 		cmds = append(cmds, m.toast(toast.Success, "Switched to "+msg.info.Context))
 	}
 	return tea.Batch(cmds...)
+}
+
+// currentRef is the object under the cursor (drawer or view), nil if none.
+func (m *Model) currentRef() *resource.Ref {
+	if m.drawer.Focused() {
+		return m.drawer.Selection().Current
+	}
+	if t := m.top(); t != nil {
+		return t.Selection().Current
+	}
+	return nil
 }
 
 func (m *Model) startImpersonate(user string, groups []string) tea.Cmd {

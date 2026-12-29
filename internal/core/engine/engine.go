@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/theo-mrn/vigie/internal/core/action"
+	"github.com/theo-mrn/vigie/internal/core/diff"
 	"github.com/theo-mrn/vigie/internal/core/graph"
 	"github.com/theo-mrn/vigie/internal/core/logs"
 	"github.com/theo-mrn/vigie/internal/core/problems"
@@ -93,6 +94,8 @@ type Engine interface {
 	// WatchdogStatus returns non-blocking cached problem counts for contexts
 	// pinned in the Watchdog, lazily refreshing them in the background.
 	WatchdogStatus(contexts []string) []ContextHealth
+	// Diff compares an object or namespace across two kubeconfig contexts.
+	Diff(ctx context.Context, req diff.Request) (diff.Result, error)
 	// Impersonate opens a temporary read-only session on the active context
 	// impersonating user/groups (accepts "ns/sa" or "sa:ns/sa" shorthand).
 	Impersonate(ctx context.Context, user string, groups []string) (SessionInfo, error)

@@ -24,6 +24,7 @@ import (
 
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/bundle"
+	"github.com/theo-mrn/vigie/internal/core/diff"
 	"github.com/theo-mrn/vigie/internal/core/engine"
 	"github.com/theo-mrn/vigie/internal/core/graph"
 	"github.com/theo-mrn/vigie/internal/core/problems"
@@ -191,6 +192,7 @@ type Fake struct {
 	impersonateUser   string
 	impersonateGroups []string
 	watchdog          map[string]engine.ContextHealth
+	diffFn            func(context.Context, diff.Request) (diff.Result, error)
 }
 
 var _ engine.Engine = (*Fake)(nil)

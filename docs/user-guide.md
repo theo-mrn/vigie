@@ -6,7 +6,7 @@ Ce guide couvre l'utilisation quotidienne de Vigie. La configuration est détail
 - [L'écran](#lécran)
 - [Problèmes : ce qui est en échec](#problèmes--ce-qui-est-en-échec)
 - [Monitoring du cluster](#monitoring-du-cluster)
-- [Plusieurs clusters](#plusieurs-clusters)
+- [Plusieurs clusters : watchdog et comparaison](#plusieurs-clusters--watchdog-et-comparaison)
 - [Voir le cluster comme quelqu'un d'autre](#voir-le-cluster-comme-quelquun-dautre)
 - [Naviguer](#naviguer)
 - [La palette](#la-palette)
@@ -153,7 +153,7 @@ D'où viennent les chiffres :
 
 Les saturations (mémoire, CPU ou disque d'un nœud, PVC presque plein) apparaissent aussi dans le [tiroir des problèmes](#problèmes--ce-qui-est-en-échec).
 
-## Plusieurs clusters
+## Plusieurs clusters : watchdog et comparaison
 
 ### Watchdog
 
@@ -162,6 +162,21 @@ Les saturations (mémoire, CPU ou disque d'un nœud, PVC presque plein) apparais
 Quand un contexte épinglé **passe au rouge**, Vigie affiche une notification et fait sonner le terminal, une fois par passage. Ce qui était déjà en échec au lancement n'est pas signalé : ouvrez le contexte pour le voir.
 
 Épingler un contexte ouvre une connexion à ce cluster et surveille les types de ressources qui servent au tiroir des problèmes.
+
+### Comparer deux contextes : `:diff`
+
+`:diff` compare l'objet sélectionné, ou tout le namespace, avec un autre contexte. Types comparés : Deployments, StatefulSets, DaemonSets, ConfigMaps, Services et Ingress. Vigie signale les écarts d'images, de réplicas, de requests / limits, de variables d'environnement et de findings de sécurité. Les champs propres à chaque cluster (IP, révisions, statut) sont ignorés.
+
+| Touche | Action |
+|---|---|
+| `Entrée` / `Échap` | détail d'un objet / retour à la liste |
+| `o` | comparer avec le contexte suivant |
+| `s` | inverser les deux côtés |
+| `y` | diff YAML |
+| `e` | montrer aussi les objets identiques |
+| `r` | relire |
+
+Les deux clusters sont lus directement, à ce moment-là. Un type que vous n'avez pas le droit de lire est indiqué comme **non comparé**, jamais comme absent. Les Secrets ne se comparent pas.
 
 ## Voir le cluster comme quelqu'un d'autre
 
@@ -200,6 +215,7 @@ Si votre RBAC interdit de lister une ressource, la vue le dit clairement (« for
 |---|---|
 | `:po`, `:deploy`, `:svc`, `:ns`… | ouvrir une ressource (alias k9s) |
 | `:find` | recherche dans tout le cache (aussi `Ctrl+F`) |
+| `:diff` | comparer avec un autre contexte |
 | `:security` | vue « Security overview » |
 | `:can` | « My permissions » (ce que vous pouvez faire) |
 | `:who` | « Who can… » |

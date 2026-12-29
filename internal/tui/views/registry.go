@@ -30,6 +30,7 @@ const (
 	ViewPortForwards     = "port-forwards"
 	ViewAudit            = "audit"
 	ViewFind             = "find"
+	ViewDiff             = "diff"
 )
 
 // ViewDef is a view contribution: a screen opened by ID from the palette
@@ -103,5 +104,8 @@ func DefaultViews(rd audit.Reader) *ViewRegistry {
 	r.Register(ViewDef{ID: ViewFind, Title: "Find", Detail: "search cached resources (name, image, ip, key, label)",
 		Alias: "find", Keywords: []string{"find", "search", "grep", "image", "ip"}, Source: b,
 		New: func(e *Env) View { return NewFindView(e) }})
+	r.Register(ViewDef{ID: ViewDiff, Title: "Diff contexts", Detail: "compare a namespace or resource between two contexts",
+		Alias: "diff", Keywords: []string{"diff", "compare", "contexts", "staging", "prod", "drift"}, Source: b,
+		New: func(e *Env) View { return NewDiffView(e) }})
 	return r
 }

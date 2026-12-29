@@ -72,7 +72,7 @@ Un panic dans le code d'une action est contenu : il devient une erreur, pas un c
 - Les actions, les métriques et les **plugins** utilisent la même session : un plugin ne peut pas repasser par votre identité.
 - L'en-tête montre l'identité en permanence.
 
-Exception voulue : le watchdog lit les autres clusters sous **votre** identité, l'impersonation ne valant que pour le contexte où elle a été ouverte.
+Exception voulue : le watchdog et `:diff` avec un autre contexte lisent les autres clusters sous **votre** identité, l'impersonation ne valant que pour le contexte où elle a été ouverte.
 
 ## Journal d'audit
 
@@ -125,7 +125,7 @@ Réseau :
 
 - Vigie se connecte aux API servers de votre kubeconfig, avec la configuration TLS de ce kubeconfig ; l'user-agent est `vigie/<version>`.
 - `--pprof` ouvre un serveur HTTP de profilage **non authentifié**. Ne l'utilisez que pour du diagnostic, et liez-le à la boucle locale : `--pprof 127.0.0.1:6060` (`:6060` écoute sur toutes les interfaces).
-- Les contextes épinglés (watchdog) gardent une connexion ouverte vers leur cluster tant que Vigie tourne.
+- Les contextes épinglés (watchdog) gardent une connexion ouverte vers leur cluster tant que Vigie tourne ; `:diff` lit les deux clusters comparés.
 - Aucun autre port n'est ouvert, hors les port-forwards que vous démarrez explicitement (sur `127.0.0.1`).
 
 ## Chaîne de distribution

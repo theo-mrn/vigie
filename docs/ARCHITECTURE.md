@@ -864,6 +864,7 @@ Même si les plugins arrivent en phase 6, ces contraintes s'appliquent **dès le
 - [x] Métriques (metrics-server) : colonnes CPU/RAM + sparklines.
 - [x] Alias, keymap configurable, thèmes utilisateur.
 - [x] PolicyReports Kyverno/Gatekeeper.
+- [x] Impersonation en lecture seule (`--as`), contextes épinglés (watchdog), comparaison de deux contextes `:diff` et onglet « Exposure » (ADR 0012).
 - [x] Release signée (GoReleaser, cosign, SBOM, Homebrew). *(pipeline prêt et vérifié en snapshot ; première release à publier en poussant un tag)*
 
 ### Phase 6 — Plugins RPC
