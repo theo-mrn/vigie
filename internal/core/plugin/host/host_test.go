@@ -24,6 +24,7 @@ import (
 
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/audit"
+	"github.com/theo-mrn/vigie/internal/core/cache/cachetest"
 	"github.com/theo-mrn/vigie/internal/core/cluster"
 	"github.com/theo-mrn/vigie/internal/core/cluster/clustertest"
 	"github.com/theo-mrn/vigie/pkg/sdk/manifest"
@@ -224,9 +225,9 @@ func newEnv(t *testing.T) *env {
 		dyn = append(dyn, toUnstructured(t, o))
 	}
 	cl := clustertest.NewCluster(pods, nil)
-	cl.Dynamic = dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+	cl.Dynamic = cachetest.CopyWatched(dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		podsGVR: "PodList", {Version: "v1", Resource: "secrets"}: "SecretList",
-	}, dyn...)
+	}, dyn...))
 	installDryRun(cl)
 	sess, err := cluster.NewSession(t.Context(), cluster.Endpoint{Context: "alpha", Namespace: "default"}, cl.Clients(), cluster.SessionOptions{})
 	if err != nil {

@@ -27,6 +27,7 @@ import (
 
 	"github.com/theo-mrn/vigie/internal/core/action"
 	"github.com/theo-mrn/vigie/internal/core/audit"
+	"github.com/theo-mrn/vigie/internal/core/cache/cachetest"
 	"github.com/theo-mrn/vigie/internal/core/cluster"
 	"github.com/theo-mrn/vigie/internal/core/cluster/clustertest"
 	"github.com/theo-mrn/vigie/internal/core/portforward"
@@ -135,7 +136,7 @@ func newFixture(t *testing.T, objs []runtime.Object, mutate func(*Deps)) *fixtur
 	}
 	c := clustertest.NewCluster(typed, nil)
 	f := &fixture{t: t, c: c, audit: &memAudit{}, fwd: &fakeForwarder{}, now: time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)}
-	f.dyn = dynamicfake.NewSimpleDynamicClient(scheme.Scheme, untyped...)
+	f.dyn = cachetest.CopyWatched(dynamicfake.NewSimpleDynamicClient(scheme.Scheme, untyped...))
 	c.Dynamic = f.dyn
 	ctx := context.Background()
 	sess, err := cluster.NewSession(ctx, cluster.Endpoint{Context: testCtx, Namespace: "default"}, c.Clients(), cluster.SessionOptions{})

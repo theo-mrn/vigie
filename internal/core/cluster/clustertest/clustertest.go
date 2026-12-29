@@ -22,6 +22,7 @@ import (
 	"k8s.io/client-go/rest"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/theo-mrn/vigie/internal/core/cache/cachetest"
 	"github.com/theo-mrn/vigie/internal/core/cluster"
 	"github.com/theo-mrn/vigie/internal/core/resource"
 )
@@ -80,7 +81,7 @@ type CRD struct {
 // unstructured objects (custom resources of the given CRDs). Discovery lists
 // every builtin kind plus the CRDs; RBAC reviews allow everything.
 func NewCluster(typed []runtime.Object, crds []CRD, unstructuredObjs ...runtime.Object) *Cluster {
-	kube := fake.NewClientset(typed...)
+	kube := cachetest.CopyWatched(fake.NewClientset(typed...))
 	disc, _ := kube.Discovery().(*fakediscovery.FakeDiscovery)
 	if disc != nil {
 		disc.Resources = discoveryLists(crds)
@@ -93,7 +94,7 @@ func NewCluster(typed []runtime.Object, crds []CRD, unstructuredObjs ...runtime.
 	for _, c := range crds {
 		listKinds[c.GVR] = c.Kind + "List"
 	}
-	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds, unstructuredObjs...)
+	dyn := cachetest.CopyWatched(dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), listKinds, unstructuredObjs...))
 	return &Cluster{Kube: kube, Dynamic: dyn, Discovery: disc}
 }
 
