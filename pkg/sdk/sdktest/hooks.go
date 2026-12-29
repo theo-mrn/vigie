@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/theo-mrn/vigie/pkg/sdk"
 	"github.com/theo-mrn/vigie/pkg/sdk/manifest"
@@ -23,7 +24,7 @@ func (h *Host) wire(objs []sdk.Object) ([]protocol.Object, error) {
 		if !h.perms.CanRead(w.Kind) {
 			w.Raw = nil
 		} else if len(w.Raw) > 0 {
-			raw, err := protocol.PrepareObject(w.Raw, w.Kind, h.perms.RevealSecrets())
+			raw, err := protocol.PrepareObject(w.Raw, w.Kind, h.perms.RevealSecret)
 			if err != nil {
 				return nil, err
 			}
@@ -51,6 +52,8 @@ func (h *Host) declared(section, id string) error {
 		ids = c.Rules
 	case "findingsProviders":
 		ids = c.FindingsProviders
+	case "problemDetectors":
+		ids = c.ProblemDetectors
 	case "commands":
 		ids = c.Commands
 	case "views":
@@ -126,6 +129,118 @@ func (h *Host) RenderDetails(tab string, obj sdk.Object) (sdk.Details, error) {
 	return d, nil
 }
 
+// RenderRowDetails calls "details/render" for a row of a view. The object
+// behind the row (its Ref), when it is in the fake cluster, is sent too.
+func (h *Host) RenderRowDetails(tab, view string, row sdk.Row) (sdk.Details, error) {
+	if err := h.declared("detailTabs", tab); err != nil {
+		return sdk.Details{}, err
+	}
+	if err := h.declared("views", view); err != nil {
+		return sdk.Details{}, err
+	}
+	if h.opts.Manifest != nil && !slices.ContainsFunc(h.opts.Manifest.Contributes.DetailTabs, func(t manifest.DetailTab) bool {
+		return t.ID == tab && slices.Contains(t.Views, view)
+	}) {
+		return sdk.Details{}, fmt.Errorf("sdktest: tab %s is not shown for view %s", tab, view)
+	}
+	objs, err := h.behind([]sdk.Row{row})
+	if err != nil {
+		return sdk.Details{}, err
+	}
+	p := protocol.DetailsRenderParams{Tab: tab, Context: h.Session().Context, View: view, Row: &row}
+	if len(objs) > 0 {
+		p.Object = objs[0]
+	}
+	ctx, cancel := h.hookCtx()
+	defer cancel()
+	var d sdk.Details
+	if err := h.conn.Call(ctx, protocol.MethodDetailsRender, p, &d); err != nil {
+		return d, err
+	}
+	if err := d.Validate(); err != nil {
+		return d, invalid("%v", err)
+	}
+	return d, nil
+}
+
+// behind returns the objects the rows point at, as Vigie sends them: a
+// reference without content when the object is not in the fake cluster.
+func (h *Host) behind(rows []sdk.Row) ([]protocol.Object, error) {
+	out := []protocol.Object{}
+	for _, r := range rows {
+		if r.Ref == nil {
+			continue
+		}
+		o, ok := h.Object(r.Ref.Kind, r.Ref.Namespace, r.Ref.Name)
+		if !ok {
+			out = append(out, protocol.Object{Ref: *r.Ref})
+			continue
+		}
+		w, err := h.wire([]sdk.Object{o})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, w...)
+	}
+	return out, nil
+}
+
+func (h *Host) rowActionParams(action, view string, rows []sdk.Row, params map[string]string) (protocol.ActionParams, error) {
+	if err := h.declared("actions", action); err != nil {
+		return protocol.ActionParams{}, err
+	}
+	if err := h.declared("views", view); err != nil {
+		return protocol.ActionParams{}, err
+	}
+	if len(rows) == 0 {
+		return protocol.ActionParams{}, fmt.Errorf("sdktest: action %s needs at least one row", action)
+	}
+	if a, ok := h.manifestAction(action); ok {
+		if !slices.Contains(a.Views, view) {
+			return protocol.ActionParams{}, fmt.Errorf("sdktest: action %s does not apply to view %s", action, view)
+		}
+		if len(rows) > 1 && !a.Multi {
+			return protocol.ActionParams{}, fmt.Errorf("sdktest: action %s is not multi", action)
+		}
+	}
+	objs, err := h.behind(rows)
+	if err != nil {
+		return protocol.ActionParams{}, err
+	}
+	kind := ""
+	for i, o := range objs {
+		if i == 0 {
+			kind = o.Kind
+		} else if o.Kind != kind {
+			kind = ""
+			break
+		}
+	}
+	return protocol.ActionParams{
+		Action: action, Context: h.Session().Context, Kind: kind, Targets: objs, Params: params, View: view, Rows: rows,
+	}, nil
+}
+
+// PreviewRowAction calls "action/preview" on rows of a view.
+func (h *Host) PreviewRowAction(action, view string, rows []sdk.Row, params map[string]string) (sdk.Preview, error) {
+	ap, err := h.rowActionParams(action, view, rows, params)
+	if err != nil {
+		return sdk.Preview{}, err
+	}
+	return h.preview(ap)
+}
+
+// RunRowAction runs an action on rows of a view, through the same flow as
+// [Host.RunAction]. The confirmation covers writes on the objects behind
+// the rows.
+func (h *Host) RunRowAction(action, view string, rows []sdk.Row, params map[string]string) (sdk.Result, error) {
+	ap, err := h.rowActionParams(action, view, rows, params)
+	if err != nil {
+		return sdk.Result{}, err
+	}
+	return h.run(ap)
+}
+
 func (h *Host) actionParams(action string, objs []sdk.Object, params map[string]string) (protocol.ActionParams, error) {
 	if err := h.declared("actions", action); err != nil {
 		return protocol.ActionParams{}, err
@@ -167,28 +282,52 @@ func (h *Host) PreviewAction(action string, targets []sdk.Object, params map[str
 	if err != nil {
 		return sdk.Preview{}, err
 	}
+	return h.preview(ap)
+}
+
+func (h *Host) preview(ap protocol.ActionParams) (sdk.Preview, error) {
+	pv, _, err := h.previewWrites(ap)
+	return pv, err
+}
+
+// previewWrites also returns the dry-run writes made by the preview.
+func (h *Host) previewWrites(ap protocol.ActionParams) (pv sdk.Preview, w *dryWrites, err error) {
 	ctx, cancel := h.hookCtx()
 	defer cancel()
-	var pv sdk.Preview
+	w = &dryWrites{}
+	h.mu.Lock()
+	h.previewing = w
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		h.previewing = nil
+		h.mu.Unlock()
+	}()
 	if err := h.conn.Call(ctx, protocol.MethodActionPreview, ap, &pv); err != nil {
-		return pv, err
+		return pv, w, err
 	}
 	if err := pv.Validate(); err != nil {
-		return pv, invalid("%v", err)
+		return pv, w, invalid("%v", err)
 	}
-	return pv, nil
+	return pv, w, nil
 }
 
 // RunAction runs an action through Vigie's flow: for actions that write
 // (per the manifest; every action without a manifest), refuse in read-only
 // sessions, call "action/preview", ask the user (Options.Confirm; a
 // declined prompt returns protocol.CodeRejected without running), then
-// call "action/run" with a run token covering the confirmed targets.
+// call "action/run" with a run token covering the confirmed targets and the
+// exact writes the preview dry-ran.
 func (h *Host) RunAction(action string, targets []sdk.Object, params map[string]string) (sdk.Result, error) {
 	ap, err := h.actionParams(action, targets, params)
 	if err != nil {
 		return sdk.Result{}, err
 	}
+	return h.run(ap)
+}
+
+func (h *Host) run(ap protocol.ActionParams) (sdk.Result, error) {
+	action := ap.Action
 	scope := runScope{writes: true}
 	if a, ok := h.manifestAction(action); ok {
 		scope = runScope{writes: a.WritesCluster(), destructive: a.Destructive}
@@ -200,11 +339,16 @@ func (h *Host) RunAction(action string, targets []sdk.Object, params map[string]
 		if h.Session().ReadOnly {
 			return sdk.Result{}, protocol.NewError(protocol.CodeReadOnly, "read-only session")
 		}
-		pv, err := h.PreviewAction(action, targets, params)
+		pv, w, err := h.previewWrites(ap)
 		if err != nil {
 			return sdk.Result{}, err
 		}
-		if !h.ask(Prompt{Kind: PromptAction, Title: action, Message: pv.Summary, Diff: pv.Diff, Destructive: scope.destructive}) {
+		scope.previewed = w.fingerprints
+		diff := pv.Diff
+		if len(w.diffs) > 0 {
+			diff = strings.Join(w.diffs, "\n")
+		}
+		if !h.ask(Prompt{Kind: PromptAction, Title: action, Message: pv.Summary, Diff: diff, Destructive: scope.destructive}) {
 			return sdk.Result{}, protocol.NewError(protocol.CodeRejected, "the user declined")
 		}
 	}
@@ -319,6 +463,31 @@ func (h *Host) Findings(provider string) ([]sdk.Finding, error) {
 		}
 	}
 	return res.Findings, nil
+}
+
+// DetectProblems calls "problems/detect" for a namespace ("" for the whole
+// cluster). Problems outside the namespace are an error (Vigie drops them).
+func (h *Host) DetectProblems(detector, namespace string) ([]sdk.Problem, error) {
+	if err := h.declared("problemDetectors", detector); err != nil {
+		return nil, err
+	}
+	ctx, cancel := h.hookCtx()
+	defer cancel()
+	var res protocol.ProblemsDetectResult
+	if err := h.conn.Call(ctx, protocol.MethodProblemsDetect, protocol.ProblemsDetectParams{
+		Detector: detector, Context: h.Session().Context, Namespace: namespace,
+	}, &res); err != nil {
+		return nil, err
+	}
+	for i, p := range res.Problems {
+		if err := p.Validate(); err != nil {
+			return res.Problems, invalid("problem %d: %v", i, err)
+		}
+		if namespace != "" && p.Target.Namespace != "" && p.Target.Namespace != namespace {
+			return res.Problems, invalid("problem %d targets %s, outside namespace %s", i, p.Target, namespace)
+		}
+	}
+	return res.Problems, nil
 }
 
 // ViewRows calls "view/rows" for the current namespace and checks the

@@ -61,7 +61,7 @@ The protocol is the same for two runtime tiers declared in the manifest
 | Tier | `runtime.type` | Process                                | Isolation |
 |------|----------------|----------------------------------------|-----------|
 | T2   | `rpc`          | native executable, user's OS privileges | **none**: permissions bound what the plugin can do *through Vigie*, not what the process can do on its own |
-| T3   | `wasm`         | WebAssembly module run by Vigie (WASI preview 1, stdio) | real: the runtime grants only declared `fs:` paths and no ambient network or environment |
+| T3   | `wasm`         | WebAssembly module run by Vigie (WASI preview 1, stdio) | real: the module reaches only the granted `fs:` paths and the host API; no sockets, no processes, no ambient environment |
 
 Tier T1 (`runtime.type: command`, and the `plugins.commands` of
 `config.yaml`) runs a command with templated arguments per action; it does
@@ -82,7 +82,7 @@ plugin rests on its signature and its declared permissions.
   dots (`KindIDPattern`). The version is never part of it.
 - **Context**: a Kubernetes context name from the user's kubeconfig.
 - **Contribution**: a column, action, detail tab, rule, findings provider,
-  command, view or status segment declared in the manifest
+  problem detector, command, view or status segment declared in the manifest
   (`contributes`), identified by its **contribution ID**.
 
 ## 2. Transport
@@ -116,8 +116,24 @@ plugin rests on its signature and its declared permissions.
 
 The module is a WASI preview 1 command (`_start`); stdin, stdout and stderr
 are the WASI file descriptors 0, 1 and 2, with exactly the same framing.
-The module gets no environment besides the variables above, no pre-opened
-directory besides the granted `fs:` paths, and no sockets.
+One module serves every platform (`runtime.entrypoint: plugin.wasm`). What
+differs from a process:
+
+- **Environment**: the `VIGIE_*` variables above, plus `HOME` when the
+  plugin was granted a `~`-relative `fs:` permission, and `GOGC` for the Go
+  runtime. Nothing else.
+- **Files**: only the paths of the granted `fs:` permissions, at the same
+  path as on the host. `fs:read` paths are read-only; a symbolic link that
+  leads out of a granted path is refused. The plugin's own directory is not
+  visible.
+- **Network**: no sockets. HTTP goes through `net/fetch` (§12.9), checked
+  against the `network:` permissions (the Go SDK's `sdkhttp` package wraps
+  it in an `http.Client`).
+- **Processes**: none.
+- **Memory**: at most 256 MiB.
+- `kubeconfig` is meaningless here: a manifest asking for it is invalid.
+
+A module that imports anything besides WASI preview 1 is refused.
 
 ## 3. Framing
 
@@ -263,7 +279,8 @@ A second `initialize` is answered with `InvalidRequest`.
     "storageMaxValueBytes": 65536,
     "storageMaxTotalBytes": 1048576,
     "timeoutsMs": {"columns/compute": 500, "details/render": 2000}
-  }
+  },
+  "settings": {"refresh": "30s"}
 }
 ```
 
@@ -277,6 +294,12 @@ A second `initialize` is answered with `InvalidRequest`.
   decoration.
 - `limits`: §14. `timeoutsMs` overrides the default deadline of hooks
   (§7.3); hooks absent from it use the defaults of §16.
+- `settings`: the JSON object the user wrote for this plugin in
+  `config.yaml` (`plugins.settings.<name>`), absent when there is none. The
+  host passes it on unchecked: the plugin documents it, validates it, and
+  reports a mistake as the error of its hooks. The host restarts the plugin
+  when the settings change. They are configuration, not consent: a URL or a
+  kind named there still needs its permission.
 
 <!-- result: initialize -->
 ```json
@@ -292,7 +315,8 @@ A second `initialize` is answered with `InvalidRequest`.
 
 `capabilities` lists the contribution IDs the plugin actually serves, per
 contribution type (`columns`, `actions`, `detailTabs`, `rules`,
-`findingsProviders`, `commands`, `views`, `statusSegments`), and
+`findingsProviders`, `problemDetectors`, `commands`, `views`,
+`statusSegments`), and
 `contextChanged: true` if it wants `context/changed` notifications. The
 host uses the **intersection** of the manifest and the capabilities:
 declared but not served contributions are hidden (and logged); served but
@@ -323,6 +347,35 @@ The host stops (shutdown/exit) a plugin that has received no hook call for
 **10 minutes** and holds no watch, and starts it again on next need. A
 plugin MUST NOT rely on staying in memory: persistent state belongs in
 `storage/*`.
+
+### 6.5 Activation
+
+A manifest may declare `activation.kinds`: the kinds the plugin is about,
+such as the custom resources of an operator. In a cluster that serves none
+of them (or where the user cannot list them), the host asks the plugin for
+no column, finding or problem, so it does not start for that cluster. Its
+views, commands, actions and detail tabs stay available: the user opens
+them. Without `activation`, the plugin is asked everywhere.
+
+`activation.onDemand: true` declares that the plugin keeps nothing in memory
+that is long to get again. The host then stops it (`shutdown`) soon after
+each use, instead of keeping it running for its problem detectors, findings
+providers and status segments: about a second after a call made in the
+background (`problems/detect`, `security/findings`, `status/render`), ten
+seconds after `columns/compute`, two minutes after any other, and ten after
+`action/preview`, whose confirmation may take time. It never does so while a
+request is in flight in either direction, less than a second after a message,
+or while a watch is open. What it answers in the background is refreshed
+every 2 minutes at most, and such plugins are asked one after the other.
+
+A plugin that remembers things can set it too: it keeps them with
+`storage/set`, or holds a watch for as long as it must stay.
+
+```yaml
+activation:
+  kinds: [clusters.postgresql.cnpg.io]
+  onDemand: true
+```
 
 ## 7. Concurrency, cancellation and timeouts
 
@@ -441,9 +494,12 @@ The full grammar is the regular expression `PermissionPattern` of
 | `k8s:write:<kind>`      | `k8s/apply`, `k8s/patch`, `k8s/delete` of that kind; **implies** `k8s:read:<kind>` | high |
 | `k8s:write:*`           | the same for every kind                               | dangerous  |
 | `k8s:exec`              | `k8s/exec` in any pod                                 | dangerous  |
-| `k8s:secrets`           | unmasked Secret values (never implied, needs `k8s:read:secrets` too) | dangerous |
-| `network:<url-prefix>`  | `ui/openURL` of URLs under the prefix                 | high       |
-| `fs:read:<path>`        | T3: read access to the path                           | medium     |
+| `k8s:logs`              | `k8s/logs` of any container                           | high       |
+| `k8s:proxy:<pods\|services>:<port>` | `k8s/proxy` to that port of any pod, or of any service | high |
+| `k8s:secrets:type=<type>` | unmasked values of the Secrets of that type only (needs `k8s:read:secrets` too) | high (`Opaque`, `kubernetes.io/*`: dangerous) |
+| `k8s:secrets`           | unmasked values of every Secret (never implied, needs `k8s:read:secrets` too) | dangerous |
+| `network:<url-prefix>`  | `net/fetch` and `ui/openURL` of URLs under the prefix | high       |
+| `fs:read:<path>`        | T3: read access to the path                           | medium (`/`, `~`: high; credential directories such as `~/.kube`, `~/.ssh`: dangerous) |
 | `fs:write:<path>`       | T3: write access to the path                          | high (`/`, `~`: dangerous) |
 | `kubeconfig`            | receive `KUBECONFIG` (bypasses fine-grained control)  | dangerous  |
 | `clipboard`             | `clipboard/write`                                     | medium     |
@@ -452,20 +508,27 @@ The full grammar is the regular expression `PermissionPattern` of
 
 - `<kind>` is a kind ID (§1) or `*`. `k8s:read:argoproj.io/applications`
   is **invalid**: write `k8s:read:applications.argoproj.io`.
+- `k8s:proxy` names one kind of target and one port
+  (`k8s:proxy:pods:9187`): the user sees what is read, whatever the pod.
 - `<url-prefix>` is `http://` or `https://`, a lower-case host name, an
   optional port, and an optional path (`network:https://grafana.example.com/d/`).
+- `<type>` is the `type` of the Secret, compared exactly
+  (`k8s:secrets:type=helm.sh/release.v1`). Ask for the type you need rather
+  than for `k8s:secrets`: the user sees which Secrets you can read.
 - `<path>` is absolute or `~`-relative, without `.` or `..` segments.
 - `fs:*` permissions are **declared only** in T2 (shown at consent,
   informational: the process can access files anyway); the T3 runtime
-  enforces them. `network:` permissions gate `ui/openURL` in both tiers;
-  T3 modules have no sockets.
+  enforces them. `network:` permissions gate `net/fetch` and `ui/openURL`
+  in both tiers; they bound a T3 module completely (it has no sockets),
+  while a T2 process can open its own connections.
 
 ### 9.2 Checks
 
 For every host API request, the host:
 
 1. checks the method's permission (§16) against `grantedPermissions`, with
-   the request's **kind** (`k8s/*`) or **URL** (`ui/openURL`) as resource,
+   the request's **kind** (`k8s/*`), **kind and port** (`k8s/proxy`) or
+   **URL** (`ui/openURL`, `net/fetch`) as resource,
    and answers `PermissionDenied` with `data.permission` set to the exact
    missing permission otherwise;
 2. validates the target (known kind and context, else `InvalidTarget`);
@@ -493,7 +556,8 @@ Plugins MUST degrade gracefully when content is absent.
 
 ### 9.4 Secret masking
 
-Unless the plugin holds `k8s:secrets`, in every object Vigie sends —
+Unless the plugin holds `k8s:secrets`, or `k8s:secrets:type=<type>` for
+the Secret's own `type` (absent: `Opaque`), in every object Vigie sends —
 host API results, watch events and hook payloads — whose kind is `secrets`:
 
 - every value of `data` and `stringData` is replaced by the string
@@ -571,6 +635,11 @@ A field has `key`, `value` (one line), optional `health`, `attrs`,
 
 A section's `text` is multi-line, preformatted, displayed in a monospace
 block (no wrapping changes).
+
+`"refreshSeconds": 5` beside `sections` asks the host to render the tab
+again after this delay, as long as it is shown (at most 3600). Use it when
+the content comes from work going on in the background ("verifying…"), or
+from more than the object of the tab; leave it out otherwise.
 
 ### 10.3 Previews, results, findings
 
@@ -676,6 +745,12 @@ Values of a column for a **batch** of rows of the column's kind.
   calls for the visible rows first.
 - Deadline 500 ms: this hook is on the rendering path. Do the expensive
   work in the background (watches, storage) and answer from memory.
+- `fields` on the column in the manifest (`fields: [metadata.name]`)
+  reduces each `object` to these paths, as in `k8s/list` (§12.1), besides
+  `apiVersion`, `kind`, `metadata.name` and `metadata.namespace`. A column
+  that only needs the name of the row, or its labels, should declare them:
+  encoding 10 000 whole pods for it costs the host more than the plugin's
+  answer.
 
 ### 11.3 `details/render`
 
@@ -704,6 +779,24 @@ Content of a detail tab for one object.
 
 The host calls it again when the object's `resourceVersion` changes while
 the tab is open.
+
+**Tabs of view rows.** A tab declared with `views` is shown for the rows of
+those views (§11.9), in a detail panel beside the view. `view` and `row` are
+then set, `row` being the row as `view/rows` returned it; `object` is the
+object behind the row (its `ref`), without content if the plugin may not
+read it, and with empty members when the row has no `ref`:
+
+```json
+{
+  "tab": "helm.values",
+  "context": "prod-eu",
+  "view": "helm.releases",
+  "row": {"id": "shop/api", "cells": {"name": {"text": "api"}}},
+  "object": {"kind": "", "name": ""}
+}
+```
+
+The host calls it again when the row changes.
 
 ### 11.4 `action/preview` and `action/run`
 
@@ -761,6 +854,29 @@ NOT have side effects; they MAY call the host API with `dryRun: true`.
 
 `message` is shown in a toast, `output` (if any) in an output panel. An
 error result is shown as an error toast.
+
+**Actions on view rows.** An action declared with `views` applies to the
+rows of those views (§11.9), and goes through the same flow. `view` and
+`rows` are then set, `rows` being the selected rows as `view/rows` last
+returned them. `targets` are the objects behind the rows that have a `ref`:
+they may be of several kinds (`kind` is then empty), or none. They are the
+**confirmed targets** of §13: Vigie lists them in the confirmation, and a
+write on any other object is confirmed separately.
+
+```json
+{
+  "action": "helm.rollback",
+  "context": "prod-eu",
+  "kind": "deployments.apps",
+  "view": "helm.releases",
+  "rows": [{"id": "shop/api", "cells": {"name": {"text": "api"}},
+            "ref": {"kind": "deployments.apps", "namespace": "shop", "name": "api"}}],
+  "targets": [{"kind": "deployments.apps", "namespace": "shop", "name": "api", "uid": "d1", "resourceVersion": "5531"}]
+}
+```
+
+If a refresh made a row disappear, or point at another object, between the
+selection and the run, Vigie refuses the action.
 
 ### 11.5 `command/run`
 
@@ -824,6 +940,8 @@ kinds.
   the batch's objects; the host drops others.
 - The host caches findings by `(rule, uid, resourceVersion)` like columns,
   and shows them in the security panel next to Vigie's own rules.
+- `fields` on the rule in the manifest reduces the objects as for columns
+  (§11.2).
 
 ### 11.7 `security/findings`
 
@@ -850,7 +968,45 @@ admission log…). Called when the security panel opens and on refresh.
 `ruleId` defaults to the provider's ID; `namespace` absent means all
 namespaces.
 
-### 11.8 `view/rows`
+### 11.8 `problems/detect`
+
+What is wrong according to the plugin (`contributes.problemDetectors`),
+for the Problems view: failed releases, degraded applications, budgets
+exceeded. Vigie already reports the usual failures of built-in kinds and of
+well-known operators; a detector adds what only the plugin knows.
+
+<!-- params: problems/detect -->
+```json
+{"detector": "helm.failed", "context": "prod-eu", "namespace": "shop"}
+```
+
+<!-- result: problems/detect -->
+```json
+{
+  "problems": [
+    {"severity": "critical",
+     "target": {"kind": "deployments.apps", "namespace": "shop", "name": "api"},
+     "status": "Release failed",
+     "message": "helm upgrade api failed: timed out waiting for the condition",
+     "since": "2026-12-06T10:00:00Z"}
+  ]
+}
+```
+
+- `namespace` absent means the whole cluster. Problems in another namespace
+  are dropped.
+- `target` is an existing object of a kind the cluster serves: Enter opens
+  it. `severity` is `critical` (broken now) or `warning` (degraded, at
+  risk). `status` is a short label, `message` one line.
+- Each object is listed once: if Vigie (or another plugin) already reports
+  it, the more severe problem is kept, Vigie's own at equal severity.
+- The host calls it in the background while something shows problems (the
+  status bar does, all the time), unless the plugin is dormant in the
+  cluster (§6.5), at most every 30 s, and serves the last
+  answer meanwhile, also when a call fails. At most 500 problems are kept
+  per detector.
+
+### 11.9 `view/rows`
 
 Rows of a view (`contributes.views`), a list screen whose columns the
 manifest declares.
@@ -874,9 +1030,12 @@ manifest declares.
 `id` is stable across calls (selection is kept by id). `cells` is keyed by
 the view's declared column IDs; others are ignored. `ref`, if set, makes
 the row navigable (Enter opens the object) and gives it the object's
-actions. The host polls while the view is open (every 2 s, or on demand).
+actions. When the plugin declares actions or detail tabs for the view
+(`views` in the manifest), those apply to the rows instead; Enter still
+opens the object behind the row. The host polls while the view is open
+(every 5 s, or on demand).
 
-### 11.9 `status/render`
+### 11.10 `status/render`
 
 A segment of the status bar (`contributes.statusSegments`).
 
@@ -893,7 +1052,7 @@ A segment of the status bar (`contributes.statusSegments`).
 Called on context or namespace change and every `refreshSeconds` of the
 segment (manifest; default 30 s, 5 s minimum, 0 = only on change).
 
-### 11.10 `context/changed`
+### 11.11 `context/changed`
 
 Notification sent to plugins that reported `contextChanged: true`, after
 the user switched context or namespace.
@@ -940,6 +1099,18 @@ Selectors use Kubernetes syntax. `limit` (≤ 500, default 500) and
 `continue` page through results; a non-empty `continue` in the result
 means more pages. The host MAY answer from its informer cache.
 
+`"metadataOnly": true` returns objects reduced to `apiVersion`, `kind` and
+`metadata` (without the last-applied annotation). Use it when names, labels
+or ages are enough: the content is then not even read from the API server,
+which matters for large objects (a page must fit in one message, §14).
+
+`"fields": ["spec.containers.resources", "status.phase"]` returns objects
+reduced to these paths (at most 32), besides `apiVersion`, `kind`,
+`metadata.name` and `metadata.namespace`. A path goes through lists:
+`spec.containers.name` is the name of every container. Use it to read a
+little of many objects. A host that does not know `fields` returns whole
+objects.
+
 ### 12.2 `k8s/get`
 
 <!-- params: k8s/get -->
@@ -955,6 +1126,11 @@ means more pages. The host MAY answer from its informer cache.
 ```
 
 `NotFound` if the object does not exist.
+
+`"live": true` reads the API server even when Vigie has the object in its
+cache. The cache may be a moment late and leaves out the last-applied
+annotation: use it to compute a write, or to compare an object with what was
+applied.
 
 ### 12.3 `k8s/watch`, `k8s/changed`, `k8s/unwatch`
 
@@ -1031,7 +1207,9 @@ confirmation, audit (§13). All three accept the write options:
 `patchType`: `merge` (RFC 7386), `json` (RFC 6902) or `strategic`
 (Kubernetes strategic merge patch, built-in kinds only). `patch` is the
 patch document as JSON. `resourceVersion`, if set, is a precondition
-(`Conflict` if the object changed).
+(`Conflict` if the object changed). `"subresource": "status"` patches the
+status of the object, which the API server ignores in a patch of the object
+itself.
 
 <!-- params: k8s/apply -->
 ```json
@@ -1130,7 +1308,39 @@ Opens the URL with the system's opener and shows it in a toast. Requires a
 `network:` permission whose prefix covers the URL (§9.2); only `http` and
 `https`. Result `null`.
 
-### 12.9 `clipboard/write`
+### 12.9 `net/fetch`
+
+<!-- params: net/fetch -->
+```json
+{"method": "GET", "url": "https://prometheus.example.com/api/v1/query?query=up",
+ "headers": {"Accept": "application/json"}, "timeoutSeconds": 5}
+```
+
+<!-- result: net/fetch -->
+```json
+{"status": 200, "url": "https://prometheus.example.com/api/v1/query?query=up",
+ "headers": {"Content-Type": ["application/json"]}, "body": "eyJzdGF0dXMiOiJzdWNjZXNzIn0="}
+```
+
+Performs one HTTP request from Vigie, the only network access of a T3
+module. Requires a `network:` permission whose prefix covers the URL
+(§9.2); **each redirect is checked again**, and one that leaves the granted
+prefixes fails with `PermissionDenied`.
+
+- `method` defaults to `GET`. `body` is base64, both ways, at most 2 MiB
+  (`LimitExceeded` beyond).
+- `timeoutSeconds` is at most 30 (the default).
+- Vigie sets `User-Agent: vigie-plugin/<name>`, and refuses headers that
+  change how the request is sent (`Host`, `Connection`, `Proxy-*`…). It
+  uses the user's proxy settings, and never adds credentials or cookies.
+- A host **name** that resolves to a loopback or link-local address is
+  refused with `Blocked` (a name cannot be used to reach local services or a cloud
+  metadata endpoint); write the address, or `localhost`, in the permission
+  to allow it.
+- An HTTP error status is a normal result. A request that cannot be
+  performed answers `Unavailable` or `Timeout`.
+
+### 12.10 `clipboard/write`
 
 <!-- params: clipboard/write -->
 ```json
@@ -1139,7 +1349,7 @@ Opens the URL with the system's opener and shows it in a toast. Requires a
 
 At most 1 MiB. Vigie uses the system clipboard or OSC 52. Result `null`.
 
-### 12.10 `storage/get`, `storage/set`, `storage/delete`
+### 12.11 `storage/get`, `storage/set`, `storage/delete`
 
 A private key-value store per plugin, persisted by Vigie in
 `$XDG_DATA_HOME/vigie/plugins/<name>/state`. No permission needed. Keys
@@ -1171,6 +1381,89 @@ not an error. A value over `limits.storageMaxValueBytes` (64 KiB), or a set
 that would bring the total over `limits.storageMaxTotalBytes` (1 MiB),
 fails with `LimitExceeded`.
 
+### 12.12 `k8s/logs`
+
+The end of the logs of a container, as text (not followed).
+
+<!-- params: k8s/logs -->
+```json
+{"namespace": "falco", "pod": "falco-x2k9d", "container": "falco",
+ "tailLines": 500, "sinceTime": "2026-12-06T10:00:00Z", "timestamps": true}
+```
+
+<!-- result: k8s/logs -->
+```json
+{"text": "2026-12-06T10:00:03.1Z {\"rule\":\"Terminal shell in container\"}\n", "truncated": false}
+```
+
+`container` may be left out when the pod has only one. `tailLines` defaults
+to 500 and is capped at 10000. `sinceTime` has a precision of one second:
+expect to read a few lines twice. `previous` reads the previous run of the
+container. The text is capped at 1 MiB; its beginning is then left out
+(`truncated`).
+
+### 12.13 `k8s/proxy`
+
+An HTTP GET to a port of a pod or a service, through the API server's
+`proxy` subresource, with the user's credentials: the user needs `get` on
+`pods/proxy` or `services/proxy` (`Forbidden` otherwise).
+
+<!-- params: k8s/proxy -->
+```json
+{"kind": "pods", "namespace": "shop", "name": "db-1", "port": 9187,
+ "path": "/metrics", "query": {"name[]": "cnpg_pg_replication_lag"}}
+```
+
+<!-- result: k8s/proxy -->
+```json
+{"status": 200, "contentType": "text/plain; version=0.0.4", "body": "Y25wZ19wZ19yZXBsaWNhdGlvbl9sYWcgMAo="}
+```
+
+`kind` is `pods` or `services`. `https: true` talks TLS to the port; the API
+server does not check the certificate. `path` starts with `/`, without a
+query, escapes or dot segments (`InvalidParams`). `body` is base64, at most
+2 MiB (`LimitExceeded`). Redirects are never followed: they are results, as
+is every status the pod or service answers. An error of the API server
+itself is an error (`Forbidden`, `NotFound`, `Unavailable` when nothing
+listens).
+
+### 12.14 `sigstore/verify`
+
+<!-- params: sigstore/verify -->
+```json
+{"bundle": {"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "verificationMaterial": {}, "dsseEnvelope": {}},
+ "artifactDigest": "sha256:9b2cd3e0f4b1a1d0c7b6e1f7a3d2c4b5e6f708192a3b4c5d6e7f8091a2b3c4d5"}
+```
+
+<!-- result: sigstore/verify -->
+```json
+{"verified": true, "signedAt": "2026-11-03T09:12:44Z",
+ "certificate": {"identity": "https://github.com/acme/api/.github/workflows/release.yaml@refs/tags/v1.4.0",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "sourceRepository": "https://github.com/acme/api", "sourceDigest": "4f1c0e2a9d"}}
+```
+
+Verifies a keyless Sigstore signature in Vigie, with the trusted root it
+uses for plugin signatures (the public instance, kept up to date with TUF,
+or `VIGIE_SIGSTORE_TRUSTED_ROOT`). A plugin need not embed a Sigstore
+library, which would make its module several times larger. No permission
+is needed: it reads nothing of the cluster and sends nothing of the plugin.
+
+- `bundle` is a Sigstore bundle in its JSON form, from v0.1 (the old
+  annotations of cosign fit in one), at most 1 MiB. What it signs is
+  `artifact` (base64, at most 2 MiB) or `artifactDigest`
+  (`sha256:<hex>`), one of them.
+- The policy is the default of `cosign verify`: a certificate from a
+  trusted Fulcio with a certificate transparency timestamp, an entry in a
+  trusted Rekor log, at least one verified timestamp while the
+  certificate was valid. **No identity is checked**: `certificate` says
+  whose signature it is, the plugin decides whether to trust it.
+- A signature that does not verify is a result: `verified` false and
+  `reason`. A bundle signed with a key answers `reason` `"not a keyless
+  signature"`: the plugin checks it with the keys it knows.
+- When Vigie has no trusted root (offline, first run), the call fails with
+  `Unavailable`: that says nothing of the signature.
+
 ## 13. The write flow
 
 Writes by plugins follow the same circuit as Vigie's native actions:
@@ -1198,7 +1491,7 @@ user        host                                      plugin
  │           │◀── k8s/patch {runToken} ─────────────────│  covered: no prompt
  │           │    write, audit (source plugin:<name>)   │
  │           │── {outcome: applied, diff} ─────────────▶│
- │           │◀── k8s/patch other object {runToken} ────│  not covered
+ │           │◀── k8s/patch other object {runToken} ────│  not previewed
  │◀ confirm ─│ shows Vigie's diff of that write         │
  │           │── Rejected / applied ───────────────────▶│
  │           │◀── {message} ────────────────────────────│
@@ -1214,20 +1507,27 @@ user        host                                      plugin
    targets, the plugin's `summary`, and **the diffs computed by Vigie
    during the dry runs**. The plugin's own `diff` is displayed only when
    the preview made no dry run, labelled as provided by the plugin.
+   Secret values are always masked there, whatever the plugin may read;
+   the ones that change are marked `(changed)`.
    Protected contexts require the stronger confirmation (typing the
    context name); `destructive` actions are highlighted. Actions declaring
    neither `writes` nor `destructive` (e.g. open a URL) are not confirmed.
 4. **Run token.** On confirmation the host creates a random, unguessable
-   `runToken` bound to the plugin, the action, the targets and the
-   context, and calls `action/run`. The token expires when `action/run`
+   `runToken` bound to the plugin, the action, the targets, the previewed
+   writes and the context, and calls `action/run`. The token expires when `action/run`
    returns.
 5. **Covered writes.** A write carrying the token is **covered** by the
    user's confirmation — no further prompt — when all of the following
-   hold: the target is one of the confirmed targets, the action declares
-   `writes: true` (a `k8s/delete` additionally needs `destructive: true`),
-   and the plugin holds the permission. Any other write — another object, a
-   delete by a non-destructive action, no or an expired token — is
-   **confirmed separately**, with Vigie's diff of that write.
+   hold: the target is one of the confirmed targets, **or the request is
+   exactly one the preview dry-ran** and whose diff was shown (same method
+   and params, `reason`, `dryRun` and `runToken` aside); the action declares
+   `writes: true` (a `k8s/delete` additionally needs `destructive: true`);
+   and the plugin holds the permission. Any other write — another object,
+   another patch of a previewed object, a delete by a non-destructive
+   action, no or an expired token — is **confirmed separately**, with
+   Vigie's diff of that write. An action writing many objects (a Helm
+   rollback) therefore asks once, provided its preview dry-runs every write
+   and its run repeats them unchanged.
 6. **Audit.** Every applied write (covered or not) is audited like a native
    action, with `source: plugin:<name>`, the action or command ID, the
    `reason`, the target, the diff and the outcome. `unchanged` and
@@ -1266,6 +1566,10 @@ Announced in `initialize.limits`; defaults:
 | `ui/notify` rate              | 1/s, burst 5   | `RateLimited`                                    |
 | watches per plugin            | 16             | `LimitExceeded`                                  |
 | objects per hook batch        | 500            | (host side)                                      |
+| `net/fetch` body (each way), `k8s/proxy` body | 2 MiB | `LimitExceeded`                          |
+| `k8s/logs` text               | 1 MiB, 10000 lines | `truncated`                                  |
+| `sigstore/verify` bundle / artifact | 1 MiB / 2 MiB | `LimitExceeded`                             |
+| memory of a T3 module         | 256 MiB        | allocation fails in the module                   |
 | storage value / total         | 64 KiB / 1 MiB | `LimitExceeded`                                  |
 | stderr                        | 64 KiB/s, 4 KiB lines | dropped / truncated                       |
 | pending notifications         | 1024           | connection closed                                |
@@ -1278,8 +1582,16 @@ Announced in `initialize.limits`; defaults:
   exponential backoff (1 s, 2 s, 4 s… capped at 30 s).
 - After **3 crashes within 5 minutes** the plugin is **disabled for the
   session**; the plugins screen shows why and offers to re-enable it.
-- **Unresponsive plugin**: 5 consecutive hook timeouts → the host kills
-  and restarts it (counted as a crash).
+- **Unresponsive plugin**: 5 consecutive hook timeouts during which the
+  plugin sent nothing, not even a host API call → the host kills and
+  restarts it (counted as a crash).
+- **T3 interruption**: before compiling a module, the host adds a check of
+  a stop flag at every loop header and at the start of the functions that
+  call others (one in 1 000 also yields to the host). A module stuck in a
+  loop is thus stopped when the host kills it, without the cost of checking
+  at every instruction. A module the host cannot rewrite (an instruction it
+  does not know, no exported memory) runs with the runtime's own checks,
+  slower but equally stoppable. The module's behaviour is unchanged.
 - A plugin that exits with `UnsupportedProtocol` or fails `initialize` is
   not restarted.
 - Hook errors and invalid output never break the UI: cells show `?`,
@@ -1297,11 +1609,12 @@ Announced in `initialize.limits`; defaults:
 | both | `$/cancelRequest` | notification | — | — |
 | host → plugin | `columns/compute` | request | — | 500 ms |
 | host → plugin | `details/render` | request | — | 2 s |
-| host → plugin | `action/preview` | request | — | 5 s |
+| host → plugin | `action/preview` | request | — | 20 s |
 | host → plugin | `action/run` | request | — | 60 s + 5 min |
 | host → plugin | `command/run` | request | — | 60 s + 5 min |
 | host → plugin | `security/check` | request | — | 2 s |
 | host → plugin | `security/findings` | request | — | 5 s |
+| host → plugin | `problems/detect` | request | — | 5 s |
 | host → plugin | `view/rows` | request | — | 2 s |
 | host → plugin | `status/render` | request | — | 500 ms |
 | host → plugin | `context/changed` | notification | — | — |
@@ -1314,9 +1627,13 @@ Announced in `initialize.limits`; defaults:
 | plugin → host | `k8s/patch` | request | `k8s:write:<kind>` | 15 s + 5 min |
 | plugin → host | `k8s/delete` | request | `k8s:write:<kind>` | 15 s + 5 min |
 | plugin → host | `k8s/exec` | request | `k8s:exec` | 60 s + 5 min |
+| plugin → host | `k8s/logs` | request | `k8s:logs` | 10 s |
+| plugin → host | `k8s/proxy` | request | `k8s:proxy:<kind>:<port>` | 10 s |
 | plugin → host | `ui/notify` | request | `ui:notify` | 2 s |
 | plugin → host | `ui/confirm` | request | `ui:confirm` | 2 s + 5 min |
 | plugin → host | `ui/openURL` | request | `network:<url>` | 2 s |
+| plugin → host | `net/fetch` | request | `network:<url>` | 30 s |
+| plugin → host | `sigstore/verify` | request | — | 30 s |
 | plugin → host | `clipboard/write` | request | `clipboard` | 2 s |
 | plugin → host | `storage/get` | request | — | 2 s |
 | plugin → host | `storage/set` | request | — | 2 s |

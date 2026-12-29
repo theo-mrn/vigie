@@ -20,12 +20,13 @@ const (
 	segChar       = `[^/\s\x00-\x08\x0b\x0e-\x1f\x7f]`
 	segFirst      = `[^/.\s\x00-\x08\x0b\x0e-\x1f\x7f]`
 	pathSegment   = `(` + segFirst + segChar + `*|\.` + segFirst + segChar + `*|\.\.` + segChar + `+)`
+	secretType    = `[A-Za-z0-9]([A-Za-z0-9._/-]{0,251}[A-Za-z0-9])?` //nolint:gosec // G101: a grammar, not a credential
 	fsPath        = `(~|(~/|/)(` + pathSegment + `(/` + pathSegment + `)*/?)?)`
 
 	// PermissionPattern is the full grammar of a permission string,
 	// anchored. docs/plugin-manifest.schema.json uses the same pattern.
 	PermissionPattern = `^(k8s:(read|write):(\*|` + KindIDPattern + `)` +
-		`|k8s:exec|k8s:secrets` +
+		`|k8s:exec|k8s:logs|k8s:proxy:(pods|services):[1-9][0-9]{0,4}|k8s:secrets(:type=` + secretType + `)?` +
 		`|network:https?://` + dnsLabel + `(\.` + dnsLabel + `)*(:[0-9]{1,5})?(/` + urlPathChars + `*)?` +
 		`|fs:(read|write):` + fsPath +
 		`|kubeconfig|clipboard|ui:notify|ui:confirm)$`
@@ -35,6 +36,10 @@ var (
 	permissionRE = regexp.MustCompile(PermissionPattern)
 	kindIDRE     = regexp.MustCompile(`^` + KindIDPattern + `$`)
 )
+
+const secretTypePrefix = "k8s:secrets:type=" //nolint:gosec // G101: a permission name, not a credential
+
+const proxyPrefix = "k8s:proxy:"
 
 // ValidKindID reports whether s is a syntactically valid kind ID.
 func ValidKindID(s string) bool { return kindIDRE.MatchString(s) }
@@ -48,7 +53,9 @@ const (
 	PermK8sRead                   // k8s:read:<resource>
 	PermK8sWrite                  // k8s:write:<resource> (implies read)
 	PermK8sExec                   // k8s:exec
-	PermK8sSecrets                // k8s:secrets (unmasked Secret values)
+	PermK8sLogs                   // k8s:logs
+	PermK8sProxy                  // k8s:proxy:<pods|services>:<port>
+	PermK8sSecrets                // k8s:secrets[:type=<type>] (unmasked Secret values)
 	PermNetwork                   // network:<url-prefix>
 	PermFSRead                    // fs:read:<path>
 	PermFSWrite                   // fs:write:<path>
@@ -94,12 +101,15 @@ func (r Risk) String() string {
 type Permission struct {
 	// Kind is the family of the permission.
 	Kind PermissionKind
-	// Resource is the kind ID or "*" of k8s:read and k8s:write.
+	// Resource is the kind ID or "*" of k8s:read and k8s:write, and
+	// "<kind>:<port>" for k8s:proxy.
 	Resource string
 	// URL is the URL prefix of network permissions.
 	URL string
 	// Path is the path of fs permissions.
 	Path string
+	// SecretType restricts k8s:secrets to Secrets of that type ("": all).
+	SecretType string
 }
 
 // ParsePermission parses a permission string:
@@ -107,7 +117,10 @@ type Permission struct {
 //	k8s:read:<resource>     resource = "*" or a kind ID ("pods", "deployments.apps")
 //	k8s:write:<resource>    implies k8s:read:<resource>
 //	k8s:exec
+//	k8s:logs                logs of every container
+//	k8s:proxy:<kind>:<port> GET requests to that port of any pod or service (kind = "pods" or "services")
 //	k8s:secrets             unmasked Secret values (never implied)
+//	k8s:secrets:type=<type> the same for Secrets of one type only ("helm.sh/release.v1")
 //	network:<url-prefix>    http(s)://host[:port][/path], lower-case host
 //	fs:read:<path>          absolute or ~-relative, no "." or ".." segment
 //	fs:write:<path>
@@ -124,6 +137,10 @@ func ParsePermission(s string) (Permission, error) {
 	switch {
 	case s == "k8s:exec":
 		return Permission{Kind: PermK8sExec}, nil
+	case s == "k8s:logs":
+		return Permission{Kind: PermK8sLogs}, nil
+	case strings.HasPrefix(s, proxyPrefix):
+		return Permission{Kind: PermK8sProxy, Resource: strings.TrimPrefix(s, proxyPrefix)}, nil
 	case s == "k8s:secrets":
 		return Permission{Kind: PermK8sSecrets}, nil
 	case s == "kubeconfig":
@@ -134,6 +151,8 @@ func ParsePermission(s string) (Permission, error) {
 		return Permission{Kind: PermUINotify}, nil
 	case s == "ui:confirm":
 		return Permission{Kind: PermUIConfirm}, nil
+	case strings.HasPrefix(s, secretTypePrefix):
+		return Permission{Kind: PermK8sSecrets, SecretType: strings.TrimPrefix(s, secretTypePrefix)}, nil
 	case strings.HasPrefix(s, "k8s:read:"):
 		return Permission{Kind: PermK8sRead, Resource: strings.TrimPrefix(s, "k8s:read:")}, nil
 	case strings.HasPrefix(s, "k8s:write:"):
@@ -156,7 +175,14 @@ func (p Permission) String() string {
 		return "k8s:write:" + p.Resource
 	case PermK8sExec:
 		return "k8s:exec"
+	case PermK8sLogs:
+		return "k8s:logs"
+	case PermK8sProxy:
+		return proxyPrefix + p.Resource
 	case PermK8sSecrets:
+		if p.SecretType != "" {
+			return secretTypePrefix + p.SecretType
+		}
 		return "k8s:secrets"
 	case PermNetwork:
 		return "network:" + p.URL
@@ -180,8 +206,15 @@ func (p Permission) String() string {
 // Risk grades the permission for the consent screen.
 func (p Permission) Risk() Risk {
 	switch p.Kind {
-	case PermKubeconfig, PermK8sSecrets, PermK8sExec:
+	case PermKubeconfig, PermK8sExec:
 		return RiskDangerous
+	case PermK8sSecrets:
+		// Opaque and the built-in types (tokens, TLS keys, registry
+		// passwords) are what Secrets are for; other types belong to one tool.
+		if p.SecretType == "" || p.SecretType == "Opaque" || strings.Contains(p.SecretType, "kubernetes.io/") {
+			return RiskDangerous
+		}
+		return RiskHigh
 	case PermK8sWrite:
 		if p.Resource == "*" {
 			return RiskDangerous
@@ -201,9 +234,12 @@ func (p Permission) Risk() Risk {
 			return RiskDangerous
 		}
 		return RiskHigh
-	case PermNetwork:
+	case PermNetwork, PermK8sLogs, PermK8sProxy:
+		// Logs often hold data of users, and a port may serve anything.
 		return RiskHigh
-	case PermFSRead, PermClipboard:
+	case PermFSRead:
+		return readRisk(p.Path)
+	case PermClipboard:
 		return RiskMedium
 	case PermUINotify, PermUIConfirm:
 		return RiskLow
@@ -212,10 +248,30 @@ func (p Permission) Risk() Risk {
 	}
 }
 
+// credentialDirs are the usual homes of credentials, wherever the home
+// directory is.
+var credentialDirs = []string{
+	".kube", ".ssh", ".aws", ".azure", ".gnupg", ".docker", ".config/gcloud", ".config/gh", ".netrc", ".vault-token",
+}
+
+// readRisk grades fs:read: everything is high, and credentials dangerous.
+func readRisk(path string) Risk {
+	rel := strings.Trim(strings.TrimPrefix(path, "~"), "/")
+	if rel == "" {
+		return RiskHigh
+	}
+	for _, dir := range credentialDirs {
+		if strings.Contains("/"+rel+"/", "/"+dir+"/") {
+			return RiskDangerous
+		}
+	}
+	return RiskMedium
+}
+
 // Allows reports whether this single permission authorizes calling method
 // on resource. resource is the kind ID for k8s/list, k8s/get, k8s/watch,
-// k8s/apply, k8s/patch and k8s/delete, the URL for ui/openURL, and ignored
-// otherwise. Methods that need no permission are not "allowed" by any
+// k8s/apply, k8s/patch and k8s/delete, "<kind>:<port>" for k8s/proxy, the
+// URL for ui/openURL and net/fetch, and ignored otherwise. Methods that need no permission are not "allowed" by any
 // single permission; use [PermissionSet.Allows] for the full rule.
 func (p Permission) Allows(method, resource string) bool {
 	switch method {
@@ -225,7 +281,11 @@ func (p Permission) Allows(method, resource string) bool {
 		return p.Kind == PermK8sWrite && p.matchesResource(resource)
 	case MethodK8sExec:
 		return p.Kind == PermK8sExec
-	case MethodUIOpenURL:
+	case MethodK8sLogs:
+		return p.Kind == PermK8sLogs
+	case MethodK8sProxy:
+		return p.Kind == PermK8sProxy && p.Resource == resource
+	case MethodUIOpenURL, MethodNetFetch:
 		return p.Kind == PermNetwork && URLHasPrefix(resource, p.URL)
 	case MethodClipboardWrite:
 		return p.Kind == PermClipboard
@@ -361,14 +421,23 @@ func (s PermissionSet) Check(method, resource string) error {
 // use it to decide whether hook params carry object content.
 func (s PermissionSet) CanRead(kind string) bool { return s.Allows(MethodK8sGet, kind) }
 
-// RevealSecrets reports whether Secret values may be sent unmasked
-// (k8s:secrets granted). Even then the plugin needs k8s:read:secrets (or
-// k8s:read:*) to read Secrets at all.
-func (s PermissionSet) RevealSecrets() bool { return s.Has(PermK8sSecrets) }
+// RevealSecret reports whether the values of Secrets of the given type may
+// be sent unmasked (k8s:secrets, or k8s:secrets:type=<type>, granted). Even
+// then the plugin needs k8s:read:secrets (or k8s:read:*) to read Secrets at
+// all.
+func (s PermissionSet) RevealSecret(secretType string) bool {
+	return slices.ContainsFunc(s.perms, func(p Permission) bool {
+		return p.Kind == PermK8sSecrets && (p.SecretType == "" || p.SecretType == secretType)
+	})
+}
+
+// RevealsSecrets reports whether the values of at least one type of Secret
+// may be sent unmasked.
+func (s PermissionSet) RevealsSecrets() bool { return s.Has(PermK8sSecrets) }
 
 // RequiredPermission returns the permission string a call needs, "" when
 // none: "k8s:read:pods" for k8s/list on pods, "network:<url>" for
-// ui/openURL (any network permission whose prefix covers the URL).
+// ui/openURL and net/fetch (any network permission whose prefix covers the URL).
 func RequiredPermission(method, resource string) string {
 	switch method {
 	case MethodK8sList, MethodK8sGet, MethodK8sWatch:
@@ -377,7 +446,11 @@ func RequiredPermission(method, resource string) string {
 		return "k8s:write:" + resource
 	case MethodK8sExec:
 		return "k8s:exec"
-	case MethodUIOpenURL:
+	case MethodK8sLogs:
+		return "k8s:logs"
+	case MethodK8sProxy:
+		return proxyPrefix + resource
+	case MethodUIOpenURL, MethodNetFetch:
 		return "network:" + resource
 	case MethodClipboardWrite:
 		return "clipboard"

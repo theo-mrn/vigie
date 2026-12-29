@@ -109,10 +109,17 @@ func (c Cell) Validate() error {
 // Details is the content of a detail tab.
 type Details struct {
 	Sections []Section `json:"sections"`
+	// RefreshSeconds, when > 0, asks the host to render the tab again after
+	// this delay while it is open: for work that goes on in the background,
+	// or content that depends on more than the object. At least 1.
+	RefreshSeconds int `json:"refreshSeconds,omitempty"`
 }
 
 // Validate checks every section and field.
 func (d Details) Validate() error {
+	if d.RefreshSeconds < 0 {
+		return fmt.Errorf("negative refreshSeconds")
+	}
 	for i, s := range d.Sections {
 		if err := checkLine("title", s.Title); err != nil {
 			return fmt.Errorf("section %d: %w", i, err)
@@ -300,6 +307,23 @@ func (f Finding) Validate() error {
 		return err
 	}
 	return checkBlock("fix", f.Fix)
+}
+
+// Validate checks a problem: a target with kind and name, a valid
+// severity, a one-line status and message.
+func (p Problem) Validate() error {
+	switch {
+	case !p.Severity.Valid():
+		return fmt.Errorf("invalid severity %q (want warning or critical)", p.Severity)
+	case p.Target.Kind == "" || p.Target.Name == "":
+		return fmt.Errorf("problem without a target kind and name")
+	case p.Status == "":
+		return fmt.Errorf("problem without a status")
+	}
+	if err := checkLine("status", p.Status); err != nil {
+		return err
+	}
+	return checkLine("message", p.Message)
 }
 
 // Validate checks a view row: an ID, valid health and valid cells.

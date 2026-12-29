@@ -121,6 +121,8 @@ type ConnStats struct {
 	OutgoingInFlight int
 	// LastActivity is the time of the last message read or written.
 	LastActivity time.Time
+	// LastReceived is the time of the last message read; zero before it.
+	LastReceived time.Time
 }
 
 // Conn is a bidirectional JSON-RPC 2.0 connection over a framed stream:
@@ -140,6 +142,7 @@ type Conn struct {
 
 	nextID   atomic.Int64
 	lastSeen atomic.Int64 // unix nanos
+	lastRead atomic.Int64 // unix nanos, 0 = never
 
 	mu      sync.Mutex
 	pending map[idKey]chan *Message      // outgoing calls awaiting a response
@@ -226,11 +229,15 @@ func (c *Conn) Err() error {
 func (c *Conn) Stats() ConnStats {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return ConnStats{
+	st := ConnStats{
 		IncomingInFlight: len(c.running),
 		OutgoingInFlight: len(c.pending),
 		LastActivity:     time.Unix(0, c.lastSeen.Load()),
 	}
+	if n := c.lastRead.Load(); n != 0 {
+		st.LastReceived = time.Unix(0, n)
+	}
+	return st
 }
 
 // Close closes the connection and waits for its goroutines, including
@@ -449,6 +456,7 @@ func (c *Conn) readLoop() {
 			return
 		}
 		c.touch()
+		c.lastRead.Store(c.lastSeen.Load())
 		msg, id, derr := DecodeMessage(body)
 		if derr != nil {
 			c.log.Warn("plugin protocol: invalid message", "err", derr)

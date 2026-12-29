@@ -18,6 +18,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"github.com/theo-mrn/vigie/internal/core/cache/cachetest"
 	"github.com/theo-mrn/vigie/internal/core/resource"
 )
 
@@ -75,7 +76,7 @@ func newTestCache(t *testing.T, kube *fake.Clientset, opts Options) *Cache {
 }
 
 func TestOnDemandStartAndTransform(t *testing.T) {
-	kube := fake.NewClientset(pod("a", "p1", nil), pod("b", "p2", nil))
+	kube := cachetest.CopyWatched(fake.NewClientset(pod("a", "p1", nil), pod("b", "p2", nil)))
 	c := newTestCache(t, kube, Options{})
 	if c.Running() != 0 {
 		t.Fatalf("informers started before use: %d", c.Running())
@@ -119,7 +120,7 @@ func TestSecretValuesNeverCached(t *testing.T) {
 		Data:       map[string][]byte{"password": []byte("hunter2"), "user": []byte("admin")},
 		StringData: map[string]string{"token": "abc"},
 	}
-	kube := fake.NewClientset(sec)
+	kube := cachetest.CopyWatched(fake.NewClientset(sec))
 	c := newTestCache(t, kube, Options{})
 	waitFor(t, "sync", func() bool { return c.HasSynced(resource.Secrets, "a") })
 	obj, err := c.Get(resource.Secrets, "a", "s")
@@ -166,7 +167,7 @@ func TestTransformUnstructuredSecret(t *testing.T) {
 
 func TestIdleTTLStopAndRestart(t *testing.T) {
 	clock := newClock()
-	kube := fake.NewClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "a", Name: "cm"}}, pod("a", "p", nil))
+	kube := cachetest.CopyWatched(fake.NewClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "a", Name: "cm"}}, pod("a", "p", nil)))
 	c := newTestCache(t, kube, Options{Now: clock.Now, IdleTTL: time.Minute})
 	waitFor(t, "sync", func() bool { return c.HasSynced(resource.ConfigMaps, "") && c.HasSynced(resource.Pods, "") })
 
@@ -201,7 +202,7 @@ func TestIdleTTLStopAndRestart(t *testing.T) {
 
 func TestSubscriptionSurvivesRestartAndCoalesces(t *testing.T) {
 	clock := newClock()
-	kube := fake.NewClientset()
+	kube := cachetest.CopyWatched(fake.NewClientset())
 	c := newTestCache(t, kube, Options{Now: clock.Now, IdleTTL: time.Minute})
 	ch, unsub := c.Subscribe(resource.ConfigMaps, "a")
 	defer unsub()
@@ -264,7 +265,7 @@ func drain(ch <-chan struct{}) {
 }
 
 func TestForbiddenFallbackToNamespace(t *testing.T) {
-	kube := fake.NewClientset(pod("a", "p1", nil), pod("b", "p2", nil))
+	kube := cachetest.CopyWatched(fake.NewClientset(pod("a", "p1", nil), pod("b", "p2", nil)))
 	kube.PrependReactor("list", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
 		if a.GetNamespace() == "" {
 			return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "", errors.New("no"))
@@ -306,8 +307,8 @@ func TestDynamicInformerForCRD(t *testing.T) {
 		"apiVersion": "vigie.test/v1", "kind": "Widget",
 		"metadata": map[string]any{"name": "w1", "namespace": "a", "managedFields": []any{map[string]any{"manager": "x"}}},
 	}}
-	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "WidgetList"}, w)
-	c := New(fake.NewClientset(), dyn, Options{SweepInterval: -1})
+	dyn := cachetest.CopyWatched(dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{gvr: "WidgetList"}, w))
+	c := New(cachetest.CopyWatched(fake.NewClientset()), dyn, Options{SweepInterval: -1})
 	defer c.Stop()
 	waitFor(t, "sync", func() bool { return c.HasSynced(k, "a") })
 	objs, err := c.List(k, "a")
@@ -321,7 +322,7 @@ func TestDynamicInformerForCRD(t *testing.T) {
 }
 
 func TestStopClosesSubscriptions(t *testing.T) {
-	c := New(fake.NewClientset(), nil, Options{})
+	c := New(cachetest.CopyWatched(fake.NewClientset()), nil, Options{})
 	ch, unsub := c.Subscribe(resource.Pods, "")
 	c.Stop()
 	for range ch {
@@ -337,7 +338,7 @@ func TestStopClosesSubscriptions(t *testing.T) {
 }
 
 func TestCountNeverStartsAnInformer(t *testing.T) {
-	kube := fake.NewClientset(pod("a", "p1", nil), pod("a", "p2", nil), pod("b", "p3", nil))
+	kube := cachetest.CopyWatched(fake.NewClientset(pod("a", "p1", nil), pod("a", "p2", nil), pod("b", "p3", nil)))
 	c := newTestCache(t, kube, Options{})
 	if _, ok := c.Count(resource.Pods, "a"); ok {
 		t.Fatal("count without a running informer")
@@ -357,7 +358,7 @@ func TestCountNeverStartsAnInformer(t *testing.T) {
 }
 
 func TestPeekListAndCachedKinds(t *testing.T) {
-	kube := fake.NewClientset(pod("a", "p1", nil), pod("a", "p2", nil), pod("b", "p3", nil))
+	kube := cachetest.CopyWatched(fake.NewClientset(pod("a", "p1", nil), pod("a", "p2", nil), pod("b", "p3", nil)))
 	c := newTestCache(t, kube, Options{})
 	if objs, ok := c.PeekList(resource.Pods, "a"); ok || len(objs) != 0 {
 		t.Fatal("PeekList before sync must return false")

@@ -14,7 +14,11 @@ func TestParsePermissionValid(t *testing.T) {
 		"k8s:write:applications.argoproj.io":   {Kind: PermK8sWrite, Resource: "applications.argoproj.io"},
 		"k8s:write:*":                          {Kind: PermK8sWrite, Resource: "*"},
 		"k8s:exec":                             {Kind: PermK8sExec},
+		"k8s:logs":                             {Kind: PermK8sLogs},
+		"k8s:proxy:pods:9187":                  {Kind: PermK8sProxy, Resource: "pods:9187"},
 		"k8s:secrets":                          {Kind: PermK8sSecrets},
+		"k8s:secrets:type=helm.sh/release.v1":  {Kind: PermK8sSecrets, SecretType: "helm.sh/release.v1"},
+		"k8s:secrets:type=Opaque":              {Kind: PermK8sSecrets, SecretType: "Opaque"},
 		"network:https://argocd.internal":      {Kind: PermNetwork, URL: "https://argocd.internal"},
 		"network:http://localhost:3000/d/":     {Kind: PermNetwork, URL: "http://localhost:3000/d/"},
 		"network:https://10.0.0.1:8443/api/v1": {Kind: PermNetwork, URL: "https://10.0.0.1:8443/api/v1"},
@@ -46,7 +50,9 @@ func TestParsePermissionInvalid(t *testing.T) {
 	for _, in := range []string{
 		"", "k8s", "k8s:read", "k8s:read:", "k8s:read:Pods", "k8s:read:argoproj.io/applications",
 		"k8s:read:pods.", "k8s:read:.pods", "k8s:read:-pods", "k8s:read:*.apps", "k8s:read:pods,secrets",
-		"k8s:delete:pods", "k8s:exec:pods", "k8s:secrets:x", "K8S:exec", " k8s:exec", "k8s:exec ",
+		"k8s:delete:pods", "k8s:logs:pods", "k8s:proxy", "k8s:proxy:pods", "k8s:proxy:nodes:10250", "k8s:proxy:pods:0", "k8s:proxy:pods:http", "k8s:proxy:*:80",
+		"k8s:exec:pods", "k8s:secrets:x", "k8s:secrets:", "k8s:secrets:type=", "k8s:secrets:type=*", "k8s:secrets:type=a b",
+		"k8s:secrets:type=/a", "k8s:secrets:type=a\nb", "K8S:exec", " k8s:exec", "k8s:exec ",
 		"network:", "network:argocd.internal", "network:ftp://x", "network:https://", "network:https://Argo.internal",
 		"network:https://user@host", "network:https://host?x=1", "network:https://host#f", "network:https://host/a b",
 		"network:https://host:", "network:https://host:123456", "network:https://*.host",
@@ -72,6 +78,16 @@ func TestPermissionAllows(t *testing.T) {
 			allow: []call{{MethodK8sList, "pods"}, {MethodK8sGet, "pods"}, {MethodK8sWatch, "pods"}},
 			deny: []call{{MethodK8sList, "secrets"}, {MethodK8sPatch, "pods"}, {MethodK8sDelete, "pods"},
 				{MethodK8sList, "pods.metrics.k8s.io"}, {MethodK8sList, "*"}, {MethodK8sList, ""}, {MethodK8sExec, ""}},
+		},
+		{
+			perm:  "k8s:proxy:pods:9187",
+			allow: []call{{MethodK8sProxy, "pods:9187"}},
+			deny:  []call{{MethodK8sProxy, "services:9187"}, {MethodK8sProxy, "pods:91"}, {MethodK8sProxy, ""}, {MethodK8sGet, "pods"}, {MethodK8sLogs, ""}},
+		},
+		{
+			perm:  "k8s:logs",
+			allow: []call{{MethodK8sLogs, ""}},
+			deny:  []call{{MethodK8sGet, "pods"}, {MethodK8sExec, ""}},
 		},
 		{
 			perm:  "k8s:read:*",
@@ -101,8 +117,9 @@ func TestPermissionAllows(t *testing.T) {
 		},
 		{
 			perm:  "network:https://argocd.internal",
-			allow: []call{{MethodUIOpenURL, "https://argocd.internal"}, {MethodUIOpenURL, "https://argocd.internal/applications/x"}},
-			deny:  []call{{MethodUIOpenURL, "https://argocd.internal.evil.io/"}, {MethodUIOpenURL, "https://argocd.internalx/"}},
+			allow: []call{{MethodNetFetch, "https://argocd.internal/api"}, {MethodUIOpenURL, "https://argocd.internal"}, {MethodUIOpenURL, "https://argocd.internal/applications/x"}},
+			deny: []call{{MethodNetFetch, "https://argocd.internal.evil.io/"}, {MethodNetFetch, "http://argocd.internal/"},
+				{MethodUIOpenURL, "https://argocd.internal.evil.io/"}, {MethodUIOpenURL, "https://argocd.internalx/"}},
 		},
 		{perm: "fs:read:/tmp", deny: []call{{MethodStorageGet, ""}, {MethodUIOpenURL, "/tmp"}}},
 		{perm: "kubeconfig", deny: []call{{MethodK8sList, "pods"}}},
@@ -125,6 +142,64 @@ func TestPermissionAllows(t *testing.T) {
 	}
 }
 
+func TestRevealSecret(t *testing.T) {
+	cases := []struct {
+		perms  []string
+		reveal []string
+		mask   []string
+		any    bool
+	}{
+		{perms: []string{"k8s:read:secrets"}, mask: []string{"Opaque", ""}},
+		{perms: []string{"k8s:secrets:type=helm.sh/release.v1"}, reveal: []string{"helm.sh/release.v1"},
+			mask: []string{"Opaque", "", "helm.sh/release.v10", "helm.sh/release", "HELM.SH/release.v1", "kubernetes.io/tls"}, any: true},
+		{perms: []string{"k8s:secrets:type=a", "k8s:secrets:type=b"}, reveal: []string{"a", "b"}, mask: []string{"c"}, any: true},
+		{perms: []string{"k8s:secrets"}, reveal: []string{"Opaque", "", "helm.sh/release.v1"}, any: true},
+	}
+	for _, c := range cases {
+		set, err := ParsePermissions(c.perms)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if set.RevealsSecrets() != c.any {
+			t.Errorf("%v: RevealsSecrets = %v", c.perms, !c.any)
+		}
+		for _, typ := range c.reveal {
+			if !set.RevealSecret(typ) {
+				t.Errorf("%v: %q must be revealed", c.perms, typ)
+			}
+		}
+		for _, typ := range c.mask {
+			if set.RevealSecret(typ) {
+				t.Errorf("%v: %q must stay masked", c.perms, typ)
+			}
+		}
+	}
+}
+
+func TestScopedRisks(t *testing.T) {
+	for perm, want := range map[string]Risk{
+		"k8s:secrets":                         RiskDangerous,
+		"k8s:secrets:type=Opaque":             RiskDangerous,
+		"k8s:secrets:type=kubernetes.io/tls":  RiskDangerous,
+		"k8s:secrets:type=helm.sh/release.v1": RiskHigh,
+		"fs:read:/":                           RiskHigh,
+		"fs:read:~":                           RiskHigh,
+		"fs:read:~/.kube":                     RiskDangerous,
+		"fs:read:~/.kube/config":              RiskDangerous,
+		"fs:read:~/.ssh":                      RiskDangerous,
+		"fs:read:~/.config/argo":              RiskMedium,
+		"fs:read:/etc/ssl":                    RiskMedium,
+	} {
+		p, err := ParsePermission(perm)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Risk() != want {
+			t.Errorf("%s: risk %s, want %s", perm, p.Risk(), want)
+		}
+	}
+}
+
 func TestPermissionSet(t *testing.T) {
 	set, err := ParsePermissions([]string{"k8s:read:pods", "ui:notify", "k8s:read:pods", "k8s:read:secrets"})
 	if err != nil {
@@ -141,8 +216,8 @@ func TestPermissionSet(t *testing.T) {
 			t.Fatalf("%s needs no permission", m)
 		}
 	}
-	if !set.CanRead("pods") || set.CanRead("deployments.apps") || set.RevealSecrets() {
-		t.Fatal("CanRead / RevealSecrets")
+	if !set.CanRead("pods") || set.CanRead("deployments.apps") || set.RevealsSecrets() {
+		t.Fatal("CanRead / RevealsSecrets")
 	}
 	err = set.Check(MethodK8sPatch, "pods")
 	var perr *Error
@@ -157,7 +232,7 @@ func TestPermissionSet(t *testing.T) {
 	}
 
 	withSecrets, _ := ParsePermissions([]string{"k8s:secrets"})
-	if !withSecrets.RevealSecrets() || withSecrets.CanRead("secrets") {
+	if !withSecrets.RevealsSecrets() || withSecrets.CanRead("secrets") {
 		t.Fatal("k8s:secrets reveals values but grants no read")
 	}
 
@@ -182,6 +257,7 @@ func asError(err error, target **Error) bool {
 func TestPermissionRisk(t *testing.T) {
 	for in, want := range map[string]Risk{
 		"kubeconfig": RiskDangerous, "k8s:secrets": RiskDangerous, "k8s:exec": RiskDangerous,
+		"k8s:logs": RiskHigh, "k8s:proxy:pods:9187": RiskHigh,
 		"k8s:write:*": RiskDangerous, "k8s:write:pods": RiskHigh, "k8s:read:*": RiskHigh,
 		"k8s:read:secrets": RiskMedium, "k8s:read:pods": RiskLow, "fs:write:~": RiskDangerous,
 		"fs:write:/tmp": RiskHigh, "fs:read:/tmp": RiskMedium, "network:https://x": RiskHigh,
@@ -200,7 +276,7 @@ func TestPermissionRisk(t *testing.T) {
 func TestRequiredPermissionCoversMethodTable(t *testing.T) {
 	for _, m := range Methods() {
 		got := RequiredPermission(m.Name, "<x>")
-		want := strings.NewReplacer("<kind>", "<x>", "<url>", "<x>").Replace(m.Permission)
+		want := strings.NewReplacer("<kind>:<port>", "<x>", "<kind>", "<x>", "<url>", "<x>").Replace(m.Permission)
 		if got != want {
 			t.Errorf("%s: RequiredPermission %q, table %q", m.Name, got, m.Permission)
 		}

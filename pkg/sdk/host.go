@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/theo-mrn/vigie/pkg/sdk/protocol"
 )
@@ -31,7 +32,22 @@ func (h *Host) call(ctx context.Context, method string, params, result any) erro
 	if st == nil {
 		return ErrNotServing
 	}
-	return st.conn.Call(ctx, method, params, result)
+	for {
+		err := st.conn.Call(ctx, method, params, result)
+		var perr *protocol.Error
+		if method == protocol.MethodUINotify || !errors.As(err, &perr) || perr.Code != protocol.CodeRateLimited {
+			return err
+		}
+		// Refused before doing anything: wait and ask again.
+		if perr.Data == nil || perr.Data.RetryAfterMs <= 0 {
+			return err
+		}
+		select {
+		case <-time.After(time.Duration(perr.Data.RetryAfterMs) * time.Millisecond):
+		case <-ctx.Done():
+			return err
+		}
+	}
 }
 
 // ListOptions filters a list.
@@ -43,7 +59,18 @@ type ListOptions struct {
 	// Limit caps the number of objects returned; 0 means no cap (Vigie may
 	// still cap large lists).
 	Limit int
+	// MetadataOnly returns objects with their apiVersion, kind and metadata
+	// only: much cheaper when labels and names are enough.
+	MetadataOnly bool
+	// Fields, if any, reduces the objects to these paths, through lists
+	// ("spec.containers.resources"), besides the name and namespace. Use it
+	// to read a little of many objects.
+	Fields []string
 }
+
+// listPage is how many objects K8sList asks for at once. A WebAssembly
+// plugin has one thread: the other hooks wait while a page is decoded.
+const listPage = 200
 
 // K8sList lists objects of a kind (needs k8s:read:<kind>). Pages are
 // followed until the end or opts.Limit.
@@ -56,9 +83,11 @@ func (h *Host) K8sList(ctx context.Context, kind string, opts ListOptions) ([]Ob
 		params := protocol.K8sListParams{
 			Context: scopeFrom(ctx).kubeContext, Kind: kind, Namespace: opts.Namespace,
 			LabelSelector: opts.LabelSelector, FieldSelector: opts.FieldSelector, Continue: cont,
+			MetadataOnly: opts.MetadataOnly, Fields: opts.Fields,
 		}
+		params.Limit = listPage
 		if opts.Limit > 0 {
-			params.Limit = opts.Limit - len(out)
+			params.Limit = min(listPage, opts.Limit-len(out))
 		}
 		var res protocol.K8sListResult
 		if err := h.call(ctx, protocol.MethodK8sList, params, &res); err != nil {
@@ -75,10 +104,20 @@ func (h *Host) K8sList(ctx context.Context, kind string, opts ListOptions) ([]Ob
 // K8sGet gets one object (needs k8s:read:<kind>). Cluster-scoped objects
 // take an empty namespace.
 func (h *Host) K8sGet(ctx context.Context, kind, namespace, name string) (Object, error) {
+	return h.get(ctx, protocol.K8sGetParams{Kind: kind, Namespace: namespace, Name: name})
+}
+
+// K8sGetLive is K8sGet reading the API server even when Vigie has the
+// object in its cache: use it to compute a write, or to read the
+// last-applied annotation, which the cache leaves out.
+func (h *Host) K8sGetLive(ctx context.Context, kind, namespace, name string) (Object, error) {
+	return h.get(ctx, protocol.K8sGetParams{Kind: kind, Namespace: namespace, Name: name, Live: true})
+}
+
+func (h *Host) get(ctx context.Context, p protocol.K8sGetParams) (Object, error) {
+	p.Context = scopeFrom(ctx).kubeContext
 	var res protocol.K8sGetResult
-	err := h.call(ctx, protocol.MethodK8sGet, protocol.K8sGetParams{
-		Context: scopeFrom(ctx).kubeContext, Kind: kind, Namespace: namespace, Name: name,
-	}, &res)
+	err := h.call(ctx, protocol.MethodK8sGet, p, &res)
 	if err != nil {
 		return Object{}, err
 	}
@@ -123,6 +162,15 @@ type Patch struct {
 	Type protocol.PatchType
 	// Data is the patch document, marshaled to JSON.
 	Data any
+	// Subresource is "" or protocol.SubresourceStatus (see [Patch.OnStatus]).
+	Subresource string
+}
+
+// OnStatus returns the patch applied to the status subresource: that is
+// where a controller's status changes go. Only status changes are kept.
+func (p Patch) OnStatus() Patch {
+	p.Subresource = protocol.SubresourceStatus
+	return p
 }
 
 // MergePatch returns an RFC 7386 JSON merge patch.
@@ -154,7 +202,7 @@ func (h *Host) K8sPatch(ctx context.Context, kind, namespace, name string, patch
 	var res protocol.WriteResult
 	err = h.call(ctx, protocol.MethodK8sPatch, protocol.K8sPatchParams{
 		Context: scopeFrom(ctx).kubeContext, Kind: kind, Namespace: namespace, Name: name,
-		PatchType: patch.Type, Patch: data, WriteOptions: opts.wire(ctx),
+		PatchType: patch.Type, Patch: data, Subresource: patch.Subresource, WriteOptions: opts.wire(ctx),
 	}, &res)
 	if err != nil {
 		return WriteResult{}, err
@@ -240,6 +288,65 @@ func (h *Host) K8sExec(ctx context.Context, req ExecRequest) (ExecResult, error)
 	return res, err
 }
 
+// LogsRequest asks for the end of the logs of a container.
+type LogsRequest struct {
+	Namespace string
+	Pod       string
+	// Container may be left out when the pod has only one.
+	Container string
+	// TailLines defaults to [protocol.DefaultLogsLines], at most
+	// [protocol.MaxLogsLines].
+	TailLines int
+	// Since leaves out older lines.
+	Since time.Time
+	// Previous reads the previous run of the container.
+	Previous bool
+	// Timestamps starts each line with its RFC 3339 time.
+	Timestamps bool
+}
+
+// LogsResult is the answer to a [LogsRequest].
+type LogsResult = protocol.K8sLogsResult
+
+// K8sLogs reads the end of the logs of a container (needs k8s:logs).
+func (h *Host) K8sLogs(ctx context.Context, req LogsRequest) (LogsResult, error) {
+	var res LogsResult
+	err := h.call(ctx, protocol.MethodK8sLogs, protocol.K8sLogsParams{
+		Context: scopeFrom(ctx).kubeContext, Namespace: req.Namespace, Pod: req.Pod, Container: req.Container,
+		TailLines: req.TailLines, SinceTime: req.Since, Previous: req.Previous, Timestamps: req.Timestamps,
+	}, &res)
+	return res, err
+}
+
+// ProxyRequest is a GET request to a port of a pod or a service.
+type ProxyRequest struct {
+	// Kind is "pods" or "services".
+	Kind      string
+	Namespace string
+	Name      string
+	Port      int
+	// HTTPS talks TLS to the port.
+	HTTPS bool
+	// Path starts with "/"; parameters go in Query.
+	Path  string
+	Query map[string]string
+}
+
+// ProxyResponse is the answer to a [ProxyRequest].
+type ProxyResponse = protocol.K8sProxyResult
+
+// K8sProxy makes a GET request to a pod or a service through the API server
+// (needs k8s:proxy:<kind>:<port>, and the user's right to proxy). Any HTTP
+// status is a response, not an error.
+func (h *Host) K8sProxy(ctx context.Context, req ProxyRequest) (ProxyResponse, error) {
+	var res ProxyResponse
+	err := h.call(ctx, protocol.MethodK8sProxy, protocol.K8sProxyParams{
+		Context: scopeFrom(ctx).kubeContext, Kind: req.Kind, Namespace: req.Namespace, Name: req.Name,
+		Port: req.Port, HTTPS: req.HTTPS, Path: req.Path, Query: req.Query,
+	}, &res)
+	return res, err
+}
+
 // NotifyLevel is the level of a notification.
 type NotifyLevel string
 
@@ -278,6 +385,57 @@ func (h *Host) Confirm(ctx context.Context, req ConfirmRequest) (bool, error) {
 // permission covering it).
 func (h *Host) OpenURL(ctx context.Context, url string) error {
 	return h.call(ctx, protocol.MethodUIOpenURL, protocol.UIOpenURLParams{URL: url}, nil)
+}
+
+// FetchRequest is an HTTP request made by Vigie on behalf of the plugin.
+type FetchRequest struct {
+	// Method defaults to "GET".
+	Method  string
+	URL     string
+	Headers map[string]string
+	// Body is at most [protocol.MaxFetchBodyBytes].
+	Body []byte
+	// TimeoutSeconds bounds the request (default and maximum 30).
+	TimeoutSeconds int
+}
+
+// FetchResponse is the answer to a [FetchRequest].
+type FetchResponse = protocol.NetFetchResult
+
+// Fetch makes an HTTP request (needs a network:<prefix> permission covering
+// the URL and every redirect). It is how WebAssembly plugins reach the
+// network: they have no sockets. Any HTTP status is a response, not an
+// error. [github.com/theo-mrn/vigie/pkg/sdk/sdkhttp] wraps it in an
+// *http.Client.
+func (h *Host) Fetch(ctx context.Context, req FetchRequest) (FetchResponse, error) {
+	var res FetchResponse
+	err := h.call(ctx, protocol.MethodNetFetch, protocol.NetFetchParams{
+		Method: req.Method, URL: req.URL, Headers: req.Headers, Body: req.Body, TimeoutSeconds: req.TimeoutSeconds,
+	}, &res)
+	return res, err
+}
+
+// SigstoreVerifyRequest is a Sigstore bundle and what it signs: Artifact,
+// or its ArtifactDigest ("sha256:<hex>").
+type SigstoreVerifyRequest = protocol.SigstoreVerifyParams
+
+// SigstoreVerifyResult says whether a bundle verifies, and who signed it.
+type SigstoreVerifyResult = protocol.SigstoreVerifyResult
+
+// SigstoreVerify verifies a keyless Sigstore signature as cosign does by
+// default (a certificate from a trusted Fulcio, logged in a certificate
+// transparency log, a signature logged in Rekor while the certificate was
+// valid), with Vigie's trusted root of the Sigstore public instance. It
+// checks no identity: the result says whose signature it is, the plugin
+// decides whether to trust it. No permission is needed. A signature that
+// does not verify is a result, not an error.
+//
+// Vigie runs it natively: a plugin need not embed a Sigstore library,
+// which would make its WebAssembly module several times larger.
+func (h *Host) SigstoreVerify(ctx context.Context, req SigstoreVerifyRequest) (SigstoreVerifyResult, error) {
+	var res SigstoreVerifyResult
+	err := h.call(ctx, protocol.MethodSigstoreVerify, req, &res)
+	return res, err
 }
 
 // ClipboardWrite writes text to the clipboard (needs clipboard).

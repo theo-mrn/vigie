@@ -3,7 +3,9 @@ package protocol
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 )
@@ -275,14 +277,19 @@ func DecodeMessage(data []byte) (*Message, ID, error) {
 		}
 		return nil, ID{}, NewError(CodeInvalidRequest, "batch requests are not supported")
 	}
-	if !json.Valid(trimmed) {
-		return nil, ID{}, NewError(CodeParseError, "invalid JSON")
-	}
+	// Messages can be large: do not go through them once more than needed.
 	var w wireMessage
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&w); err != nil {
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, ID{}, NewError(CodeParseError, "invalid JSON")
+		}
 		return nil, ID{}, NewError(CodeInvalidRequest, "invalid message: "+err.Error())
+	}
+	if rest := trimmed[dec.InputOffset():]; len(bytes.TrimLeft(rest, " \t\r\n")) > 0 {
+		return nil, ID{}, NewError(CodeParseError, "invalid JSON")
 	}
 	var id ID
 	if w.ID.present {

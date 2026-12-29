@@ -200,12 +200,16 @@ func CodeOf(err error) Code {
 func IsCode(err error, code Code) bool { return CodeOf(err) == code }
 
 // ToError converts any error into an *Error suitable for a response:
-// *Error values pass through, context errors become [CodeCancelled] or
+// *Error values pass through, errors wrapping one keep its code and data
+// with the whole text as message ("web: Forbidden: …"), context errors become [CodeCancelled] or
 // [CodeTimeout], anything else becomes [CodeInternalError] with the error
 // text as message.
 func ToError(err error) *Error {
 	var e *Error
 	if errors.As(err, &e) {
+		if text := err.Error(); text != e.Error() {
+			return &Error{Code: e.Code, Message: text, Data: e.Data}
+		}
 		return e
 	}
 	switch code := CodeOf(err); code {

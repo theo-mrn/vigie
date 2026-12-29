@@ -52,10 +52,25 @@ type Manifest struct {
 	// Vigie is the constraint on compatible Vigie versions; empty means any.
 	Vigie string `json:"vigie,omitempty"`
 	// Protocol is the plugin protocol version the plugin speaks.
-	Protocol    int         `json:"protocol"`
-	Runtime     Runtime     `json:"runtime"`
-	Permissions []string    `json:"permissions,omitempty"`
+	Protocol    int      `json:"protocol"`
+	Runtime     Runtime  `json:"runtime"`
+	Permissions []string `json:"permissions,omitempty"`
+	// Activation limits the clusters the plugin works in; zero: all.
+	Activation  Activation  `json:"activation,omitzero"`
 	Contributes Contributes `json:"contributes,omitzero"`
+}
+
+// Activation says when a plugin is needed in a cluster.
+type Activation struct {
+	// Kinds: in a cluster that serves none of them, Vigie asks the plugin
+	// for no column, finding or problem, so it does not start for that
+	// cluster. Empty: every cluster.
+	Kinds []string `json:"kinds,omitempty"`
+	// OnDemand: the plugin keeps nothing in memory that is long to get
+	// again (it may store it, or hold a watch to stay), so Vigie stops it
+	// soon after each use rather than keeping it for its problem detectors,
+	// findings providers and status segments.
+	OnDemand bool `json:"onDemand,omitempty"`
 }
 
 // Runtime describes how Vigie runs the plugin.
@@ -80,6 +95,7 @@ type Contributes struct {
 	DetailTabs        []DetailTab        `json:"detailTabs,omitempty"`
 	Rules             []Rule             `json:"rules,omitempty"`
 	FindingsProviders []FindingsProvider `json:"findingsProviders,omitempty"`
+	ProblemDetectors  []ProblemDetector  `json:"problemDetectors,omitempty"`
 	Commands          []Command          `json:"commands,omitempty"`
 	Views             []View             `json:"views,omitempty"`
 	StatusSegments    []StatusSegment    `json:"statusSegments,omitempty"`
@@ -95,13 +111,20 @@ type Column struct {
 	Align       string `json:"align,omitempty"`
 	Wide        bool   `json:"wide,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Fields are the paths of the objects the hook reads, see
+	// [protocol.K8sListParams]: the others are not sent. Empty: the whole
+	// objects.
+	Fields []string `json:"fields,omitempty"`
 }
 
-// Action is an operation on objects.
+// Action is an operation on objects, or on rows of the plugin's views.
 type Action struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Kinds       []string `json:"kinds"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Kinds are the kinds the action applies to; Views the IDs of the
+	// plugin's views whose rows it applies to. At least one is set.
+	Kinds       []string `json:"kinds,omitempty"`
+	Views       []string `json:"views,omitempty"`
 	Key         string   `json:"key,omitempty"`
 	Destructive bool     `json:"destructive,omitempty"`
 	Writes      bool     `json:"writes,omitempty"`
@@ -123,11 +146,14 @@ type Param struct {
 	Required bool     `json:"required,omitempty"`
 }
 
-// DetailTab is a tab of the detail panel.
+// DetailTab is a tab of the detail panel, for objects or for rows of the
+// plugin's views.
 type DetailTab struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Kinds       []string `json:"kinds"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Kinds and Views are as for [Action].
+	Kinds       []string `json:"kinds,omitempty"`
+	Views       []string `json:"views,omitempty"`
 	Description string   `json:"description,omitempty"`
 }
 
@@ -138,10 +164,19 @@ type Rule struct {
 	Severity    string   `json:"severity"`
 	Kinds       []string `json:"kinds"`
 	Description string   `json:"description,omitempty"`
+	Fields      []string `json:"fields,omitempty"` // see [Column]
 }
 
 // FindingsProvider is a source of findings.
 type FindingsProvider struct {
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	Kinds       []string `json:"kinds,omitempty"`
+	Description string   `json:"description,omitempty"`
+}
+
+// ProblemDetector adds problems to the Problems view.
+type ProblemDetector struct {
 	ID          string   `json:"id"`
 	Title       string   `json:"title"`
 	Kinds       []string `json:"kinds,omitempty"`
@@ -297,6 +332,7 @@ func (m *Manifest) semanticProblems() []Problem {
 	dups("detailTabs", ids(c.DetailTabs, func(x DetailTab) string { return x.ID }))
 	dups("rules", ids(c.Rules, func(x Rule) string { return x.ID }))
 	dups("findingsProviders", ids(c.FindingsProviders, func(x FindingsProvider) string { return x.ID }))
+	dups("problemDetectors", ids(c.ProblemDetectors, func(x ProblemDetector) string { return x.ID }))
 	dups("commands", ids(c.Commands, func(x Command) string { return x.ID }))
 	dups("views", ids(c.Views, func(x View) string { return x.ID }))
 	dups("statusSegments", ids(c.StatusSegments, func(x StatusSegment) string { return x.ID }))
@@ -314,6 +350,20 @@ func (m *Manifest) semanticProblems() []Problem {
 			}
 		}
 	}
+	views := ids(c.Views, func(x View) string { return x.ID })
+	ownViews := func(section string, i int, vs []string) {
+		for j, v := range vs {
+			if !slices.Contains(views, v) {
+				add(fmt.Sprintf("contributes.%s[%d].views[%d]", section, i, j), "view %q is not declared in contributes.views", v)
+			}
+		}
+	}
+	for i, a := range c.Actions {
+		ownViews("actions", i, a.Views)
+	}
+	for i, t := range c.DetailTabs {
+		ownViews("detailTabs", i, t.Views)
+	}
 	for i, v := range c.Views {
 		seen := map[string]bool{}
 		for j, col := range v.Columns {
@@ -324,11 +374,18 @@ func (m *Manifest) semanticProblems() []Problem {
 		}
 	}
 	if m.Runtime.Type == RuntimeCommand {
-		if len(c.Columns)+len(c.DetailTabs)+len(c.Rules)+len(c.FindingsProviders)+len(c.Commands)+len(c.Views)+len(c.StatusSegments) > 0 {
+		if len(c.Columns)+len(c.DetailTabs)+len(c.Rules)+len(c.FindingsProviders)+len(c.ProblemDetectors)+len(c.Commands)+len(c.Views)+len(c.StatusSegments) > 0 {
 			add("contributes", "a command runtime can only contribute actions")
 		}
 	} else if len(m.Runtime.Args) > 0 || m.Runtime.Mode != "" {
 		add("runtime", "args and mode only apply to a command runtime")
+	}
+	if m.Runtime.Type == RuntimeWASM {
+		for i, p := range m.Permissions {
+			if p == "kubeconfig" {
+				add(fmt.Sprintf("permissions[%d]", i), "a wasm plugin has no access to the kubeconfig: use the k8s permissions")
+			}
+		}
 	}
 	return ps
 }
@@ -433,6 +490,7 @@ func (m *Manifest) Capabilities() Capabilities {
 		DetailTabs:        ids(c.DetailTabs, func(x DetailTab) string { return x.ID }),
 		Rules:             ids(c.Rules, func(x Rule) string { return x.ID }),
 		FindingsProviders: ids(c.FindingsProviders, func(x FindingsProvider) string { return x.ID }),
+		ProblemDetectors:  ids(c.ProblemDetectors, func(x ProblemDetector) string { return x.ID }),
 		Commands:          ids(c.Commands, func(x Command) string { return x.ID }),
 		Views:             ids(c.Views, func(x View) string { return x.ID }),
 		StatusSegments:    ids(c.StatusSegments, func(x StatusSegment) string { return x.ID }),
@@ -443,7 +501,7 @@ func (m *Manifest) Capabilities() Capabilities {
 type Capabilities protocol.Capabilities
 
 func (c Capabilities) empty() bool {
-	return len(c.Columns)+len(c.Actions)+len(c.DetailTabs)+len(c.Rules)+len(c.FindingsProviders)+
+	return len(c.Columns)+len(c.Actions)+len(c.DetailTabs)+len(c.Rules)+len(c.FindingsProviders)+len(c.ProblemDetectors)+
 		len(c.Commands)+len(c.Views)+len(c.StatusSegments) == 0
 }
 
@@ -470,6 +528,7 @@ func (c Capabilities) Intersect(reported protocol.Capabilities) (effective proto
 		DetailTabs:        inter("detailTabs", c.DetailTabs, reported.DetailTabs),
 		Rules:             inter("rules", c.Rules, reported.Rules),
 		FindingsProviders: inter("findingsProviders", c.FindingsProviders, reported.FindingsProviders),
+		ProblemDetectors:  inter("problemDetectors", c.ProblemDetectors, reported.ProblemDetectors),
 		Commands:          inter("commands", c.Commands, reported.Commands),
 		Views:             inter("views", c.Views, reported.Views),
 		StatusSegments:    inter("statusSegments", c.StatusSegments, reported.StatusSegments),

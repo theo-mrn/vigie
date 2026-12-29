@@ -47,7 +47,7 @@ jobs:
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
           # Lint the tagged test files too (integration, e2e).
-          args: --build-tags=integration,e2e
+          args: --build-tags=integration,e2e ./... ./pkg/sdk/...
 
   test:
     name: test (${{ matrix.os }})
@@ -65,9 +65,9 @@ jobs:
         with:
           go-version-file: go.mod
       - name: go vet
-        run: go vet ./...
+        run: go vet ./... ./pkg/sdk/...
       - name: go test -race
-        run: go test -race -count=1 ./...
+        run: go test -race -count=1 ./... ./pkg/sdk/...
       - name: build
         run: go build -trimpath -o ${{ runner.temp }}/vigie${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/vigie
       - name: smoke test
@@ -90,7 +90,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION} ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION} ./... ./pkg/sdk/...
 
   release-snapshot:
     name: release snapshot (cross-build, packages, SBOM)

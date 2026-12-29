@@ -56,6 +56,8 @@ const (
 	MethodSecurityCheck = "security/check"
 	// MethodSecurityFindings asks a findings provider for its findings.
 	MethodSecurityFindings = "security/findings"
+	// MethodProblemsDetect asks a problem detector for the current problems.
+	MethodProblemsDetect = "problems/detect"
 	// MethodViewRows returns the rows of a plugin view.
 	MethodViewRows = "view/rows"
 	// MethodStatusRender renders a status bar segment.
@@ -85,12 +87,22 @@ const (
 	MethodK8sDelete = "k8s/delete"
 	// MethodK8sExec runs a non-interactive command in a container.
 	MethodK8sExec = "k8s/exec"
+	// MethodK8sLogs reads the end of the logs of a container.
+	MethodK8sLogs = "k8s/logs"
+	// MethodK8sProxy makes a GET request to a pod or a service through the
+	// API server.
+	MethodK8sProxy = "k8s/proxy"
 	// MethodUINotify shows a toast.
 	MethodUINotify = "ui/notify"
 	// MethodUIConfirm asks the user a yes/no question.
 	MethodUIConfirm = "ui/confirm"
 	// MethodUIOpenURL opens a URL in the user's browser.
 	MethodUIOpenURL = "ui/openURL"
+	// MethodNetFetch makes an HTTP request on behalf of the plugin.
+	MethodNetFetch = "net/fetch"
+	// MethodSigstoreVerify verifies a Sigstore signature with the host's
+	// trusted root.
+	MethodSigstoreVerify = "sigstore/verify"
 	// MethodClipboardWrite writes text to the clipboard.
 	MethodClipboardWrite = "clipboard/write"
 	// MethodStorageGet reads a value of the plugin's private storage.
@@ -171,11 +183,12 @@ var methodTable = []MethodInfo{
 	// Hooks.
 	{Name: MethodColumnsCompute, Direction: HostToPlugin, Timeout: 500 * time.Millisecond, Contribution: "columns"},
 	{Name: MethodDetailsRender, Direction: HostToPlugin, Timeout: 2 * time.Second, Contribution: "detailTabs"},
-	{Name: MethodActionPreview, Direction: HostToPlugin, Timeout: 5 * time.Second, Contribution: "actions"},
+	{Name: MethodActionPreview, Direction: HostToPlugin, Timeout: 20 * time.Second, Contribution: "actions"},
 	{Name: MethodActionRun, Direction: HostToPlugin, Timeout: 60 * time.Second, UserWait: UserDecisionTimeout, Contribution: "actions"},
 	{Name: MethodCommandRun, Direction: HostToPlugin, Timeout: 60 * time.Second, UserWait: UserDecisionTimeout, Contribution: "commands"},
 	{Name: MethodSecurityCheck, Direction: HostToPlugin, Timeout: 2 * time.Second, Contribution: "rules"},
 	{Name: MethodSecurityFindings, Direction: HostToPlugin, Timeout: 5 * time.Second, Contribution: "findingsProviders"},
+	{Name: MethodProblemsDetect, Direction: HostToPlugin, Timeout: 5 * time.Second, Contribution: "problemDetectors"},
 	{Name: MethodViewRows, Direction: HostToPlugin, Timeout: 2 * time.Second, Contribution: "views"},
 	{Name: MethodStatusRender, Direction: HostToPlugin, Timeout: 500 * time.Millisecond, Contribution: "statusSegments"},
 	{Name: MethodContextChanged, Direction: HostToPlugin, Notification: true},
@@ -190,9 +203,13 @@ var methodTable = []MethodInfo{
 	{Name: MethodK8sPatch, Direction: PluginToHost, Permission: "k8s:write:<kind>", Timeout: 15 * time.Second, UserWait: UserDecisionTimeout},
 	{Name: MethodK8sDelete, Direction: PluginToHost, Permission: "k8s:write:<kind>", Timeout: 15 * time.Second, UserWait: UserDecisionTimeout},
 	{Name: MethodK8sExec, Direction: PluginToHost, Permission: "k8s:exec", Timeout: 60 * time.Second, UserWait: UserDecisionTimeout},
+	{Name: MethodK8sLogs, Direction: PluginToHost, Permission: "k8s:logs", Timeout: 10 * time.Second},
+	{Name: MethodK8sProxy, Direction: PluginToHost, Permission: "k8s:proxy:<kind>:<port>", Timeout: 10 * time.Second},
 	{Name: MethodUINotify, Direction: PluginToHost, Permission: "ui:notify", Timeout: 2 * time.Second},
 	{Name: MethodUIConfirm, Direction: PluginToHost, Permission: "ui:confirm", Timeout: 2 * time.Second, UserWait: UserDecisionTimeout},
 	{Name: MethodUIOpenURL, Direction: PluginToHost, Permission: "network:<url>", Timeout: 2 * time.Second},
+	{Name: MethodNetFetch, Direction: PluginToHost, Permission: "network:<url>", Timeout: 30 * time.Second},
+	{Name: MethodSigstoreVerify, Direction: PluginToHost, Timeout: 30 * time.Second},
 	{Name: MethodClipboardWrite, Direction: PluginToHost, Permission: "clipboard", Timeout: 2 * time.Second},
 	{Name: MethodStorageGet, Direction: PluginToHost, Timeout: 2 * time.Second},
 	{Name: MethodStorageSet, Direction: PluginToHost, Timeout: 2 * time.Second},

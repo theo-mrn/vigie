@@ -132,6 +132,8 @@ func (h *Host) serve(ctx context.Context, req *protocol.Request) (any, error) {
 		return h.write(req)
 	case protocol.MethodK8sExec:
 		return h.exec(req)
+	case protocol.MethodK8sLogs, protocol.MethodK8sProxy:
+		return nil, protocol.Errorf(protocol.CodeUnavailable, "sdktest: %s is not scripted: use Handle", req.Method)
 	case protocol.MethodUINotify:
 		var p protocol.UINotifyParams
 		if err := req.DecodeParams(&p); err != nil {
@@ -162,6 +164,10 @@ func (h *Host) serve(ctx context.Context, req *protocol.Request) (any, error) {
 		h.urls = append(h.urls, resource)
 		h.mu.Unlock()
 		return nil, nil
+	case protocol.MethodNetFetch:
+		return h.fetch(ctx, req)
+	case protocol.MethodSigstoreVerify:
+		return h.sigstoreVerify(ctx, req)
 	case protocol.MethodClipboardWrite:
 		var p protocol.ClipboardWriteParams
 		if err := req.DecodeParams(&p); err != nil {
@@ -192,8 +198,16 @@ func resourceOf(req *protocol.Request) (string, error) {
 			return "", protocol.Errorf(protocol.CodeInvalidTarget, "invalid kind ID %q", p.Kind)
 		}
 		return p.Kind, nil
-	case protocol.MethodUIOpenURL:
-		var p protocol.UIOpenURLParams
+	case protocol.MethodK8sProxy:
+		var p protocol.K8sProxyParams
+		if err := req.DecodeParams(&p); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s:%d", p.Kind, p.Port), nil
+	case protocol.MethodUIOpenURL, protocol.MethodNetFetch:
+		var p struct {
+			URL string `json:"url"`
+		}
 		if err := req.DecodeParams(&p); err != nil {
 			return "", err
 		}
@@ -211,7 +225,7 @@ func (h *Host) checkContext(c string) error {
 }
 
 func (h *Host) prepared(s stored) (protocol.Object, error) {
-	raw, err := protocol.PrepareObject(s.raw(), s.ref.Kind, h.perms.RevealSecrets())
+	raw, err := protocol.PrepareObject(s.raw(), s.ref.Kind, h.perms.RevealSecret)
 	if err != nil {
 		return protocol.Object{}, err
 	}
@@ -257,6 +271,20 @@ func (h *Host) list(req *protocol.Request) (any, error) {
 		o, err := h.prepared(all[i])
 		if err != nil {
 			return nil, err
+		}
+		if p.MetadataOnly && len(o.Raw) > 0 {
+			if o.Raw, err = protocol.MetadataOnly(o.Raw); err != nil {
+				return nil, err
+			}
+		}
+		if len(p.Fields) > 0 && len(o.Raw) > 0 {
+			content, err := decodeContent(o.Raw)
+			if err != nil {
+				return nil, err
+			}
+			if o.Raw, err = json.Marshal(protocol.SelectFields(content, p.Fields)); err != nil {
+				return nil, err
+			}
 		}
 		res.Items = append(res.Items, o)
 	}
@@ -419,6 +447,10 @@ func (h *Host) write(req *protocol.Request) (any, error) {
 				return nil, protocol.NewError(protocol.CodeInvalidParams, "merge patch must be an object")
 			}
 			after = m
+			if p.Subresource == protocol.SubresourceStatus { // like the API server: the rest is ignored
+				after = deepCopy(before.content)
+				after["status"] = m["status"]
+			}
 		case protocol.PatchJSON:
 			return nil, protocol.NewError(protocol.CodeInvalidParams, "sdktest does not apply JSON patches: use a merge patch or Handle")
 		default:
@@ -477,7 +509,7 @@ func (h *Host) write(req *protocol.Request) (any, error) {
 		beforeContent = before.content
 		target.UID = before.ref.UID
 	}
-	reveal := h.perms.RevealSecrets()
+	reveal := h.perms.RevealSecret
 	d := diff(kind, beforeContent, after, reveal)
 
 	if !isDelete && existed && sameContent(beforeContent, after) {
@@ -487,7 +519,15 @@ func (h *Host) write(req *protocol.Request) (any, error) {
 		}
 		return protocol.WriteResult{Outcome: protocol.OutcomeUnchanged, Object: &o}, nil
 	}
+	fingerprint, err := protocol.WriteFingerprint(req.Method, req.Params)
+	if err != nil {
+		return nil, protocol.NewError(protocol.CodeInvalidParams, err.Error())
+	}
 	if opts.DryRun {
+		if h.previewing != nil {
+			h.previewing.fingerprints = append(h.previewing.fingerprints, fingerprint)
+			h.previewing.diffs = append(h.previewing.diffs, "# "+target.String()+"\n"+d)
+		}
 		res := protocol.WriteResult{Outcome: protocol.OutcomeDryRun, Diff: d}
 		if after != nil {
 			raw, _ := json.Marshal(after)
@@ -502,7 +542,7 @@ func (h *Host) write(req *protocol.Request) (any, error) {
 
 	covered := false
 	if scope, ok := h.runs[opts.RunToken]; ok && opts.RunToken != "" && scope.writes && (!isDelete || scope.destructive) {
-		covered = slices.ContainsFunc(scope.targets, func(r protocol.Ref) bool {
+		covered = slices.Contains(scope.previewed, fingerprint) || slices.ContainsFunc(scope.targets, func(r protocol.Ref) bool {
 			return r.Kind == kind && r.Namespace == ns && r.Name == name
 		})
 	}
@@ -624,4 +664,23 @@ func (h *Host) storageCall(req *protocol.Request) (any, error) {
 		h.storage[p.Key] = append(json.RawMessage(nil), p.Value...)
 		return nil, nil
 	}
+}
+
+// sigstoreVerify serves "sigstore/verify" with the function of SetSigstore,
+// after the checks of Vigie.
+func (h *Host) sigstoreVerify(ctx context.Context, req *protocol.Request) (any, error) {
+	var p protocol.SigstoreVerifyParams
+	if err := req.DecodeParams(&p); err != nil {
+		return nil, err
+	}
+	if err := protocol.CheckSigstoreVerify(p); err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	verify := h.sigstore
+	h.mu.Unlock()
+	if verify == nil {
+		return nil, protocol.NewError(protocol.CodeUnavailable, "no Sigstore verifier in this test (sdktest.Host.SetSigstore)")
+	}
+	return verify(ctx, p)
 }

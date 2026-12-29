@@ -153,7 +153,7 @@ func WireObject(k resource.Kind, obj runtime.Object, perms protocol.PermissionSe
 	if err != nil {
 		return protocol.Object{}, fmt.Errorf("encode %s: %w", k.ID(), err)
 	}
-	o.Raw, err = protocol.PrepareObject(raw, k.ID(), perms.RevealSecrets())
+	o.Raw, err = protocol.PrepareObject(raw, k.ID(), perms.RevealSecret)
 	if err != nil {
 		return protocol.Object{}, fmt.Errorf("prepare %s: %w", k.ID(), err)
 	}
@@ -173,7 +173,7 @@ func (a *api) wire(k resource.Kind, obj runtime.Object) (protocol.Object, error)
 // by reading), and the cache holds what the plugin may see (the cache
 // strips Secret values: plugins granted k8s:secrets read from the API).
 func (a *api) fromCache(sess *cluster.Session, k resource.Kind, ns string) bool {
-	if k.ID() == protocol.SecretsKind && a.in.perms.RevealSecrets() {
+	if k.ID() == protocol.SecretsKind && a.in.perms.RevealsSecrets() {
 		return false
 	}
 	c := sess.Cache()

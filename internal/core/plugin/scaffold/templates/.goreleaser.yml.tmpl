@@ -1,5 +1,9 @@
 # GoReleaser (v2) — builds the release layout Vigie installs from:
+[[- if .WASM]]
+#   [[.Name]]_<version>_wasm.tar.gz          vigie-plugin.yaml + bin/[[.Name]].wasm
+[[- else]]
 #   [[.Name]]_<version>_<os>_<arch>.tar.gz   vigie-plugin.yaml + bin/[[.Name]]
+[[- end]]
 #   checksums.txt                           sha256 of every archive
 #   checksums.txt.sigstore.json             cosign keyless signature of checksums.txt
 # Vigie verifies that the signature comes from a workflow of this repository
@@ -20,8 +24,13 @@ builds:
     binary: bin/[[.Name]]
     env:
       - CGO_ENABLED=0
+[[- if .WASM]]
+    goos: [wasip1] # one module for every platform; GoReleaser adds .wasm
+    goarch: [wasm]
+[[- else]]
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
+[[- end]]
     flags:
       - -trimpath
     ldflags:
@@ -32,7 +41,7 @@ archives:
   - id: plugin
     ids: [plugin]
     formats: [tar.gz]
-    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    name_template: "{{ .ProjectName }}_{{ .Version }}_[[if .WASM]]wasm[[else]]{{ .Os }}_{{ .Arch }}[[end]]"
     files:
       - vigie-plugin.yaml
       - README.md

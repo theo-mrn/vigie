@@ -804,7 +804,7 @@ func newPluginNewCmd() *cobra.Command {
 			out := cmd.OutOrStdout()
 			sdk := ""
 			if v, err := manifest.ParseVersion(version.Version); err == nil && len(v.Pre) == 0 {
-				sdk = "v" + v.String()
+				sdk = scaffold.SDKVersion
 			}
 			if dir == "" {
 				dir = args[0]

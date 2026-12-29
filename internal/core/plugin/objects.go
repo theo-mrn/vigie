@@ -50,7 +50,7 @@ func fetch(ctx context.Context, sess *cluster.Session, k resource.Kind, ref reso
 	if !k.Namespaced {
 		ns = ""
 	}
-	if c := sess.Cache(); c != nil && (k.ID() != protocol.SecretsKind || !perms.RevealSecrets()) {
+	if c := sess.Cache(); c != nil && (k.ID() != protocol.SecretsKind || !perms.RevealsSecrets()) {
 		if (c.IsRunning(k, "") || (ns != "" && c.IsRunning(k, ns))) && c.Status(k, ns).Synced {
 			if obj, err := c.Get(k, ns, ref.Name); err == nil {
 				return obj, nil

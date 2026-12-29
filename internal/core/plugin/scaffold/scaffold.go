@@ -29,6 +29,13 @@ var templates embed.FS
 // Vigie module, which the SDK requires.
 const GoVersion = "1.26.12"
 
+// SDKModule is the Go module of the SDK, and SDKVersion the version this
+// Vigie is built with (the requirement of its own go.mod).
+const (
+	SDKModule  = "github.com/theo-mrn/vigie/pkg/sdk"
+	SDKVersion = "v0.5.0"
+)
+
 // Options configures Generate.
 type Options struct {
 	// Name is the plugin name (manifest grammar: [a-z0-9-]).
@@ -37,12 +44,14 @@ type Options struct {
 	Dir string
 	// Module is the Go module path (default github.com/your-org/vigie-<name>).
 	Module string
-	// SDKVersion is the required version of github.com/theo-mrn/vigie
-	// ("v0.6.0"); empty leaves the requirement to `go get`.
+	// SDKVersion is the required version of SDKModule ("v0.5.0"); empty
+	// leaves the requirement to `go get`.
 	SDKVersion string
-	// Replace points github.com/theo-mrn/vigie at a local checkout (SDK
+	// Replace is a local Vigie checkout to take the SDK from (SDK
 	// development and tests).
 	Replace string
+	// Runtime is manifest.RuntimeRPC (default) or manifest.RuntimeWASM.
+	Runtime string
 }
 
 var (
@@ -61,6 +70,7 @@ func outputName(p string) string {
 
 type data struct {
 	Name, Module, Homepage, GoVersion, SDKVersion, Replace string
+	WASM                                                   bool
 }
 
 // Generate writes the project and returns the generated paths, relative
@@ -81,12 +91,17 @@ func Generate(o Options) ([]string, error) {
 	if o.SDKVersion != "" && !strings.HasPrefix(o.SDKVersion, "v") {
 		o.SDKVersion = "v" + o.SDKVersion
 	}
+	switch o.Runtime {
+	case "", manifest.RuntimeRPC, manifest.RuntimeWASM:
+	default:
+		return nil, fmt.Errorf("invalid runtime %q: rpc or wasm", o.Runtime)
+	}
 	if entries, err := os.ReadDir(o.Dir); err == nil && len(entries) > 0 {
 		return nil, fmt.Errorf("%s already exists and is not empty", o.Dir)
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	d := data{Name: o.Name, Module: o.Module, GoVersion: GoVersion, SDKVersion: o.SDKVersion, Replace: o.Replace}
+	d := data{Name: o.Name, Module: o.Module, GoVersion: GoVersion, SDKVersion: o.SDKVersion, Replace: o.Replace, WASM: o.Runtime == manifest.RuntimeWASM}
 	if strings.HasPrefix(o.Module, "github.com/") && strings.Count(o.Module, "/") >= 2 {
 		d.Homepage = "https://" + o.Module
 	}

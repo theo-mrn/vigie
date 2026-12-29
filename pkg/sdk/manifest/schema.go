@@ -362,6 +362,9 @@ var (
 	kindsNode = func(desc string, minItems int) node {
 		return array(desc, str("Kind ID, or \"*\" for every kind.", strOpts{pattern: kindOrAny, maxLen: 253}), minItems, 64, true)
 	}
+	// The pattern is the one of protocol.ValidFieldPath.
+	fieldsNode = array("Paths the hook reads in the objects (\"metadata.labels\", \"spec.containers.resources\"): nothing else of them is sent. "+
+		"Absent: whole objects.", str("Field names separated by dots; lists are gone through.", strOpts{pattern: `^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$`, maxLen: 256}), 1, 64, true)
 	keyNode   = str("Default key hint (\"R\", \"ctrl+g\"); the user's keymap may override it. Empty means none.", strOpts{pattern: KeyPattern})
 	alignNode = str("Horizontal alignment.", strOpts{enum: []string{"left", "right"}})
 	widthNode = integer("Minimum width in cells (0: default).", 0, 200)
@@ -379,6 +382,7 @@ func buildSchema() node {
 		prop{"align", alignNode},
 		prop{"wide", boolean("Only shown in wide mode.")},
 		prop{"description", descNode},
+		prop{"fields", fieldsNode},
 	)
 	param := object("An input the action asks for before running.", []string{"name"},
 		prop{"name", str("Parameter name, the key in \"params\".", strOpts{pattern: ParamPattern, maxLen: 64})},
@@ -387,35 +391,47 @@ func buildSchema() node {
 		prop{"choices", array("Valid values: the UI offers a picker.", str("", strOpts{pattern: linePattern, maxLen: 256}), 0, 256, true)},
 		prop{"required", boolean("The value must not be empty.")},
 	)
-	action := object("An action on objects; previewed by \"action/preview\", run by \"action/run\" after the host's confirmation.",
-		[]string{"id", "title", "kinds"},
+	viewsNode := func(desc string) node {
+		return array(desc, str("ID of a view of this manifest.", strOpts{pattern: IDPattern, maxLen: 64}), 1, 16, true)
+	}
+	action := requireOneOf(object("An action on objects, or on rows of the plugin's views; previewed by \"action/preview\", run by \"action/run\" after the host's confirmation.",
+		[]string{"id", "title"},
 		prop{"id", idNode("action")},
 		prop{"title", titleNode(64)},
 		prop{"kinds", kindsNode("Kinds the action applies to.", 1)},
+		prop{"views", viewsNode("Views of the plugin whose rows the action applies to.")},
 		prop{"key", keyNode},
 		prop{"destructive", boolean("Deletes or disrupts: stronger confirmation. Implies writes.")},
 		prop{"writes", boolean("Changes the cluster: hidden in read-only mode, confirmed, audited.")},
 		prop{"multi", boolean("Can run on a multi-selection.")},
 		prop{"params", array("Inputs asked before running.", param, 0, 16, false)},
 		prop{"description", descNode},
-	)
-	tab := object("A tab of the detail panel; content from \"details/render\".", []string{"id", "title", "kinds"},
+	), "kinds", "views")
+	tab := requireOneOf(object("A tab of the detail panel; content from \"details/render\".", []string{"id", "title"},
 		prop{"id", idNode("tab")},
 		prop{"title", titleNode(32)},
 		prop{"kinds", kindsNode("Kinds the tab is shown for.", 1)},
+		prop{"views", viewsNode("Views of the plugin whose rows the tab is shown for.")},
 		prop{"description", descNode},
-	)
+	), "kinds", "views")
 	rule := object("A security rule evaluated on batches of objects by \"security/check\".", []string{"id", "title", "severity", "kinds"},
 		prop{"id", idNode("rule")},
 		prop{"title", titleNode(128)},
 		prop{"severity", str("Default severity of the rule's findings.", strOpts{enum: []string{"info", "low", "medium", "high", "critical"}})},
 		prop{"kinds", kindsNode("Kinds the rule checks.", 1)},
 		prop{"description", descNode},
+		prop{"fields", fieldsNode},
 	)
 	provider := object("A source of findings (\"security/findings\"): external scanner, runtime alerts…", []string{"id", "title"},
 		prop{"id", idNode("provider")},
 		prop{"title", titleNode(128)},
 		prop{"kinds", kindsNode("Kinds the provider reports on (informational).", 0)},
+		prop{"description", descNode},
+	)
+	detector := object("A source of problems (\"problems/detect\") for the Problems view.", []string{"id", "title"},
+		prop{"id", idNode("detector")},
+		prop{"title", titleNode(128)},
+		prop{"kinds", kindsNode("Kinds the detector reports on (informational).", 0)},
 		prop{"description", descNode},
 	)
 	command := object("A palette command, run by \"command/run\".", []string{"id", "title"},
@@ -462,6 +478,7 @@ func buildSchema() node {
 		prop{"detailTabs", array("", tab, 0, 64, false)},
 		prop{"rules", array("", rule, 0, 256, false)},
 		prop{"findingsProviders", array("", provider, 0, 16, false)},
+		prop{"problemDetectors", array("", detector, 0, 16, false)},
 		prop{"commands", array("", command, 0, 64, false)},
 		prop{"views", array("", view, 0, 16, false)},
 		prop{"statusSegments", array("", segment, 0, 8, false)},
@@ -483,6 +500,12 @@ func buildSchema() node {
 		prop{"permissions", array("Requested permissions; the user grants them at install time.",
 			str("Permission string (docs/plugin-protocol.md, Permissions).", strOpts{pattern: protocol.PermissionPattern, maxLen: 512}),
 			0, 128, true)},
+		prop{"activation", object("When the plugin is needed in a cluster. Absent: in every cluster.", nil,
+			prop{"kinds", kindsNode("In a cluster that serves none of these kinds, Vigie asks the plugin for no column, "+
+				"finding or problem, so the plugin does not start for it; its views, commands, actions and tabs stay available.", 1)},
+			prop{"onDemand", boolean("The plugin keeps nothing in memory that is long to get again: Vigie stops it soon after " +
+				"each use, and refreshes its problems, findings and status segments every 2 minutes at most.")},
+		)},
 		prop{"contributes", contributes},
 	)
 	root.schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
@@ -490,8 +513,8 @@ func buildSchema() node {
 	root.schema["title"] = "Vigie plugin manifest"
 	root.schema["$comment"] = "Generated from pkg/sdk/manifest (go test ./pkg/sdk/manifest -update). " +
 		"Optional strings: empty is equivalent to absent. Parse also performs semantic checks the schema " +
-		"cannot express (unique contribution IDs and parameter names, defaults among choices, command " +
-		"runtimes contributing actions only)."
+		"cannot express (unique contribution IDs and parameter names, defaults among choices, views declared in the " +
+		"manifest, command runtimes contributing actions only, no kubeconfig for wasm)."
 	return root
 }
 

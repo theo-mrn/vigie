@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -186,6 +187,15 @@ func (s *session) handle(ctx context.Context, req *protocol.Request) (any, error
 	return s.dispatch(ctx, req)
 }
 
+func (s *session) settings() json.RawMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.init == nil {
+		return nil
+	}
+	return s.init.Settings
+}
+
 func (s *session) initialize(req *protocol.Request) (any, error) {
 	var params protocol.InitializeParams
 	if err := req.DecodeParams(&params); err != nil {
@@ -284,11 +294,26 @@ func (s *session) dispatch(ctx context.Context, req *protocol.Request) (any, err
 		if err := req.DecodeParams(&params); err != nil {
 			return nil, err
 		}
-		fn, ok := p.tabs[params.Tab]
-		if !ok {
-			return nil, notFound("detail tab", params.Tab)
+		hctx := p.newContext(ctx, req.Method, params.Context, "")
+		var d Details
+		var err error
+		if params.Row != nil {
+			fn, ok := p.rowTabs[params.Tab]
+			if !ok {
+				return nil, notFound("row tab", params.Tab)
+			}
+			row := ViewRow{View: params.View, Row: *params.Row}
+			if params.Object.Name != "" {
+				row.Object = FromWire(params.Object)
+			}
+			d, err = fn(hctx, row)
+		} else {
+			fn, ok := p.tabs[params.Tab]
+			if !ok {
+				return nil, notFound("detail tab", params.Tab)
+			}
+			d, err = fn(hctx, FromWire(params.Object))
 		}
-		d, err := fn(p.newContext(ctx, req.Method, params.Context, ""), FromWire(params.Object))
 		if err != nil {
 			return nil, err
 		}
@@ -350,6 +375,29 @@ func (s *session) dispatch(ctx context.Context, req *protocol.Request) (any, err
 		}
 		return findingsResult("findings provider", "", fs)
 
+	case protocol.MethodProblemsDetect:
+		var params protocol.ProblemsDetectParams
+		if err := req.DecodeParams(&params); err != nil {
+			return nil, err
+		}
+		fn, ok := p.detectors[params.Detector]
+		if !ok {
+			return nil, notFound("problem detector", params.Detector)
+		}
+		ps, err := fn(p.newContext(ctx, req.Method, params.Context, ""), ProblemsRequest{Namespace: params.Namespace})
+		if err != nil {
+			return nil, err
+		}
+		if ps == nil {
+			ps = []Problem{}
+		}
+		for i, pb := range ps {
+			if err := pb.Validate(); err != nil {
+				return nil, invalidOutput("problem detector %q, problem %d: %v", params.Detector, i, err)
+			}
+		}
+		return protocol.ProblemsDetectResult{Problems: ps}, nil
+
 	case protocol.MethodViewRows:
 		var params protocol.ViewRowsParams
 		if err := req.DecodeParams(&params); err != nil {
@@ -407,7 +455,10 @@ func (s *session) action(ctx context.Context, req *protocol.Request) (any, error
 	if !ok {
 		return nil, notFound("action", params.Action)
 	}
-	t := Target{Kind: params.Kind, Objects: fromWireList(params.Targets), Params: params.Params}
+	t := Target{
+		Kind: params.Kind, Objects: fromWireList(params.Targets), Params: params.Params,
+		View: params.View, Rows: params.Rows,
+	}
 	if t.Params == nil {
 		t.Params = map[string]string{}
 	}
@@ -435,6 +486,13 @@ func (s *session) action(ctx context.Context, req *protocol.Request) (any, error
 }
 
 func defaultSummary(action string, t Target) string {
+	switch len(t.Rows) {
+	case 0:
+	case 1:
+		return fmt.Sprintf("%s on %s", action, t.Rows[0].ID)
+	default:
+		return fmt.Sprintf("%s on %d rows of %s", action, len(t.Rows), t.View)
+	}
 	if len(t.Objects) == 1 {
 		return fmt.Sprintf("%s on %s", action, t.Objects[0].Ref())
 	}

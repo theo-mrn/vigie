@@ -61,6 +61,8 @@ Et dès maintenant, même avant les plugins RPC (§9.11) :
 - `render/` et `security/posture` : tests table-driven avec des fixtures YAML dans `testdata/`.
 - `cache/`, `action/` : fake clientset (`client-go/kubernetes/fake`).
 - TUI : `teatest` v2 et golden files (`internal/tui/testdata/*.golden`) sur le faux moteur `enginetest`. Pour régénérer après un changement visuel voulu : `go test ./internal/tui/ -update`, puis relisez le diff des goldens.
+- Le SDK (`pkg/sdk`) est un module Go à part : `./...` ne le couvre pas, utilisez `make test` ou `go test ./... ./pkg/sdk/...`. Après un changement du SDK, il faut un nouveau tag `pkg/sdk/vX.Y.Z` avant la prochaine release ([ADR 0013](docs/adr/0013-plugins-v2.md)).
+- Un fichier de test ne doit pas se terminer par `_wasm_test.go`, `_windows_test.go`, etc. : Go l'ignore en silence sur les autres plateformes.
 - Intégration (`-tags integration`) : le moteur réel contre le cluster kind seedé.
 - Bout en bout (`test/e2e`, `-tags e2e`) : le moteur réel **et** le modèle TUI réel pilotés au clavier par teatest, contre kind. Scénarios : démarrage → navigation → logs en direct → suppression confirmée (vérifiée par l'API et dans l'audit), annulation, lecture seule (globale et par contexte), contexte protégé. Ils lisent le contexte dans `VIGIE_E2E_CONTEXT` (ou `VIG_E2E_CONTEXT`) et sont ignorés sans. `VIGIE_E2E_SNAPSHOTS=<dossier>` enregistre des captures texte de l'écran.
 

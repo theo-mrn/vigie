@@ -12,8 +12,6 @@ coverage.*
 *.pprof
 cpu.pprof
 mem.pprof
-go.work
-go.work.sum
 
 # Local test output (VIGIE_E2E_SNAPSHOTS, VIGIE_PREVIEW_DIR)
 /snapshots/

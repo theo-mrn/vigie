@@ -1,10 +1,34 @@
 {
-  "$comment": "Generated from pkg/sdk/manifest (go test ./pkg/sdk/manifest -update). Optional strings: empty is equivalent to absent. Parse also performs semantic checks the schema cannot express (unique contribution IDs and parameter names, defaults among choices, command runtimes contributing actions only).",
+  "$comment": "Generated from pkg/sdk/manifest (go test ./pkg/sdk/manifest -update). Optional strings: empty is equivalent to absent. Parse also performs semantic checks the schema cannot express (unique contribution IDs and parameter names, defaults among choices, views declared in the manifest, command runtimes contributing actions only, no kubeconfig for wasm).",
   "$id": "https://vigie.dev/schemas/plugin-manifest.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "Manifest of a Vigie plugin (vigie-plugin.yaml).",
   "properties": {
+    "activation": {
+      "additionalProperties": false,
+      "description": "When the plugin is needed in a cluster. Absent: in every cluster.",
+      "properties": {
+        "kinds": {
+          "description": "In a cluster that serves none of these kinds, Vigie asks the plugin for no column, finding or problem, so the plugin does not start for it; its views, commands, actions and tabs stay available.",
+          "items": {
+            "description": "Kind ID, or \"*\" for every kind.",
+            "maxLength": 253,
+            "pattern": "^(\\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "onDemand": {
+          "description": "The plugin keeps nothing in memory that is long to get again: Vigie stops it soon after each use, and refreshes its problems, findings and status segments every 2 minutes at most.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "apiVersion": {
       "const": "vigie.dev/v1",
       "description": "Manifest format version."
@@ -22,7 +46,19 @@
         "actions": {
           "items": {
             "additionalProperties": false,
-            "description": "An action on objects; previewed by \"action/preview\", run by \"action/run\" after the host's confirmation.",
+            "anyOf": [
+              {
+                "required": [
+                  "kinds"
+                ]
+              },
+              {
+                "required": [
+                  "views"
+                ]
+              }
+            ],
+            "description": "An action on objects, or on rows of the plugin's views; previewed by \"action/preview\", run by \"action/run\" after the host's confirmation.",
             "properties": {
               "description": {
                 "description": "Longer description, shown in the help and the palette.",
@@ -117,6 +153,19 @@
                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                 "type": "string"
               },
+              "views": {
+                "description": "Views of the plugin whose rows the action applies to.",
+                "items": {
+                  "description": "ID of a view of this manifest.",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
               "writes": {
                 "description": "Changes the cluster: hidden in read-only mode, confirmed, audited.",
                 "type": "boolean"
@@ -124,8 +173,7 @@
             },
             "required": [
               "id",
-              "title",
-              "kinds"
+              "title"
             ],
             "type": "object"
           },
@@ -150,6 +198,19 @@
                 "maxLength": 1024,
                 "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
                 "type": "string"
+              },
+              "fields": {
+                "description": "Paths the hook reads in the objects (\"metadata.labels\", \"spec.containers.resources\"): nothing else of them is sent. Absent: whole objects.",
+                "items": {
+                  "description": "Field names separated by dots; lists are gone through.",
+                  "maxLength": 256,
+                  "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
               },
               "flex": {
                 "description": "Share of the remaining width (0: fixed width).",
@@ -251,6 +312,18 @@
         "detailTabs": {
           "items": {
             "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": [
+                  "kinds"
+                ]
+              },
+              {
+                "required": [
+                  "views"
+                ]
+              }
+            ],
             "description": "A tab of the detail panel; content from \"details/render\".",
             "properties": {
               "description": {
@@ -284,12 +357,24 @@
                 "minLength": 1,
                 "pattern": "^[^\\x00-\\x1f\\x7f]*$",
                 "type": "string"
+              },
+              "views": {
+                "description": "Views of the plugin whose rows the tab is shown for.",
+                "items": {
+                  "description": "ID of a view of this manifest.",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
               }
             },
             "required": [
               "id",
-              "title",
-              "kinds"
+              "title"
             ],
             "type": "object"
           },
@@ -342,6 +427,52 @@
           "maxItems": 16,
           "type": "array"
         },
+        "problemDetectors": {
+          "items": {
+            "additionalProperties": false,
+            "description": "A source of problems (\"problems/detect\") for the Problems view.",
+            "properties": {
+              "description": {
+                "description": "Longer description, shown in the help and the palette.",
+                "maxLength": 1024,
+                "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
+                "type": "string"
+              },
+              "id": {
+                "description": "Stable, unique ID of the detector (e.g. \"argo.sync\").",
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "kinds": {
+                "description": "Kinds the detector reports on (informational).",
+                "items": {
+                  "description": "Kind ID, or \"*\" for every kind.",
+                  "maxLength": 253,
+                  "pattern": "^(\\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "title": {
+                "description": "Human title, shown in the UI.",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
         "rules": {
           "items": {
             "additionalProperties": false,
@@ -352,6 +483,19 @@
                 "maxLength": 1024,
                 "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f\\x7f]*$",
                 "type": "string"
+              },
+              "fields": {
+                "description": "Paths the hook reads in the objects (\"metadata.labels\", \"spec.containers.resources\"): nothing else of them is sent. Absent: whole objects.",
+                "items": {
+                  "description": "Field names separated by dots; lists are gone through.",
+                  "maxLength": 256,
+                  "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
               },
               "id": {
                 "description": "Stable, unique ID of the rule (e.g. \"argo.sync\").",
@@ -570,7 +714,7 @@
       "items": {
         "description": "Permission string (docs/plugin-protocol.md, Permissions).",
         "maxLength": 512,
-        "pattern": "^(k8s:(read|write):(\\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)|k8s:exec|k8s:secrets|network:https?://[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*)?|fs:(read|write):(~|(~/|/)(([^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.[^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.\\.[^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]+)(/([^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.[^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.\\.[^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]+))*/?)?)|kubeconfig|clipboard|ui:notify|ui:confirm)$",
+        "pattern": "^(k8s:(read|write):(\\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*)|k8s:exec|k8s:logs|k8s:proxy:(pods|services):[1-9][0-9]{0,4}|k8s:secrets(:type=[A-Za-z0-9]([A-Za-z0-9._/-]{0,251}[A-Za-z0-9])?)?|network:https?://[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*(:[0-9]{1,5})?(/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*)?|fs:(read|write):(~|(~/|/)(([^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.[^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.\\.[^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]+)(/([^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.[^/.\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f][^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]*|\\.\\.[^/\\s\\x00-\\x08\\x0b\\x0e-\\x1f\\x7f]+))*/?)?)|kubeconfig|clipboard|ui:notify|ui:confirm)$",
         "type": "string"
       },
       "maxItems": 128,

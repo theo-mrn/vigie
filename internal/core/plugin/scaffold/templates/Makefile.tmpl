@@ -4,7 +4,11 @@ GOLANGCI ?= $(shell command -v golangci-lint 2>/dev/null || echo $(HOME)/go/bin/
 .PHONY: build test lint dev check-version release-snapshot clean
 
 build: ## Build the binary referenced by vigie-plugin.yaml
+[[- if .WASM]]
+	GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o bin/$(NAME).wasm .
+[[- else]]
 	CGO_ENABLED=0 go build -trimpath -o bin/$(NAME) .
+[[- end]]
 
 test: ## Unit tests against the fake host (no cluster needed)
 	go test -race ./...

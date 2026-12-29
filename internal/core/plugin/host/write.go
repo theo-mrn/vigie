@@ -375,7 +375,7 @@ func (a *api) write(ctx context.Context, req *protocol.Request) (any, error) {
 	if err != nil {
 		return nil, MapAPIError(err)
 	}
-	reveal := in.perms.RevealSecrets()
+	reveal := in.perms.RevealSecret
 	var beforeMap, afterMap map[string]any
 	if exists {
 		beforeMap = before.UnstructuredContent()
@@ -572,7 +572,7 @@ func withResourceVersion(patch []byte, rv string) []byte {
 
 // normalized returns the content compared and diffed: Secret values masked
 // unless reveal, without managedFields and server-managed bookkeeping.
-func normalized(kindID string, obj map[string]any, reveal bool) map[string]any {
+func normalized(kindID string, obj map[string]any, reveal func(string) bool) map[string]any {
 	if obj == nil {
 		return nil
 	}
@@ -597,13 +597,13 @@ func normalized(kindID string, obj map[string]any, reveal bool) map[string]any {
 }
 
 func sameObject(a, b map[string]any) bool {
-	return reflect.DeepEqual(normalized("", a, true), normalized("", b, true))
+	return reflect.DeepEqual(normalized("", a, func(string) bool { return true }), normalized("", b, func(string) bool { return true }))
 }
 
 // DiffObjects returns Vigie's unified diff of an object before and after a
 // write (YAML, Secret values masked unless reveal). before or after may be
 // nil (creation, deletion).
-func DiffObjects(kindID, name string, before, after map[string]any, reveal bool) string {
+func DiffObjects(kindID, name string, before, after map[string]any, reveal func(string) bool) string {
 	toYAML := func(m map[string]any) string {
 		if m == nil {
 			return ""

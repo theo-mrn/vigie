@@ -799,3 +799,103 @@ func pipe() (a, b io.ReadWriteCloser) {
 	br, aw := io.Pipe()
 	return duplex{r: ar, w: aw}, duplex{r: br, w: bw}
 }
+
+func TestPreviewedWritesAreCovered(t *testing.T) {
+	p := sdk.New("multi")
+	patch := func(v string) sdk.Patch {
+		return sdk.MergePatch(map[string]any{"metadata": map[string]any{"labels": map[string]any{"v": v}}})
+	}
+	p.Action("m.act", sdk.ActionFuncs{
+		Preview: func(ctx sdk.Context, _ sdk.Target) (sdk.Preview, error) {
+			_, err := ctx.Host().K8sPatch(ctx, "pods", "default", "web", patch("1"), sdk.WriteOptions{DryRun: true})
+			return sdk.Preview{Summary: "label web"}, err
+		},
+		Run: func(ctx sdk.Context, tg sdk.Target) (sdk.Result, error) {
+			_, err := ctx.Host().K8sPatch(ctx, "pods", "default", "web", patch(tg.Params["v"]), sdk.WriteOptions{Reason: "label"})
+			return sdk.Result{}, err
+		},
+	})
+	h := sdktest.New(t, p, sdktest.Options{Permissions: []string{"k8s:write:pods"}})
+	h.AddObjectJSON("pods", `{"metadata":{"name":"web","namespace":"default"}}`)
+	target := []sdk.Object{h.AddObjectJSON("pods", `{"metadata":{"name":"selected","namespace":"default"}}`)}
+	for v, prompted := range map[string]bool{"1": false, "2": true} {
+		if _, err := h.RunAction("m.act", target, map[string]string{"v": v}); err != nil {
+			t.Fatal(err)
+		}
+		w := h.Writes()
+		if last := w[len(w)-1]; last.Prompted != prompted {
+			t.Errorf("write of %q: prompted = %v, want %v", v, last.Prompted, prompted)
+		}
+	}
+	if ps := h.Prompts(); !strings.Contains(ps[0].Diff, "# pods/default/web") {
+		t.Errorf("the confirmation shows the dry-run diffs: %+v", ps[0])
+	}
+}
+
+func TestRateLimitedCallsAreRetried(t *testing.T) {
+	p := sdk.New("busy")
+	p.StatusSegment("b.s", func(ctx sdk.Context) (sdk.Cell, error) {
+		_, err := ctx.Host().K8sList(ctx, "pods", sdk.ListOptions{})
+		return sdk.Cell{Text: "ok"}, err
+	})
+	h := sdktest.New(t, p, sdktest.Options{Permissions: []string{"k8s:read:pods"}})
+	calls := 0
+	h.Handle(protocol.MethodK8sList, func(json.RawMessage) (any, error) {
+		if calls++; calls < 3 {
+			return nil, protocol.NewError(protocol.CodeRateLimited, "slow down").WithData(protocol.ErrorData{RetryAfterMs: 1})
+		}
+		return protocol.K8sListResult{}, nil
+	})
+	if _, err := h.RenderStatus("b.s"); err != nil || calls != 3 {
+		t.Fatalf("calls = %d, err = %v", calls, err)
+	}
+}
+
+func TestSettingsLogsProxy(t *testing.T) {
+	type settings struct {
+		Currency string
+		Price    float64
+	}
+	var got settings
+	var serr error
+	p, m := hostAPIPlugin(func(ctx sdk.Context) (string, error) {
+		got = settings{Currency: "USD", Price: 1}
+		if serr = ctx.Settings(&got); serr != nil {
+			return "", nil
+		}
+		logs, err := ctx.Host().K8sLogs(ctx, sdk.LogsRequest{Namespace: "n", Pod: "p", TailLines: 3})
+		if err != nil {
+			return "", err
+		}
+		res, err := ctx.Host().K8sProxy(ctx, sdk.ProxyRequest{Kind: "pods", Namespace: "n", Name: "p", Port: 9187, Path: "/metrics"})
+		return logs.Text + string(res.Body), err
+	})
+	m.Permissions = append(m.Permissions, "k8s:logs", "k8s:proxy:pods:9187")
+	run := func(s any) string {
+		t.Helper()
+		h := sdktest.New(t, p, sdktest.Options{Manifest: m, Settings: s})
+		h.Handle(protocol.MethodK8sLogs, func(raw json.RawMessage) (any, error) {
+			var p protocol.K8sLogsParams
+			if err := json.Unmarshal(raw, &p); err != nil || p.TailLines != 3 || p.Pod != "p" {
+				t.Errorf("params %+v, %v", p, err)
+			}
+			return protocol.K8sLogsResult{Text: "line\n"}, nil
+		})
+		h.Handle(protocol.MethodK8sProxy, func(json.RawMessage) (any, error) {
+			return protocol.K8sProxyResult{Status: 200, Body: []byte("lag 0")}, nil
+		})
+		res, err := h.RunCommand("run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.Close()
+		return res.Output
+	}
+	if out := run(map[string]any{"currency": "EUR"}); out != "line\nlag 0" || got != (settings{Currency: "EUR", Price: 1}) || serr != nil {
+		t.Errorf("got %q, %+v, %v", out, got, serr)
+	}
+	run(map[string]any{"curency": "EUR"})
+	if serr == nil || !strings.Contains(serr.Error(), "plugins.settings."+m.Name+" in config.yaml") || !strings.Contains(serr.Error(), "curency") {
+		t.Errorf("misspelled setting: %v", serr)
+	}
+}

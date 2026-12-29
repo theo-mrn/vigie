@@ -123,6 +123,7 @@ var specTypes = map[string][2]any{
 	MethodCommandRun:       {&CommandRunParams{}, &RunResult{}},
 	MethodSecurityCheck:    {&SecurityCheckParams{}, &FindingsResult{}},
 	MethodSecurityFindings: {&SecurityFindingsParams{}, &FindingsResult{}},
+	MethodProblemsDetect:   {&ProblemsDetectParams{}, &ProblemsDetectResult{}},
 	MethodViewRows:         {&ViewRowsParams{}, &ViewRowsResult{}},
 	MethodStatusRender:     {&StatusRenderParams{}, &StatusRenderResult{}},
 	MethodContextChanged:   {&ContextChangedParams{}, nil},
@@ -135,9 +136,13 @@ var specTypes = map[string][2]any{
 	MethodK8sPatch:         {&K8sPatchParams{}, &WriteResult{}},
 	MethodK8sDelete:        {&K8sDeleteParams{}, &WriteResult{}},
 	MethodK8sExec:          {&K8sExecParams{}, &K8sExecResult{}},
+	MethodK8sLogs:          {&K8sLogsParams{}, &K8sLogsResult{}},
+	MethodK8sProxy:         {&K8sProxyParams{}, &K8sProxyResult{}},
 	MethodUINotify:         {&UINotifyParams{}, nil},
 	MethodUIConfirm:        {&UIConfirmParams{}, &UIConfirmResult{}},
 	MethodUIOpenURL:        {&UIOpenURLParams{}, nil},
+	MethodNetFetch:         {&NetFetchParams{}, &NetFetchResult{}},
+	MethodSigstoreVerify:   {&SigstoreVerifyParams{}, &SigstoreVerifyResult{}},
 	MethodClipboardWrite:   {&ClipboardWriteParams{}, nil},
 	MethodStorageGet:       {&StorageGetParams{}, &StorageGetResult{}},
 	MethodStorageSet:       {&StorageSetParams{}, nil},
@@ -227,6 +232,12 @@ func checkRendering(t *testing.T, where string, v any) {
 		}
 	case *StatusRenderResult:
 		cells = append(cells, r.Cell)
+	case *ProblemsDetectResult:
+		for _, p := range r.Problems {
+			if err := p.Validate(); err != nil {
+				t.Errorf("%s: %v", where, err)
+			}
+		}
 	case *FindingsResult:
 		for _, f := range r.Findings {
 			if err := f.Validate(); err != nil {
