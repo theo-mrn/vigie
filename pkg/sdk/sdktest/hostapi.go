@@ -272,6 +272,20 @@ func (h *Host) list(req *protocol.Request) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if p.MetadataOnly && len(o.Raw) > 0 {
+			if o.Raw, err = protocol.MetadataOnly(o.Raw); err != nil {
+				return nil, err
+			}
+		}
+		if len(p.Fields) > 0 && len(o.Raw) > 0 {
+			content, err := decodeContent(o.Raw)
+			if err != nil {
+				return nil, err
+			}
+			if o.Raw, err = json.Marshal(protocol.SelectFields(content, p.Fields)); err != nil {
+				return nil, err
+			}
+		}
 		res.Items = append(res.Items, o)
 	}
 	return res, nil
@@ -433,6 +447,10 @@ func (h *Host) write(req *protocol.Request) (any, error) {
 				return nil, protocol.NewError(protocol.CodeInvalidParams, "merge patch must be an object")
 			}
 			after = m
+			if p.Subresource == protocol.SubresourceStatus { // like the API server: the rest is ignored
+				after = deepCopy(before.content)
+				after["status"] = m["status"]
+			}
 		case protocol.PatchJSON:
 			return nil, protocol.NewError(protocol.CodeInvalidParams, "sdktest does not apply JSON patches: use a merge patch or Handle")
 		default:

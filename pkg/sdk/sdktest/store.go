@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -123,13 +125,27 @@ func mergePatch(target, patch any) any {
 	return tm
 }
 
-// matchLabels evaluates an equality-based label selector:
-// "a=b", "a==b", "a!=b", "a", "!a", comma-separated.
+// setRequirement is a set-based requirement: "a in (b,c)", "a notin (b)".
+var setRequirement = regexp.MustCompile(`^\s*(\S+)\s+(in|notin)\s*\(([^()]*)\)\s*(?:,|$)`)
+
+// matchLabels evaluates a label selector: "a=b", "a==b", "a!=b", "a", "!a",
+// "a in (b,c)", "a notin (b,c)", comma-separated.
 func matchLabels(selector string, labels map[string]string) (bool, error) {
 	if strings.TrimSpace(selector) == "" {
 		return true, nil
 	}
-	for req := range strings.SplitSeq(selector, ",") {
+	for rest := selector; rest != ""; {
+		if m := setRequirement.FindStringSubmatch(rest); m != nil {
+			rest = rest[len(m[0]):]
+			got, ok := labels[m[1]]
+			in := ok && slices.ContainsFunc(strings.Split(m[3], ","), func(v string) bool { return strings.TrimSpace(v) == got })
+			if in != (m[2] == "in") {
+				return false, nil
+			}
+			continue
+		}
+		var req string
+		req, rest, _ = strings.Cut(rest, ",")
 		req = strings.TrimSpace(req)
 		switch {
 		case strings.Contains(req, "!="):

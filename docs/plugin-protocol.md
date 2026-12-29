@@ -967,6 +967,18 @@ Selectors use Kubernetes syntax. `limit` (≤ 500, default 500) and
 `continue` page through results; a non-empty `continue` in the result
 means more pages. The host MAY answer from its informer cache.
 
+`"metadataOnly": true` returns objects reduced to `apiVersion`, `kind` and
+`metadata` (without the last-applied annotation). Use it when names, labels
+or ages are enough: the content is then not even read from the API server,
+which matters for large objects (a page must fit in one message, §14).
+
+`"fields": ["spec.containers.resources", "status.phase"]` returns objects
+reduced to these paths (at most 32), besides `apiVersion`, `kind`,
+`metadata.name` and `metadata.namespace`. A path goes through lists:
+`spec.containers.name` is the name of every container. Use it to read a
+little of many objects. A host that does not know `fields` returns whole
+objects.
+
 ### 12.2 `k8s/get`
 
 <!-- params: k8s/get -->
@@ -982,6 +994,11 @@ means more pages. The host MAY answer from its informer cache.
 ```
 
 `NotFound` if the object does not exist.
+
+`"live": true` reads the API server even when Vigie has the object in its
+cache. The cache may be a moment late and leaves out the last-applied
+annotation: use it to compute a write, or to compare an object with what was
+applied.
 
 ### 12.3 `k8s/watch`, `k8s/changed`, `k8s/unwatch`
 
@@ -1058,7 +1075,9 @@ confirmation, audit (§13). All three accept the write options:
 `patchType`: `merge` (RFC 7386), `json` (RFC 6902) or `strategic`
 (Kubernetes strategic merge patch, built-in kinds only). `patch` is the
 patch document as JSON. `resourceVersion`, if set, is a precondition
-(`Conflict` if the object changed).
+(`Conflict` if the object changed). `"subresource": "status"` patches the
+status of the object, which the API server ignores in a patch of the object
+itself.
 
 <!-- params: k8s/apply -->
 ```json
@@ -1424,8 +1443,16 @@ Announced in `initialize.limits`; defaults:
   exponential backoff (1 s, 2 s, 4 s… capped at 30 s).
 - After **3 crashes within 5 minutes** the plugin is **disabled for the
   session**; the plugins screen shows why and offers to re-enable it.
-- **Unresponsive plugin**: 5 consecutive hook timeouts → the host kills
-  and restarts it (counted as a crash).
+- **Unresponsive plugin**: 5 consecutive hook timeouts during which the
+  plugin sent nothing, not even a host API call → the host kills and
+  restarts it (counted as a crash).
+- **T3 interruption**: before compiling a module, the host adds a check of
+  a stop flag at every loop header and at the start of the functions that
+  call others (one in 1 000 also yields to the host). A module stuck in a
+  loop is thus stopped when the host kills it, without the cost of checking
+  at every instruction. A module the host cannot rewrite (an instruction it
+  does not know, no exported memory) runs with the runtime's own checks,
+  slower but equally stoppable. The module's behaviour is unchanged.
 - A plugin that exits with `UnsupportedProtocol` or fails `initialize` is
   not restarted.
 - Hook errors and invalid output never break the UI: cells show `?`,

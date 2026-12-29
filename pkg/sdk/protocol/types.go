@@ -399,7 +399,18 @@ type K8sListParams struct {
 	Limit int `json:"limit,omitempty"`
 	// Continue resumes a previous list.
 	Continue string `json:"continue,omitempty"`
+	// MetadataOnly returns objects with their apiVersion, kind and metadata
+	// only: enough for names, labels, annotations and ages, and much
+	// cheaper for large objects.
+	MetadataOnly bool `json:"metadataOnly,omitempty"`
+	// Fields reduces the objects to these paths ("spec.containers.resources",
+	// "metadata.ownerReferences"), through lists, besides apiVersion, kind
+	// and the name and namespace. At most [MaxListFields].
+	Fields []string `json:"fields,omitempty"`
 }
+
+// MaxListFields bounds [K8sListParams.Fields].
+const MaxListFields = 32
 
 // K8sListResult is the result of "k8s/list".
 type K8sListResult struct {
@@ -415,6 +426,10 @@ type K8sGetParams struct {
 	Kind      string `json:"kind"`
 	Namespace string `json:"namespace,omitempty"`
 	Name      string `json:"name"`
+	// Live reads the API server even when Vigie has the object in its
+	// cache, which may be a moment late and leaves out the last-applied
+	// annotation.
+	Live bool `json:"live,omitempty"`
 }
 
 // K8sGetResult is the result of "k8s/get".
@@ -491,6 +506,10 @@ const (
 	PatchStrategic PatchType = "strategic" // Kubernetes strategic merge patch (built-in kinds only)
 )
 
+// SubresourceStatus patches the status of an object: the API server ignores
+// status changes made on the object itself.
+const SubresourceStatus = "status"
+
 // K8sPatchParams are the params of "k8s/patch".
 type K8sPatchParams struct {
 	Context   string          `json:"context,omitempty"`
@@ -499,6 +518,8 @@ type K8sPatchParams struct {
 	Name      string          `json:"name"`
 	PatchType PatchType       `json:"patchType"`
 	Patch     json.RawMessage `json:"patch"`
+	// Subresource is "" (the object) or [SubresourceStatus].
+	Subresource string `json:"subresource,omitempty"`
 	// ResourceVersion, when set, is a precondition: the write fails with
 	// Conflict if the object changed.
 	ResourceVersion string `json:"resourceVersion,omitempty"`
