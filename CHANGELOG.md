@@ -21,6 +21,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Impersonation** : `--as`, `--as-group` ou la palette, toujours en lecture seule.
 - **Watchdog** : jusqu'à 5 contextes épinglés, surveillés en arrière-plan, avec une alerte quand l'un passe au rouge.
 - **Comparaison de contextes** : `:diff` montre ce qui change entre deux clusters, pour un objet ou tout un namespace.
+- **Colonnes des plugins** : quand un plugin tarde à répondre, la colonne garde sa dernière valeur et Vigie réessaie de lui-même, au lieu de rester sur `?`.
 - **Plugins lents** : une liste de plugin déjà affichée reste à l'écran quand le plugin tarde, avec un avertissement, au lieu d'être remplacée par une erreur. Un plugin proche de sa limite de mémoire en récupère avant de s'arrêter.
 - **Volumes sur le disque du nœud** (`local-path`, `hostPath`) : un disque plein est signalé une fois, pour le nœud, et non plus pour chaque PVC.
 - **Plugins WASM (T3)** : exécutés dans un bac à sable réel (`wazero`), sans disque, réseau ni environnement hors de leurs permissions ; HTTP par l'hôte (`net/fetch`, `sdkhttp`) ; un seul fichier pour tous les systèmes. `vigie plugin new --runtime wasm` en génère un.

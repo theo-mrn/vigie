@@ -104,6 +104,7 @@ type series struct {
 	containers map[string]Usage // latest per-container usage (pods)
 	ver        uint64           // changes with every new sample (>= verFirstSeries)
 	round      uint64           // poll round that last saw the object
+	gone       bool             // forgotten: a row must not use it anymore
 }
 
 // Special metrics cell versions (see metricsDecorator).
@@ -189,10 +190,7 @@ func (ms *metricsState) available(kindID string) bool {
 	ms.mu.Lock()
 	switch ms.disc {
 	case metricsAvailable:
-		ok := ms.podsOK
-		if kindID == resource.Nodes.ID() {
-			ok = ms.nodesOK
-		}
+		ok := ms.servesLocked(kindID)
 		ms.mu.Unlock()
 		return ok
 	case metricsChecking:
@@ -212,6 +210,14 @@ func (ms *metricsState) available(kindID string) bool {
 		ms.mu.Unlock()
 	}
 	return false
+}
+
+// servesLocked reports whether the metrics API was found to serve a kind.
+func (ms *metricsState) servesLocked(kindID string) bool {
+	if kindID == resource.Nodes.ID() {
+		return ms.nodesOK
+	}
+	return ms.podsOK
 }
 
 // discover checks whether the metrics API is served, then wakes the pod and
@@ -296,12 +302,8 @@ func (ms *metricsState) touch(kindID, namespace string) bool {
 	now := ms.e.now()
 	ms.mu.Lock()
 	if !avail && ms.disc == metricsAvailable {
-		// Discovery finished between available() and this lock: it could
-		// not see this activity, so decide here instead of dropping it.
-		avail = ms.podsOK
-		if kindID == resource.Nodes.ID() {
-			avail = ms.nodesOK
-		}
+		// The check ended since: it did not see this activity.
+		avail = ms.servesLocked(kindID)
 	}
 	if !avail && ms.disc != metricsChecking {
 		ms.mu.Unlock()
@@ -481,7 +483,7 @@ func (ms *metricsState) plan(all bool) (targets []pollTarget, keep bool) {
 		ms.nodes = nil
 		for k := range ms.series {
 			if k.node {
-				delete(ms.series, k)
+				ms.dropSeriesLocked(k)
 			}
 		}
 	}
@@ -529,6 +531,14 @@ func (ms *metricsState) dropPodsLocked(ns string) {
 		} else if k.namespace != ns {
 			continue
 		}
+		ms.dropSeriesLocked(k)
+	}
+}
+
+// dropSeriesLocked forgets the samples of an object.
+func (ms *metricsState) dropSeriesLocked(k metricsKey) {
+	if s := ms.series[k]; s != nil {
+		s.gone = true
 		delete(ms.series, k)
 	}
 }
@@ -536,7 +546,9 @@ func (ms *metricsState) dropPodsLocked(ns string) {
 // clearLocked stops the poller state and forgets every sample.
 func (ms *metricsState) clearLocked() {
 	ms.running = false
-	clear(ms.series)
+	for k := range ms.series {
+		ms.dropSeriesLocked(k)
+	}
 	clear(ms.pods)
 	ms.nodes = nil
 }
@@ -693,7 +705,7 @@ func (ms *metricsState) sweepLocked(t pollTarget) bool {
 			continue
 		}
 		if s.round != ms.round {
-			delete(ms.series, k)
+			ms.dropSeriesLocked(k)
 			changed = true
 		}
 	}

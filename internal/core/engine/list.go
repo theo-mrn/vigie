@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
+	"github.com/theo-mrn/vigie/internal/core/plugin"
 	"github.com/theo-mrn/vigie/internal/core/render"
 	"github.com/theo-mrn/vigie/internal/core/resource"
 )
@@ -38,23 +39,34 @@ type rowKey struct {
 // by the table from Row.Created (ColumnAge), so they never go stale.
 type rowCache struct {
 	mu   sync.Mutex
-	rows map[types.UID]cachedRow
+	rows map[types.UID]*cachedRow
+	// plugins names the plugin columns the rows were decorated with.
+	plugins string
 }
 
 type cachedRow struct {
 	rv  string
 	row render.Row
+	// pos is the place of the row in the last sorted list of every object
+	// (-1: none), which is where the next one looks for it.
+	pos int
 	// decorated are the cells of row with the SEC cell inserted, built for
 	// the SEC cell version secVer (see secDecorator).
 	decorated []render.Cell
 	secVer    uint64
 	// full are the cells with the metrics cells inserted too (see
 	// metricsDecorator), built for the SEC version fullSec and the metrics
-	// version metVer; fullOK is false until built.
+	// version metVer of series; fullOK is false until built.
 	full    []render.Cell
 	fullSec uint64
 	metVer  uint64
 	fullOK  bool
+	series  *series
+	// plugged are the cells with those of plug inserted too (see
+	// pluginDecorator), built from the plugBase cells; nil until built.
+	plugged  []render.Cell
+	plugBase []render.Cell
+	plug     plugin.CellRef
 }
 
 func (st *state) rowCache(kindID string, gen uint64) *rowCache {
@@ -68,77 +80,182 @@ func (st *state) rowCache(kindID string, gen uint64) *rowCache {
 				delete(st.rows, k) // renderer changed: drop the stale rows
 			}
 		}
-		rc = &rowCache{rows: map[types.UID]cachedRow{}}
+		rc = &rowCache{rows: map[types.UID]*cachedRow{}}
 		st.rows[key] = rc
 	}
 	return rc
 }
 
-// render returns the rows of objs, from the cache when (UID, RV) is unchanged.
+// render returns the rows of objs, in their order, from the cache when
+// (UID, RV) is unchanged.
 func (rc *rowCache) render(rr render.Renderer, objs []runtime.Object, now time.Time) []render.Row {
-	return rc.renderDecorated(rr, objs, now, nil, nil)
-}
-
-// renderDecorated is render with, for a non-nil dec, the SEC cell inserted
-// and, for a non-nil mdec, the metrics cells. The decorated cells are cached
-// too, by SEC cell and metrics versions, so a warm list allocates no cell.
-func (rc *rowCache) renderDecorated(rr render.Renderer, objs []runtime.Object, now time.Time, dec *secDecorator, mdec *metricsDecorator) []render.Row {
-	rows := make([]render.Row, 0, len(objs))
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
-	if dec != nil {
-		dec.lock()
-		defer dec.unlock()
+	rows := make([]render.Row, 0, len(objs))
+	for _, o := range objs {
+		if m, err := meta.Accessor(o); err == nil {
+			rows = append(rows, rc.rowLocked(rr, o, m, now).row)
+		}
 	}
-	if mdec != nil {
-		mdec.lock()
-		defer mdec.unlock()
+	rc.pruneLocked(rows, len(rows))
+	return rows
+}
+
+// rowLocked returns the cached row of an object, rendered again when the
+// object changed.
+func (rc *rowCache) rowLocked(rr render.Renderer, o runtime.Object, m metav1.Object, now time.Time) *cachedRow {
+	uid, rv := m.GetUID(), m.GetResourceVersion()
+	c := rc.rows[uid]
+	switch {
+	case c != nil && c.rv == rv:
+		return c
+	case c == nil:
+		c = &cachedRow{pos: -1}
+		if uid != "" {
+			rc.rows[uid] = c
+		}
+	}
+	c.rv, c.row = rv, safeRow(rr, o, m, now)
+	c.decorated, c.fullOK, c.plugged = nil, false, nil
+	return c
+}
+
+// pruneLocked forgets every row but rows once those of deleted objects are
+// many, total being the number of objects there are.
+func (rc *rowCache) pruneLocked(rows []render.Row, total int) {
+	if len(rc.rows) <= 2*total+256 {
+		return
+	}
+	keep := make(map[types.UID]*cachedRow, len(rows))
+	for i := range rows {
+		if c, ok := rc.rows[rows[i].UID]; ok {
+			keep[rows[i].UID] = c
+		}
+	}
+	rc.rows = keep
+}
+
+// decorators insert the cells that do not come from the renderer; nil ones
+// insert nothing.
+type decorators struct {
+	sec     *secDecorator
+	metrics *metricsDecorator
+	plugins *pluginDecorator
+}
+
+// list returns the rows of objs sorted by namespace and name, with the cells
+// of the decorators. The decorated cells are cached too, by SEC cell, metrics
+// and plugin cell versions, so a warm list allocates no cell. total is the
+// number of objects there are in the scope of the list, before its filter;
+// all tells that objs are every object of the kind.
+func (rc *rowCache) list(rr render.Renderer, objs []runtime.Object, now time.Time, dec decorators, total int, all bool) []render.Row {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if dec.sec != nil {
+		dec.sec.lock()
+		defer dec.sec.unlock()
+	}
+	if dec.metrics != nil {
+		dec.metrics.lock()
+		defer dec.metrics.unlock()
+	}
+	if dec.plugins != nil {
+		if sig := dec.plugins.signature(); sig != rc.plugins {
+			for _, c := range rc.rows {
+				c.plugged, c.plug = nil, plugin.CellRef{}
+			}
+			rc.plugins = sig
+		}
+		dec.plugins.batch.Lock()
+		defer dec.plugins.batch.Unlock()
+	}
+	// The cache gives the objects in no order. Rows go where they were in
+	// the last list, the others in the places left: most often that is
+	// sorted already.
+	var rows, others []render.Row
+	var placed []bool
+	if all {
+		rows, placed = make([]render.Row, len(objs)), make([]bool, len(objs))
+	} else {
+		others = make([]render.Row, 0, len(objs))
 	}
 	for _, o := range objs {
 		m, err := meta.Accessor(o)
 		if err != nil {
 			continue
 		}
-		uid, rv := m.GetUID(), m.GetResourceVersion()
-		c, hit := rc.rows[uid]
-		hit = hit && uid != "" && c.rv == rv
-		dirty := false
-		if !hit {
-			c = cachedRow{rv: rv, row: safeRow(rr, o, m, now)}
-			dirty = true
-		}
+		c := rc.rowLocked(rr, o, m, now)
 		row := c.row
-		if dec != nil {
-			cell, ver := dec.cellLocked(uid, rv, o)
-			if c.decorated == nil || c.secVer != ver {
-				c.decorated, c.secVer = dec.decorate(c.row.Cells, cell), ver
-				dirty = true
-			}
-			row.Cells = c.decorated
+		row.Cells = c.cells(o, m, dec)
+		if all && c.pos >= 0 && c.pos < len(rows) && !placed[c.pos] {
+			rows[c.pos], placed[c.pos] = row, true
+		} else {
+			others = append(others, row)
 		}
-		if mdec != nil {
-			ver, ser := mdec.versionLocked(m.GetNamespace(), m.GetName())
-			if !c.fullOK || dirty || c.fullSec != c.secVer || c.metVer != ver {
-				c.full, c.fullSec, c.metVer, c.fullOK = mdec.decorate(row.Cells, o, ser, ver), c.secVer, ver, true
-				dirty = true
-			}
-			row.Cells = c.full
-		}
-		if dirty && uid != "" {
-			rc.rows[uid] = c
-		}
-		rows = append(rows, row)
 	}
-	if len(rc.rows) > 2*len(rows)+256 {
-		keep := make(map[types.UID]cachedRow, len(rows))
+	if !all {
+		rows = others
+	} else {
+		n := 0
 		for i := range rows {
-			if c, ok := rc.rows[rows[i].UID]; ok {
-				keep[rows[i].UID] = c
+			if !placed[i] {
+				if len(others) == 0 {
+					continue
+				}
+				rows[i], others = others[0], others[1:]
+			}
+			if n != i {
+				rows[n] = rows[i]
+			}
+			n++
+		}
+		rows = rows[:n]
+	}
+	sorted := rowsSorted(rows)
+	if !sorted {
+		sortRows(rows)
+	}
+	if all && !sorted {
+		for i := range rows {
+			if c := rc.rows[rows[i].UID]; c != nil {
+				c.pos = i
 			}
 		}
-		rc.rows = keep
 	}
+	rc.pruneLocked(rows, total)
 	return rows
+}
+
+// cells returns the cells of the row with those of the decorators, whose
+// locks are held.
+func (c *cachedRow) cells(o runtime.Object, m metav1.Object, dec decorators) []render.Cell {
+	cells := c.row.Cells
+	if d := dec.sec; d != nil {
+		cell, ver := d.cellLocked(m.GetUID(), c.rv, o)
+		if c.decorated == nil || c.secVer != ver {
+			c.decorated, c.secVer, c.fullOK = d.decorate(cells, cell), ver, false
+		}
+		cells = c.decorated
+	}
+	if d := dec.metrics; d != nil {
+		ver, ser := d.versionLocked(m.GetNamespace(), m.GetName(), c.series)
+		if !c.fullOK || c.fullSec != c.secVer || c.metVer != ver {
+			c.full, c.fullSec, c.metVer, c.fullOK = d.decorate(cells, o, ser, ver), c.secVer, ver, true
+		}
+		cells, c.series = c.full, ser
+	}
+	if d := dec.plugins; d != nil {
+		changed := d.batch.Cells(m.GetUID(), c.rv, o, &c.plug)
+		if changed || c.plugged == nil || !sameSlice(c.plugBase, cells) {
+			c.plugged, c.plugBase = d.decorate(cells, c.plug.Cells), cells
+		}
+		cells = c.plugged
+	}
+	return cells
+}
+
+func sameSlice(a, b []render.Cell) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }
 
 // safeRow renders one object, turning a renderer panic into a placeholder
@@ -222,13 +339,24 @@ func nodeNameOf(o runtime.Object) (string, bool) {
 	}
 }
 
+func rowBefore(a, b *render.Row) bool {
+	if a.Namespace != b.Namespace {
+		return a.Namespace < b.Namespace
+	}
+	return a.Name < b.Name
+}
+
 func sortRows(rows []render.Row) {
-	sort.Slice(rows, func(i, j int) bool {
-		if rows[i].Namespace != rows[j].Namespace {
-			return rows[i].Namespace < rows[j].Namespace
+	sort.Slice(rows, func(i, j int) bool { return rowBefore(&rows[i], &rows[j]) })
+}
+
+func rowsSorted(rows []render.Row) bool {
+	for i := 1; i < len(rows); i++ {
+		if rowBefore(&rows[i], &rows[i-1]) {
+			return false
 		}
-		return rows[i].Name < rows[j].Name
-	})
+	}
+	return true
 }
 
 // List returns the rendered rows matching a query, from cache. The first
@@ -255,6 +383,7 @@ func (e *engine) List(q Query) Snapshot {
 	}
 	objs, cst := st.sess.Cache().ListWithStatus(k, q.Namespace)
 	snap.Synced, snap.Forbidden, snap.Err = cst.Synced, cst.Forbidden, cst.Err
+	total := len(objs)
 	if !f.empty() {
 		kept := objs[:0]
 		for _, o := range objs {
@@ -278,14 +407,14 @@ func (e *engine) List(q Query) Snapshot {
 	if pdec != nil {
 		snap.Columns = pdec.columns(snap.Columns)
 	}
-	snap.Rows = st.rowCache(k.ID(), gen).renderDecorated(rr, objs, e.now(), dec, mdec)
+	snap.Rows = st.rowCache(k.ID(), gen).list(rr, objs, e.now(),
+		decorators{sec: dec, metrics: mdec, plugins: pdec}, total, q.Namespace == "" && f.empty())
 	if dec != nil {
 		dec.flush()
 	}
 	if pdec != nil {
-		pdec.apply(snap.Rows, objs)
+		pdec.batch.Flush()
 	}
-	sortRows(snap.Rows)
 	e.maybeRefreshAccess(st, q.Namespace)
 	return snap
 }

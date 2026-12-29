@@ -53,8 +53,6 @@ type pluginsState struct {
 	secMu    sync.Mutex
 	attached map[*secState]bool
 
-	rows sync.Map // plugRowKey → *plugRows
-
 	reservedOnce  sync.Once
 	reservedRules map[string]bool
 }
