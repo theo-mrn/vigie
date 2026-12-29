@@ -564,14 +564,15 @@ security:
 func TestRuleFilesRelativeToConfig(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, []byte("security:\n  ruleFiles: [ \"rules/*.yaml\", \"~/r.yaml\", \"/abs/r.yaml\" ]\n"), 0o600); err != nil {
+	abs := filepath.Join(dir, "elsewhere", "r.yaml") // "/abs" is not absolute on Windows
+	if err := os.WriteFile(path, []byte("security:\n  ruleFiles: [ rules/*.yaml, ~/r.yaml, '"+abs+"' ]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{filepath.Join(dir, "rules/*.yaml"), "~/r.yaml", "/abs/r.yaml"}
+	want := []string{filepath.Join(dir, "rules/*.yaml"), "~/r.yaml", abs}
 	if !slices.Equal(cfg.Security.RuleFiles, want) {
 		t.Fatalf("ruleFiles = %q, want %q", cfg.Security.RuleFiles, want)
 	}
