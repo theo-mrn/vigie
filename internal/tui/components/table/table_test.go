@@ -92,6 +92,16 @@ func TestViewExactSizeAndAgeAtViewTime(t *testing.T) {
 	}
 }
 
+func TestAgeOfARowWithoutDate(t *testing.T) {
+	c := []render.Column{{ID: "name", Title: "NAME", MinWidth: 6}, {ID: "since", Title: "SINCE", MinWidth: 5, Type: render.ColumnAge}}
+	m := newTable(t, 40, 5)
+	r := render.Row{UID: "a", Name: "a", Cells: []render.Cell{{Text: "a"}, {Text: "-"}}}
+	m.SetData(c, []render.Row{r})
+	if out := ansi.Strip(m.View()); strings.Contains(out, "unknown") || !strings.Contains(out, "-") {
+		t.Errorf("row without a date:\n%s", out)
+	}
+}
+
 func TestWideAndNamespaceColumns(t *testing.T) {
 	m := newTable(t, 100, 6)
 	m.SetData(cols(), sample())

@@ -94,7 +94,8 @@ type TabProvider func(env *Env, tg Target) []Tab
 func (r *TabRegistry) RegisterProvider(p TabProvider) { r.providers = append(r.providers, p) }
 
 // For returns the tabs applying to a target: static tabs first, then the
-// providers' tabs.
+// providers' tabs. For a custom resource it is the other way around: Vigie
+// knows nothing of it but its fields, the plugin does.
 func (r *TabRegistry) For(env *Env, tg Target) []Tab {
 	var out []Tab
 	for _, t := range r.tabs {
@@ -102,14 +103,18 @@ func (r *TabRegistry) For(env *Env, tg Target) []Tab {
 			out = append(out, t)
 		}
 	}
+	var contributed []Tab
 	for _, p := range r.providers {
 		for _, t := range p(env, tg) {
 			if t.Applies(tg) {
-				out = append(out, t)
+				contributed = append(contributed, t)
 			}
 		}
 	}
-	return out
+	if tg.Kind.CRD {
+		return append(contributed, out...)
+	}
+	return append(out, contributed...)
 }
 
 // lookup finds a tab by ID among the static tabs and the target's tabs.

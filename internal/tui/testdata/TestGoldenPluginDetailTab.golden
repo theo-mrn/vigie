@@ -1,5 +1,5 @@
  ⎈ vigie   kind-vigie › ns argocd    Applications                                            ✗ 1 critical  ◐ 2 warnings 
-▏ Applications (3)                                                  Details YAML Describe Events Security  History ◇    
+▏ Applications (3)                                                   History ◇ Details YAML Describe Events Security    
 ▏    NAME             SYNC STATUS   HEALTH       LAST SYNC◇         Sync history of payments                            
 ▏ ▌● payments         Synced        Healthy      4m ago                                                                 
 ▏  ◐ checkout         OutOfSync     Progressing  drift 5h           ● 4f2a9c1  Synced     4m ago                        
