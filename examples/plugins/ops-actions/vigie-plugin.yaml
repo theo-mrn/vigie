@@ -5,7 +5,7 @@ description: Open a workload's Grafana dashboard, and acknowledge a Deployment w
 author: Vigie authors
 homepage: https://github.com/theo-mrn/vigie/tree/main/examples/plugins/ops-actions
 license: Apache-2.0
-vigie: ">=0.6.0"
+vigie: ">=0.5.0"
 protocol: 1
 
 runtime:

@@ -31,6 +31,7 @@ import (
 	"github.com/theo-mrn/vigie/internal/core/contrib"
 	"github.com/theo-mrn/vigie/internal/core/plugin/host"
 	"github.com/theo-mrn/vigie/internal/core/plugin/store"
+	"github.com/theo-mrn/vigie/internal/core/plugin/wasm"
 	"github.com/theo-mrn/vigie/internal/version"
 	"github.com/theo-mrn/vigie/pkg/sdk/manifest"
 	"github.com/theo-mrn/vigie/pkg/sdk/protocol"
@@ -107,6 +108,9 @@ type Options struct {
 	// Kubeconfig is passed as KUBECONFIG to plugins granted the dangerous
 	// "kubeconfig" permission ("" = $KUBECONFIG, else ~/.kube/config).
 	Kubeconfig string
+	// CacheDir keeps the compiled modules of wasm plugins ("": compiled
+	// at each start, about a second).
+	CacheDir string
 	// Limits overrides the protocol limits (tests).
 	Limits *protocol.Limits
 	// Exec overrides k8s/exec (tests).
@@ -335,7 +339,7 @@ func (m *Manager) classify(ins store.Installed) *entry {
 		set(kindNeedsGrant, d)
 	case m.opts.RequireSigned && !ins.Lock.Signed:
 		set(kindInvalid, "unsigned plugin refused (plugins.requireSigned is true)")
-	case mf.Runtime.Type != manifest.RuntimeRPC:
+	case mf.Runtime.Type != manifest.RuntimeRPC && mf.Runtime.Type != manifest.RuntimeWASM:
 		set(kindInvalid, fmt.Sprintf("runtime %q is not supported by this version of Vigie", mf.Runtime.Type))
 	case !slices.Contains(protocol.SupportedVersions(), mf.Protocol):
 		set(kindInvalid, fmt.Sprintf("protocol %d is not supported (Vigie speaks %v)", mf.Protocol, protocol.SupportedVersions()))
@@ -400,13 +404,17 @@ func (m *Manager) newInstanceLocked(e *entry) error {
 	if e.builtin != nil {
 		launcher = host.InProcessLauncher{Serve: e.builtin.Serve}
 	} else {
-		launcher = host.ExecLauncher{Path: e.installed.Entrypoint, Dir: e.installed.Dir}
+		l, err := m.launcher(e)
+		if err != nil {
+			return fmt.Errorf("plugin %s: %w", e.name, err)
+		}
+		launcher = l
 		if m.opts.Store != nil {
 			stateDir = m.opts.Store.StateDir(e.name)
 		}
 	}
 	envOpts := host.EnvOptions{Plugin: e.name, VigieVersion: m.opts.VigieVersion}
-	if slices.Contains(e.granted, "kubeconfig") {
+	if slices.Contains(e.granted, "kubeconfig") && !isWASM(e.manifest) {
 		envOpts.Kubeconfig = m.kubeconfig()
 		m.log.Warn("plugin granted the dangerous kubeconfig permission: it receives KUBECONFIG", "plugin", e.name)
 	}
@@ -421,6 +429,30 @@ func (m *Manager) newInstanceLocked(e *entry) error {
 	e.inst = in
 	e.last = in
 	return nil
+}
+
+func isWASM(mf *manifest.Manifest) bool { return mf != nil && mf.Runtime.Type == manifest.RuntimeWASM }
+
+// launcher runs an installed plugin: a native process (rpc), or a module in
+// Vigie's WebAssembly runtime, which only reaches the files its granted
+// permissions cover.
+func (m *Manager) launcher(e *entry) (host.Launcher, error) {
+	if !isWASM(e.manifest) {
+		return host.ExecLauncher{Path: e.installed.Entrypoint, Dir: e.installed.Dir}, nil
+	}
+	perms, err := protocol.ParsePermissions(e.granted)
+	if err != nil {
+		return nil, fmt.Errorf("granted permissions: %w", err)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "" // "~" permissions are then refused by ParseGrants
+	}
+	grants, err := wasm.ParseGrants(perms, home)
+	if err != nil {
+		return nil, err
+	}
+	return wasm.Launcher{Path: e.installed.Entrypoint, Grants: grants, Home: home, CacheDir: m.opts.CacheDir}, nil
 }
 
 func (m *Manager) kubeconfig() string {

@@ -142,7 +142,7 @@ func TestDiscoverStates(t *testing.T) {
 		{"disabled", installed(t, ok, store.StatusOK, false), nil, StateDisabled, "disabled"},
 		{"disabled in config", installed(t, ok, store.StatusOK, true), func(o *Options) { o.Disabled = []string{"ok"} }, StateDisabled, "config.yaml"},
 		{"unsigned refused", installed(t, ok, store.StatusOK, true), func(o *Options) { o.RequireSigned = true }, StateInvalid, "unsigned"},
-		{"wasm not supported", installed(t, mkManifest(t, "ok", "wasm", "", defaultIDs("ok")), store.StatusOK, true), nil, StateInvalid, "not supported"},
+		{"wasm", installed(t, mkManifest(t, "ok", "wasm", "", defaultIDs("ok")), store.StatusOK, true), nil, StateStopped, ""},
 		{"incompatible vigie", installed(t, mkManifest(t, "ok", "rpc", ">=9.0.0", defaultIDs("ok")), store.StatusOK, true), nil, StateInvalid, "requires Vigie"},
 		{"dev build satisfies any constraint", installed(t, mkManifest(t, "ok", "rpc", ">=9.0.0", defaultIDs("ok")), store.StatusOK, true),
 			func(o *Options) { o.VigieVersion = "dev" }, StateStopped, ""},

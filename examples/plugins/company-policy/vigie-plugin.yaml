@@ -5,7 +5,7 @@ description: Company security rules — workloads must carry a team label and pu
 author: Vigie authors
 homepage: https://github.com/theo-mrn/vigie/tree/main/examples/plugins/company-policy
 license: Apache-2.0
-vigie: ">=0.6.0"
+vigie: ">=0.5.0"
 protocol: 1
 
 runtime:

@@ -182,7 +182,17 @@ func buildPlugins(cfg *config.Config, reg action.Registry, exec action.Executor,
 		Disabled:      cfg.Plugins.Disabled,
 		Builtins:      builtins,
 		Kubeconfig:    kubeconfig,
+		CacheDir:      wasmCacheDir(),
 	})
+}
+
+// wasmCacheDir is where compiled wasm plugins are kept ("": no cache).
+func wasmCacheDir() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, "vigie", "wasm")
 }
 
 // watchConfig applies config changes live; invalid files keep the previous

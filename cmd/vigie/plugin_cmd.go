@@ -217,9 +217,14 @@ your RBAC, previews and audit for writes), not what the process does on its
 own. Signature and permissions are a matter of trust.
 `
 
+const sandboxNote = `Note: wasm plugins run in a sandbox inside Vigie: the permissions above are
+all they can do. No other file, no network connection of their own, no
+process, no kubeconfig.
+`
+
 func writeHonesty(w io.Writer, m *manifest.Manifest) {
 	if m.Runtime.Type == manifest.RuntimeWASM {
-		_, _ = fmt.Fprintln(w, "Note: WASM plugins run in a sandbox: permissions are enforced by the runtime.")
+		_, _ = fmt.Fprint(w, sandboxNote)
 		return
 	}
 	_, _ = fmt.Fprintf(w, honestyNote, m.Runtime.Type)
@@ -792,7 +797,7 @@ func newPluginGrantCmd(o *options) *cobra.Command {
 
 func newPluginNewCmd() *cobra.Command {
 	var (
-		dir, module, replace string
+		dir, module, replace, rt string
 	)
 	cmd := &cobra.Command{
 		Use:   "new <name>",
@@ -809,7 +814,7 @@ func newPluginNewCmd() *cobra.Command {
 			if dir == "" {
 				dir = args[0]
 			}
-			files, err := scaffold.Generate(scaffold.Options{Name: args[0], Dir: dir, Module: module, SDKVersion: sdk, Replace: replace})
+			files, err := scaffold.Generate(scaffold.Options{Name: args[0], Dir: dir, Module: module, SDKVersion: sdk, Replace: replace, Runtime: rt})
 			if err != nil {
 				return err
 			}
@@ -827,6 +832,7 @@ func newPluginNewCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&dir, "dir", "", "output directory (default: ./<name>)")
 	cmd.Flags().StringVar(&module, "module", "", "Go module path (default: github.com/your-org/vigie-<name>)")
+	cmd.Flags().StringVar(&rt, "runtime", manifest.RuntimeRPC, "rpc: a native process; wasm: a sandboxed module, one file for every platform")
 	cmd.Flags().StringVar(&replace, "sdk-replace", "", "use a local Vigie checkout for the SDK (replace directive)")
 	return cmd
 }
