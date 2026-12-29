@@ -211,7 +211,7 @@ func (h *Host) checkContext(c string) error {
 }
 
 func (h *Host) prepared(s stored) (protocol.Object, error) {
-	raw, err := protocol.PrepareObject(s.raw(), s.ref.Kind, h.perms.RevealSecrets())
+	raw, err := protocol.PrepareObject(s.raw(), s.ref.Kind, h.perms.RevealSecret)
 	if err != nil {
 		return protocol.Object{}, err
 	}
@@ -477,7 +477,7 @@ func (h *Host) write(req *protocol.Request) (any, error) {
 		beforeContent = before.content
 		target.UID = before.ref.UID
 	}
-	reveal := h.perms.RevealSecrets()
+	reveal := h.perms.RevealSecret
 	d := diff(kind, beforeContent, after, reveal)
 
 	if !isDelete && existed && sameContent(beforeContent, after) {

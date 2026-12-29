@@ -177,7 +177,7 @@ func labelsOf(content map[string]any) map[string]string {
 // diff renders a minimal line diff of two objects as indented JSON
 // ("-" removed, "+" added, " " context), Secret values masked unless
 // reveal.
-func diff(kind string, before, after map[string]any, reveal bool) string {
+func diff(kind string, before, after map[string]any, reveal func(string) bool) string {
 	render := func(m map[string]any) []string {
 		if m == nil {
 			return nil

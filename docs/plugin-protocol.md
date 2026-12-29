@@ -441,9 +441,10 @@ The full grammar is the regular expression `PermissionPattern` of
 | `k8s:write:<kind>`      | `k8s/apply`, `k8s/patch`, `k8s/delete` of that kind; **implies** `k8s:read:<kind>` | high |
 | `k8s:write:*`           | the same for every kind                               | dangerous  |
 | `k8s:exec`              | `k8s/exec` in any pod                                 | dangerous  |
-| `k8s:secrets`           | unmasked Secret values (never implied, needs `k8s:read:secrets` too) | dangerous |
-| `network:<url-prefix>`  | `ui/openURL` of URLs under the prefix                 | high       |
-| `fs:read:<path>`        | T3: read access to the path                           | medium     |
+| `k8s:secrets:type=<type>` | unmasked values of the Secrets of that type only (needs `k8s:read:secrets` too) | high (`Opaque`, `kubernetes.io/*`: dangerous) |
+| `k8s:secrets`           | unmasked values of every Secret (never implied, needs `k8s:read:secrets` too) | dangerous |
+| `network:<url-prefix>`  | `ui/openURL` of URLs under the prefix          | high       |
+| `fs:read:<path>`        | T3: read access to the path                           | medium (`/`, `~`: high; credential directories such as `~/.kube`, `~/.ssh`: dangerous) |
 | `fs:write:<path>`       | T3: write access to the path                          | high (`/`, `~`: dangerous) |
 | `kubeconfig`            | receive `KUBECONFIG` (bypasses fine-grained control)  | dangerous  |
 | `clipboard`             | `clipboard/write`                                     | medium     |
@@ -454,6 +455,9 @@ The full grammar is the regular expression `PermissionPattern` of
   is **invalid**: write `k8s:read:applications.argoproj.io`.
 - `<url-prefix>` is `http://` or `https://`, a lower-case host name, an
   optional port, and an optional path (`network:https://grafana.example.com/d/`).
+- `<type>` is the `type` of the Secret, compared exactly
+  (`k8s:secrets:type=helm.sh/release.v1`). Ask for the type you need rather
+  than for `k8s:secrets`: the user sees which Secrets you can read.
 - `<path>` is absolute or `~`-relative, without `.` or `..` segments.
 - `fs:*` permissions are **declared only** in T2 (shown at consent,
   informational: the process can access files anyway); the T3 runtime
@@ -493,7 +497,8 @@ Plugins MUST degrade gracefully when content is absent.
 
 ### 9.4 Secret masking
 
-Unless the plugin holds `k8s:secrets`, in every object Vigie sends —
+Unless the plugin holds `k8s:secrets`, or `k8s:secrets:type=<type>` for
+the Secret's own `type` (absent: `Opaque`), in every object Vigie sends —
 host API results, watch events and hook payloads — whose kind is `secrets`:
 
 - every value of `data` and `stringData` is replaced by the string

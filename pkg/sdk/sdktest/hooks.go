@@ -23,7 +23,7 @@ func (h *Host) wire(objs []sdk.Object) ([]protocol.Object, error) {
 		if !h.perms.CanRead(w.Kind) {
 			w.Raw = nil
 		} else if len(w.Raw) > 0 {
-			raw, err := protocol.PrepareObject(w.Raw, w.Kind, h.perms.RevealSecrets())
+			raw, err := protocol.PrepareObject(w.Raw, w.Kind, h.perms.RevealSecret)
 			if err != nil {
 				return nil, err
 			}
