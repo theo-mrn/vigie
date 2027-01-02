@@ -15,6 +15,22 @@ func showcase() *enginetest.Fake {
 	return enginetest.New(append(enginetest.Deterministic(fixedNow()), enginetest.WithShowcase())...)
 }
 
+func TestTimelineWindow(t *testing.T) {
+	h := newHarnessSized(t, showcase(), Options{Namespace: "payments"}, 140, 40)
+	h.waitFor("Pods (")
+	h.command("timeline")
+	h.waitFor("window 6h", "Revision 8 rolled out")
+	h.key("w")
+	h.waitFor("window 24h")
+	h.key("w")
+	h.key("w")
+	h.waitFor("window 6h")
+	h.key("left") // 15 minutes earlier: the last restart is out of sight
+	h.waitGone("qjvl2 restarted")
+	h.key("right")
+	h.waitFor("qjvl2 restarted")
+}
+
 func TestAppScreensEmpty(t *testing.T) {
 	f := showcase()
 	f.SetApps(&engine.AppsReport{Synced: true})
@@ -37,7 +53,7 @@ func TestAppScreensSizes(t *testing.T) {
 		h := newHarnessSized(t, showcase(), o, 120, 30)
 		h.waitFor("Pods (")
 		h.stop() // the views are drawn here, not by the program
-		for _, id := range []string{views.ViewApps} {
+		for _, id := range []string{views.ViewApps, views.ViewTimeline} {
 			def, _ := h.m.viewDefs.Lookup(id)
 			v := def.New(h.m.env)
 			v.Init()

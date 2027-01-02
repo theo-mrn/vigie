@@ -44,7 +44,7 @@ type AppScreen interface {
 
 // NextAppScreen is the screen after id.
 func NextAppScreen(id string) string {
-	all := []string{ViewApps}
+	all := []string{ViewApps, ViewTimeline}
 	return all[(slices.Index(all, id)+1)%len(all)]
 }
 

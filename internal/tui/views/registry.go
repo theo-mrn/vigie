@@ -86,6 +86,9 @@ func DefaultViews(rd audit.Reader) *ViewRegistry {
 	r.Register(ViewDef{ID: ViewApps, Title: "Apps", Detail: "one card per application, the ones in trouble first",
 		Alias: "apps", Keywords: []string{"apps", "cards", "workloads", "overview", "health"}, Source: b,
 		New: func(e *Env) View { return NewAppsView(e) }})
+	r.Register(ViewDef{ID: ViewTimeline, Title: "Timeline", Detail: "state of each application over time: rollouts, restarts, warnings",
+		Alias: "timeline", Keywords: []string{"timeline", "history", "events", "rollouts", "restarts", "when"}, Source: b,
+		New: func(e *Env) View { return NewTimelineView(e) }})
 	r.Register(ViewDef{ID: ViewSecurityOverview, Title: "Security overview", Detail: "findings of the namespace by severity",
 		Alias: "sec", Keywords: []string{"security", "findings", "posture", "sec"}, Source: b,
 		New: func(e *Env) View { return NewSecurityOverview(e) }})
