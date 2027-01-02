@@ -822,6 +822,7 @@ L'objectif de mémoire est tenu de justesse à 5 000 pods, sans plugin. Le prix 
   - `cache/` et `action/` : fake clientset ;
   - TUI : `teatest` + golden files pour les vues principales ;
   - e2e : `kind` en CI (job séparé), scénario démarrage → navigation → logs → delete confirmé.
+  - parcours (`make smoke`, `test/smoke`) : le vrai binaire avec ses plugins, tous les écrans et leurs onglets, en grand et en petit terminal, avec un budget mémoire et CPU au repos.
 - **CI** (GitHub Actions) : lint, tests, `govulncheck`, build multi-OS, e2e kind.
 - **Commits** : Conventional Commits (`feat:`, `fix:`, `refactor:`…).
 - **Makefile** : `build`, `run`, `test`, `lint`, `e2e`, `kind-up`, `kind-down`, `release-snapshot`.

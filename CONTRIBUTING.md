@@ -26,6 +26,7 @@ Une vulnérabilité ? **Pas d'issue publique** : voir [SECURITY.md](SECURITY.md)
 | `make kind-seed` / `make kind-wait` | ré-applique les workloads / attend qu'ils soient prêts |
 | `make integration` | tests d'intégration du moteur sur kind (`-tags integration`) |
 | `make e2e` | tests de bout en bout sur kind (`-tags e2e`) |
+| `make smoke` | ouvre tous les écrans du vrai binaire, plugins installés compris, en grand et en petit terminal : signale plantages, erreurs, chargements sans fin et colonnes de plugin absentes, et mesure mémoire et CPU au repos. En lecture seule : `make smoke SMOKE_CONTEXT=<contexte>` marche sur n'importe quel cluster. Demande `tmux`. À lancer avant chaque `make install` |
 | `make release-check` | valide `.goreleaser.yml` |
 | `make release-snapshot` | build de release complet en local, sans rien signer ni publier |
 | `make actionlint` | lint des workflows GitHub |
