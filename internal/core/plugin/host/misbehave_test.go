@@ -117,6 +117,15 @@ func TestFilterEnvKubeconfigPermission(t *testing.T) {
 
 // TestMisbehaviour drives the helper through every failure: Vigie must
 // stay up, answer with protocol errors, and supervise the plugin.
+func TestSilent(t *testing.T) {
+	began := time.Now()
+	for d, want := range map[time.Duration]bool{-time.Second: true, 0: true, time.Nanosecond: false} {
+		if got := silent(began.Add(d), began); got != want {
+			t.Errorf("last message %v after the call began: silent = %v", d, got)
+		}
+	}
+}
+
 func TestMisbehaviour(t *testing.T) {
 	t.Run("crash in hook: restart with backoff, disabled after 3 crashes", func(t *testing.T) {
 		e := newEnv(t)

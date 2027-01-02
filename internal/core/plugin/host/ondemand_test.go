@@ -65,6 +65,18 @@ contributes:
 	}
 	waitFor(t, "stop", stopped)
 
+	// A call that holds the process but is not sent yet keeps it.
+	r, err := in.ensure(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if stopped() {
+		t.Error("stopped under a call about to be sent")
+	}
+	in.release(r)
+	waitFor(t, "stop after the call", stopped)
+
 	in.cfg.IdleTimeout = DefaultIdleTimeout
 	var res protocol.ColumnsComputeResult
 	if err := in.Call(t.Context(), protocol.MethodColumnsCompute, "lazy.col", protocol.ColumnsComputeParams{Column: "lazy.col", Context: "alpha", Kind: "pods"}, &res); err != nil {
