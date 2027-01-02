@@ -1,0 +1,37 @@
+# Team configuration for Vigie: copy it next to your plugins.lock in the
+# team repository, adapt the context patterns and registries, then
+# check it with `vigie config validate config.yaml`.
+ui:
+  theme: dark
+  pinnedContexts: [] # e.g. [staging-eu, prod-eu, prod-us]: watched live, with an alert
+
+contexts:
+  # Production: red header, the name to type again, no batch deletion.
+  "*prod*":
+    protected: true
+  "arn:aws:eks:*:cluster/prod-*":
+    protected: true
+  "gke_*_prod-*":
+    protected: true
+  # Shared staging: looked at, never changed from a laptop.
+  "*staging*":
+    readonly: true
+  # Local clusters.
+  "kind-*":
+    labels: { env: dev }
+  "minikube":
+    labels: { env: dev }
+
+security:
+  # Images from elsewhere are reported (VIG-IMG-004) and refused for debug containers.
+  allowedRegistries: ["ghcr.io/myorg", "registry.internal", "docker.io/library"]
+  excludeNamespaces: [kube-system]
+  ruleFiles: [rules/] # team rules in CEL, next to this file
+
+debug:
+  defaultImage: nicolaka/netshoot:v0.13
+
+plugins:
+  # Only plugins signed by their release workflow.
+  requireSigned: true
+  settings: {} # by plugin name, e.g. argo: { server: argocd.internal }

@@ -1,0 +1,12 @@
+# Team rules in CEL, read through security.ruleFiles.
+rules:
+  - id: TEAM-001
+    title: Workloads must carry a team label
+    severity: low
+    kinds: [deployments, statefulsets, daemonsets]
+    expression: "has(object.metadata.labels) && has(object.metadata.labels.team)"
+    message: Add metadata.labels.team so that problems reach the owning team.
+    fix: |
+      metadata:
+        labels:
+          team: team-platform
