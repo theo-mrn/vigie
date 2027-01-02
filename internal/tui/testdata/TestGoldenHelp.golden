@@ -22,9 +22,9 @@
 ▏ +5 ▏ n           namespace       &           regex filter    x           stop port-forwa…                        nes  
   Pro▏ c           context         space       pause                                                               iew  
      ▏ P           problems        G           follow                                                              NCE  
-  ▌✗ ▏ ?           help            p           previous                                                             3d  
-   ◐ ▏ q           quit            t           timestamps                                                          00d  
-   ◐ ▏                             w           wrap                                                                21d  
+  ▌✗ ▏ a           apps            p           previous                                                             3d  
+   ◐ ▏ ?           help            t           timestamps                                                          00d  
+   ◐ ▏ q           quit            w           wrap                                                                21d  
      ▏                                                                                                                  
  ◈ 5 findings: Privileged container · Image with critical CVEs (2) · Host network · Writable root filesystem +1 more    
   esc  close help                                                                                                       

@@ -385,6 +385,16 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.ID == views.ViewDiff {
 			return m.push(views.NewDiffViewFor(m.env, m.currentRef()))
 		}
+		if cur, ok := m.top().(views.AppScreen); ok {
+			if next, ok := d.New(m.env).(views.AppScreen); ok {
+				// The application screens replace each other, on the same
+				// application.
+				next.SelectApp(cur.AppKey())
+				cur.Close()
+				m.stack[len(m.stack)-1] = next
+				return next.Init()
+			}
+		}
 		return m.push(d.New(m.env))
 	case msgs.OpenSubject:
 		return m.push(views.NewSubjectView(m.env, msg.Subject))
@@ -632,6 +642,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case key.Matches(msg, km.Problems) && m.noSession == nil:
 		return m.drawer.Toggle()
+	case key.Matches(msg, km.Apps) && m.noSession == nil:
+		id := views.ViewApps
+		if t, ok := m.top().(views.AppScreen); ok {
+			id = views.NextAppScreen(t.ScreenID())
+		}
+		return m.update(msgs.OpenView{ID: id})
 	case key.Matches(msg, km.Palette):
 		m.openPalette("", false)
 		return nil
@@ -805,7 +821,18 @@ func (m *Model) switchNamespace(ns string) tea.Cmd {
 	if m.noSession != nil {
 		return nil
 	}
-	return m.replaceStack(m.newRoot())
+	return m.replaceRoot(m.newRoot())
+}
+
+// replaceRoot replaces the stack after a namespace or context change; an
+// application screen on top stays, for the new scope.
+func (m *Model) replaceRoot(root views.View) tea.Cmd {
+	screen, ok := m.top().(views.AppScreen)
+	cmd := m.replaceStack(root)
+	if !ok {
+		return cmd
+	}
+	return tea.Batch(cmd, m.update(msgs.OpenView{ID: screen.ScreenID()}))
 }
 
 // switchContext opens (or reuses) a session in a command: the UI stays
@@ -867,7 +894,7 @@ func (m *Model) contextSwitched(msg switchedMsg) tea.Cmd {
 		root = views.NewProblemsView(m.env)
 	}
 	m.drawer.Refresh()
-	cmds := []tea.Cmd{m.replaceStack(root), cancelled}
+	cmds := []tea.Cmd{m.replaceRoot(root), cancelled}
 	if msg.info.Impersonating != "" || len(msg.info.ImpersonateGroups) > 0 {
 		cmds = append(cmds, m.toast(toast.Warn, "Impersonating "+impersonateLabel(msg.info)+" (read-only mode)"))
 	} else if msg.info.Protected {

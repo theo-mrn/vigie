@@ -39,6 +39,7 @@ const (
 	Quit        = "quit"
 	Problems    = "problems"
 	Find        = "find"
+	Apps        = "apps"
 	Mark        = "mark"
 	SortNext    = "sortNext"
 	SortPrev    = "sortPrev"
@@ -87,7 +88,7 @@ type KeyMap struct {
 	YAML, Logs, Security                              key.Binding
 	Namespace, Context, Wide, Help, Quit              key.Binding
 	Problems                                          key.Binding
-	Find                                              key.Binding
+	Find, Apps                                        key.Binding
 	Mark, ClearMarks, SortNext, SortPrev, SortReverse key.Binding
 	PrevTab, NextTab                                  key.Binding
 	SplitShrink, SplitGrow, SplitReset, SplitToggle   key.Binding
@@ -133,6 +134,7 @@ func Default() *KeyMap {
 		Quit:        b("quit", "q", "ctrl+c"),
 		Problems:    b("problems", "P"),
 		Find:        b("find", "ctrl+f"),
+		Apps:        b("apps", "a"),
 		Mark:        b("mark", "space"),
 		ClearMarks:  b("clear marks", "ctrl+space"),
 		SortNext:    b("sort column", "shift+right", ">"),
@@ -179,7 +181,7 @@ func (km *KeyMap) named() map[string]*key.Binding {
 		NextPanel: &km.NextPanel, Collapse: &km.Collapse, Fullscreen: &km.Fullscreen,
 		YAML: &km.YAML, Logs: &km.Logs, Security: &km.Security,
 		Namespace: &km.Namespace, Context: &km.Context, Wide: &km.Wide,
-		Help: &km.Help, Quit: &km.Quit, Problems: &km.Problems, Find: &km.Find, Mark: &km.Mark, ClearMarks: &km.ClearMarks,
+		Help: &km.Help, Quit: &km.Quit, Problems: &km.Problems, Find: &km.Find, Apps: &km.Apps, Mark: &km.Mark, ClearMarks: &km.ClearMarks,
 		SortNext: &km.SortNext, SortPrev: &km.SortPrev, SortReverse: &km.SortReverse,
 		PrevTab: &km.PrevTab, NextTab: &km.NextTab,
 		SplitShrink: &km.SplitShrink, SplitGrow: &km.SplitGrow, SplitReset: &km.SplitReset, SplitToggle: &km.SplitToggle,
@@ -315,7 +317,7 @@ func (km *KeyMap) Groups() []Group {
 			km.NextPanel, km.Collapse, km.Fullscreen, km.PrevTab, km.NextTab, km.YAML, km.Logs, km.Security,
 			km.SplitShrink, km.SplitGrow, km.SplitReset, km.SplitToggle,
 		}},
-		{Title: "Global", Bindings: []key.Binding{km.Palette, km.Command, km.Find, km.Namespace, km.Context, km.Problems, km.Help, km.Quit}},
+		{Title: "Global", Bindings: []key.Binding{km.Palette, km.Command, km.Find, km.Namespace, km.Context, km.Problems, km.Apps, km.Help, km.Quit}},
 		{Title: "Logs", Bindings: []key.Binding{
 			withHelp(km.Filter, "search"), km.LogNext, km.LogPrev, km.LogFilter, km.LogPause,
 			withHelp(km.Bottom, "follow"), km.LogPrevious, km.LogTimestamps, km.LogWrap, km.LogPrefix, km.LogCopy,
