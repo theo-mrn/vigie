@@ -3,6 +3,7 @@ package security
 import (
 	"slices"
 	"sync"
+	"unique"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -147,10 +148,20 @@ func runRules(rules []Rule, k resource.Kind, obj, original runtime.Object) []Fin
 			if f.Target.Name == "" {
 				f.Target = TargetOf(k, original)
 			}
+			// Objects of one template have the same findings: one copy of
+			// their texts is kept for all.
+			f.Detail, f.Fix = intern(f.Detail), intern(f.Fix)
 		}
 		out = append(out, fs...)
 	}
 	return out
+}
+
+func intern(s string) string {
+	if s == "" {
+		return s
+	}
+	return unique.Make(s).Value()
 }
 
 // TargetOf builds the Ref of obj, of kind k. It returns a Ref with only the
