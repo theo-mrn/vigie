@@ -797,6 +797,17 @@ Même si les plugins arrivent en phase 6, ces contraintes s'appliquent **dès le
 - Benchmarks Go sur `render` et le filtrage, profiling `pprof` activable via `--pprof :6060` (les profils CPU portent le label `plugin=<module>` pour le temps passé dans chaque plugin WASM).
 - Faux cluster à grande échelle pour les tests : fake clientset alimenté par un générateur de N pods.
 
+### Mesures
+
+Sur un Mac Apple Silicon, `vigie -A` sans plugin contre un faux API server (`go run ./test/scale`), dans un terminal de 170×45. Mémoire : empreinte physique médiane, celle que montre le Moniteur d'activité. « Avant » : sans le partage des champs et des textes, ni `GOGC=50`.
+
+| Pods | Changements/s | Mémoire avant | Mémoire | CPU avant | CPU |
+|---|---|---|---|---|---|
+| 5 000 | 0 | 373 Mo | 249 Mo | 2 % | 3 % |
+| 10 000 | 20 | 740 Mo | 447 Mo | 11 % | 14 % |
+
+L'objectif de mémoire est tenu de justesse à 5 000 pods, sans plugin. Le prix est un ramasse-miettes plus fréquent, donc un peu plus de CPU ; `GOGC=100` rend l'ancien réglage.
+
 ---
 
 ## 11. Qualité & conventions
