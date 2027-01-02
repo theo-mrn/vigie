@@ -130,8 +130,11 @@ type proc struct {
 	api      *api
 	caps     protocol.Capabilities
 	stopping atomic.Bool
-	exited   chan struct{}
-	done     chan struct{}
+	// calls is the number of hook calls that hold the process, guarded by
+	// Instance.mu. The connection only counts a call once it is sent.
+	calls  int
+	exited chan struct{}
+	done   chan struct{}
 	// stderrDone closes once stderr is read to the end (or at once when
 	// the process has none), so a crash is recorded after its trace.
 	stderrDone chan struct{}
@@ -215,7 +218,8 @@ func (in *Instance) errUnavailable(format string, args ...any) *protocol.Error {
 	return protocol.Errorf(protocol.CodeUnavailable, "plugin %s "+format, append([]any{in.name}, args...)...)
 }
 
-// ensure returns the running process, starting it if needed.
+// ensure returns the running process, starting it if needed. It counts as in
+// use until the caller calls release: retire leaves it alone.
 func (in *Instance) ensure(ctx context.Context) (*proc, error) {
 	for {
 		in.mu.Lock()
@@ -225,7 +229,8 @@ func (in *Instance) ensure(ctx context.Context) (*proc, error) {
 			return nil, in.errUnavailable("is stopped")
 		case StateRunning:
 			r := in.run
-			in.lastHook = time.Now() // before retire looks at it
+			r.calls++
+			in.lastHook = time.Now()
 			in.mu.Unlock()
 			return r, nil
 		case StateCrashed:
@@ -264,6 +269,13 @@ func (in *Instance) ensure(ctx context.Context) (*proc, error) {
 	}
 }
 
+// release gives back a process returned by ensure.
+func (in *Instance) release(r *proc) {
+	in.mu.Lock()
+	r.calls--
+	in.mu.Unlock()
+}
+
 // errFatalStart marks start failures that must not be retried.
 type errFatalStart struct{ err error }
 
@@ -272,7 +284,7 @@ func (e errFatalStart) Unwrap() error { return e.err }
 
 // start launches the process and performs the handshake. The caller set
 // StateStarting; start leaves StateRunning, StateStopped (crash, with
-// backoff) or StateFailed.
+// backoff) or StateFailed. The process returned is held, as by ensure.
 func (in *Instance) start() (*proc, error) {
 	r, err := in.launch()
 	if err != nil {
@@ -300,6 +312,7 @@ func (in *Instance) start() (*proc, error) {
 		return nil, in.errUnavailable("is stopped")
 	}
 	in.state, in.detail, in.run, in.timeouts = StateRunning, "", r, 0
+	r.calls++
 	in.lastHook = time.Now()
 	in.mu.Unlock()
 	if in.cfg.Manifest.Activation.OnDemand {
@@ -534,7 +547,7 @@ func (in *Instance) retire(r *proc) bool {
 	}
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	if in.run != r || in.state != StateRunning {
+	if in.run != r || in.state != StateRunning || r.calls > 0 {
 		return false
 	}
 	idle := in.cfg.IdleTimeout
@@ -648,6 +661,7 @@ func (in *Instance) Call(ctx context.Context, method, id string, params, result 
 	if err != nil {
 		return err
 	}
+	defer in.release(r)
 	if info.Contribution != "" && !serves(r.caps, info.Contribution, id) {
 		return protocol.Errorf(protocol.CodeMethodNotFound, "plugin %s does not serve %s %q", in.name, info.Contribution, id)
 	}
@@ -696,7 +710,7 @@ func (in *Instance) Call(ctx context.Context, method, id string, params, result 
 		return nil
 	}
 	if ctx.Err() == nil && errors.Is(context.Cause(cctx), errWorkDeadline) {
-		if r.conn.Stats().LastReceived.Before(began) { // else it is busy, not stuck
+		if silent(r.conn.Stats().LastReceived, began) { // else it is busy, not stuck
 			in.noteTimeout(r)
 		}
 		return protocol.Errorf(protocol.CodeTimeout, "plugin %s did not answer %s in time", in.name, method)
@@ -738,6 +752,11 @@ func serves(c protocol.Capabilities, contribution, id string) bool {
 	}
 	return slices.Contains(ids, id)
 }
+
+// silent reports whether a plugin sent nothing since a call began. Both times
+// may be equal: the clock of Windows advances in steps, and the answer to
+// initialize comes right before the first call.
+func silent(lastReceived, began time.Time) bool { return !lastReceived.After(began) }
 
 // noteTimeout counts consecutive hook timeouts during which the plugin sent
 // nothing at all; MaxConsecutiveTimeouts
