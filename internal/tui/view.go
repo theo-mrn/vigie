@@ -62,7 +62,10 @@ func (m *Model) Render() string {
 	if t := m.top(); t != nil {
 		// The problems drawer at the bottom, under the view.
 		m.drawerH = 0
-		if !views.IsProblemsView(t) { // the full view already lists them
+		// The full view already lists them, and so do the application
+		// screens: there the drawer only shows while it has the focus.
+		_, screen := t.(views.AppScreen)
+		if !views.IsProblemsView(t) && (!screen || m.drawer.Focused()) {
 			m.drawerH = m.drawer.Height(bodyH)
 		}
 		viewH := bodyH - m.drawerH
@@ -277,6 +280,13 @@ func (m *Model) helpBar(w int) string {
 				kh = kh[:6]
 			}
 			bs = append(bs, kh...)
+			if s, ok := t.(views.AppScreen); ok {
+				if d, ok := m.viewDefs.Lookup(views.NextAppScreen(s.ScreenID())); ok {
+					next := km.Apps
+					next.SetHelp(next.Help().Key, strings.ToLower(d.Title))
+					bs = append(bs, next)
+				}
+			}
 		}
 		bs = append(bs, km.Palette, km.Help)
 	}

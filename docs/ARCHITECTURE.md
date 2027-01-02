@@ -797,6 +797,17 @@ Même si les plugins arrivent en phase 6, ces contraintes s'appliquent **dès le
 - Benchmarks Go sur `render` et le filtrage, profiling `pprof` activable via `--pprof :6060` (les profils CPU portent le label `plugin=<module>` pour le temps passé dans chaque plugin WASM).
 - Faux cluster à grande échelle pour les tests : fake clientset alimenté par un générateur de N pods.
 
+### Mesures
+
+Sur un Mac Apple Silicon, `vigie -A` sans plugin contre un faux API server (`go run ./test/scale`), dans un terminal de 170×45. Mémoire : empreinte physique médiane, celle que montre le Moniteur d'activité. « Avant » : sans le partage des champs et des textes, ni `GOGC=50`.
+
+| Pods | Changements/s | Mémoire avant | Mémoire | CPU avant | CPU |
+|---|---|---|---|---|---|
+| 5 000 | 0 | 373 Mo | 249 Mo | 2 % | 3 % |
+| 10 000 | 20 | 740 Mo | 447 Mo | 11 % | 14 % |
+
+L'objectif de mémoire est tenu de justesse à 5 000 pods, sans plugin. Le prix est un ramasse-miettes plus fréquent, donc un peu plus de CPU ; `GOGC=100` rend l'ancien réglage.
+
 ---
 
 ## 11. Qualité & conventions
@@ -811,6 +822,7 @@ Même si les plugins arrivent en phase 6, ces contraintes s'appliquent **dès le
   - `cache/` et `action/` : fake clientset ;
   - TUI : `teatest` + golden files pour les vues principales ;
   - e2e : `kind` en CI (job séparé), scénario démarrage → navigation → logs → delete confirmé.
+  - parcours (`make smoke`, `test/smoke`) : le vrai binaire avec ses plugins, tous les écrans et leurs onglets, en grand et en petit terminal, avec un budget mémoire et CPU au repos.
 - **CI** (GitHub Actions) : lint, tests, `govulncheck`, build multi-OS, e2e kind.
 - **Commits** : Conventional Commits (`feat:`, `fix:`, `refactor:`…).
 - **Makefile** : `build`, `run`, `test`, `lint`, `e2e`, `kind-up`, `kind-down`, `release-snapshot`.
@@ -860,6 +872,7 @@ Même si les plugins arrivent en phase 6, ces contraintes s'appliquent **dès le
 - [x] Moteur de règles posture + règles PSS de base + vue « Security overview ».
 - [x] Tiroir « Problèmes » en bas de chaque écran (ce qui est en échec, tous types confondus), vue `:problems`, compteur dans l'en-tête, `vigie problems` (ADR 0008).
 - [x] Interface à plat (fonds en couches, thème « graphite ») (ADR 0009).
+- [x] Écrans par application : cartes `:apps`, frise `:timeline`, flux `:flow` (touche `a`), historique des pannes en mémoire (ADR 0016).
 - [x] Monitoring du cluster : vue `:cluster` (évolution CPU, mémoire et disque du cluster et des nœuds, PVC les plus pleins), historique en mémoire depuis le lancement, saturations signalées dans les problèmes (ADR 0010).
 - [x] RBAC : matrice « mes droits », who-can, vue d'un sujet, permissions dangereuses.
 - [x] Images : intégration Trivy CLI / Trivy Operator, cache par digest.

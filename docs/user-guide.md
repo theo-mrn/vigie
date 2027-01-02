@@ -133,6 +133,22 @@ vigie problems -n payments --json         # pour un script
 vigie problems -A --fail-on critical      # code de sortie 1 s'il y a un problème critique (CI, cron)
 ```
 
+## Par application : cartes, frise et flux
+
+La touche `a` ouvre les cartes (écran « Apps ») ; `a` à nouveau passe à la frise, puis au flux, sur la même application. `:apps`, `:timeline` et `:flow` les ouvrent directement, et `Échap` en sort. Une application est un Deployment, un StatefulSet, un DaemonSet ou la ressource d'un opérateur qui gère des pods.
+
+- **Cartes** (`:apps`) : les applications en panne d'abord, en grand, avec la dernière ligne écrite avant le crash, depuis quand, les pods, le CPU et la mémoire. Les autres sont en petit. Les flèches passent d'une carte à l'autre.
+- **Frise** (`:timeline`) : une bande par application, verte, orange ou rouge, avec les rollouts, les redémarrages et les avertissements. En dessous, ce qui est arrivé à l'application choisie. `w` change la fenêtre (1 h, 6 h, 24 h), `←` `→` déplacent dans le temps.
+- **Flux** (`:flow`) : des entrées (Ingress, HTTPRoute, LoadBalancer, NodePort) aux Services, aux applications et à ce qu'elles utilisent. `←` `→` suivent les liens.
+
+Partout, `Entrée` ouvre l'objet, `l` ses logs, et les actions habituelles s'appliquent.
+
+À savoir :
+
+- l'historique de la frise est gardé **en mémoire, depuis le lancement de Vigie** (24 h au plus). Les points gris marquent le temps que Vigie n'a pas observé ;
+- les liens **en pointillés** du flux sont devinés à partir des adresses dans les variables d'environnement. Une adresse rangée dans un ConfigMap ou un Secret ne donne pas de lien ;
+- un lien rouge (« refused », « timeout ») signifie que l'application en panne nomme ce Service dans son erreur.
+
 ## Monitoring du cluster
 
 `:cluster` montre l'évolution des ressources du cluster :
@@ -214,6 +230,7 @@ Si votre RBAC interdit de lister une ressource, la vue le dit clairement (« for
 | Tapez | Pour |
 |---|---|
 | `:po`, `:deploy`, `:svc`, `:ns`… | ouvrir une ressource (alias k9s) |
+| `:apps`, `:timeline`, `:flow` | les applications en cartes, dans le temps, en schéma (aussi `a`) |
 | `:find` | recherche dans tout le cache (aussi `Ctrl+F`) |
 | `:diff` | comparer avec un autre contexte |
 | `:security` | vue « Security overview » |
@@ -488,6 +505,7 @@ Valeurs par défaut ; chaque nom (première colonne) se reconfigure dans `config
 | `logs` | `l` | logs |
 | `security` | `!` | onglet Security |
 | `find` | `Ctrl+F` | recherche dans tout le cache |
+| `apps` | `a` | applications : cartes, puis frise, puis flux |
 | `namespace` | `n` | changer de namespace |
 | `context` | `c` | changer de contexte |
 | `problems` | `P` | tiroir des problèmes : focus, puis masquer |

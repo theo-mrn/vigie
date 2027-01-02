@@ -10,18 +10,17 @@
 
 ## Aperçu
 
-Une interface « à plat » : pas de cadres, des zones séparées par des fonds teintés (thème « graphite » par défaut), une barre latérale pour naviguer, un tiroir qui liste ce qui est en échec et une vue `:cluster` qui suit l'évolution du CPU, de la mémoire et du disque. Schéma de l'écran :
+Une interface « à plat » : pas de cadres, des zones séparées par des fonds teintés (thème « graphite » par défaut), une navigation au clavier, un tiroir qui liste ce qui est en échec et une vue `:cluster` qui suit l'évolution du CPU, de la mémoire et du disque. Schéma de l'écran :
 
 ```
- ⎈ vigie   kind-vigie-dev › ns payments    Pods                ✗ 1 critical  ◐ 2 warnings
- OVERVIEW               ▏ Pods (6)                            Details  YAML  Events  Logs
- Problems         3 ✗   ▏   NAME                     STATUS   Usage
- Security               ▏ ▌● api-69648cfcb6-6wd7j    Running  CPU   101m  10% of limit
-                        ▏  ✗ crasher-5cf59869fc-74…  CrashLo… Metadata
- WORKLOADS              ▏  ● db-0                    Running  Name  api-69648cfcb6-6wd7j
-▍Pods             6 ✗   ▏                         1 of 6
- Deployments      3       Problems (3) · 1 critical · 2 warnings
- StatefulSets     1       ✗ po  crasher-5cf59869fc-74xm4  CrashLoopBackOff  last exit: Error (exit 1)
+ vigie   kind-vigie-dev › ns payments    Pods                 ✗ 1 critical  ◐ 2 warnings
+  Pods (6)                                             Details  YAML  Events  Logs
+    NAME                     READY  STATUS             Usage
+  ▌● api-69648cfcb6-6wd7j    1/1    Running            CPU   101m  10% of limit
+   ✗ crasher-5cf59869fc-74…  0/1    CrashLoopBackOff   Metadata
+   ● db-0                    1/1    Running            Name  api-69648cfcb6-6wd7j
+  Problems (3) · 1 critical · 2 warnings
+   ✗ po  crasher-5cf59869fc-74xm4  CrashLoopBackOff    last exit: Error (exit 1)
  ◈ 10 findings: Container may run as root · Privilege escalation allowed · Image not pinned
   ⏎  containers   l  logs   d  delete   e  edit   s  shell   ^K  palette   ?  help
 ```
@@ -53,24 +52,30 @@ Suppression sur un contexte protégé : l'en-tête passe en rouge (`! PROD`), l'
 **Ce qui est en échec, d'un coup d'œil**
 - Le **tiroir Problèmes**, en bas de chaque écran, rassemble tout ce qui ne va pas dans le namespace, tous types confondus : pods en CrashLoop / ImagePull / OOMKilled, non planifiables ou bloqués, deployments, statefulsets et daemonsets incomplets, jobs en échec, nœuds NotReady ou sous pression, PVC bloqués, events Warning récents, et les Applications Argo CD, Certificates cert-manager, ressources Flux et CloudNativePG en échec.
 - Chaque ligne donne la **raison concrète** (code de sortie, message du scheduler, condition). `P` y place le focus : `Entrée` ouvre l'objet, `l` ses logs, `Échap` revient à la liste. Les états transitoires ont un délai de grâce : pas de bruit pendant un déploiement. Le tiroir disparaît quand tout va bien ; `:problems` ouvre la liste complète en plein écran.
+- La touche `a` montre le namespace **par application** : une carte chacune (`:apps`), leur état dans le temps (`:timeline`), puis le chemin des requêtes jusqu'aux bases (`:flow`).
 - Le compteur `✗ 2 critical ◐ 5 warnings` reste visible dans l'en-tête sur tous les écrans. `vigie problems` donne le même rapport en ligne de commande (`--json`, `--fail-on critical` pour les scripts).
 
 **Rapide et découvrable**
 - Tout est servi depuis un cache local alimenté par des watch : aucune navigation n'attend le réseau, l'UI ne gèle jamais.
 - Palette `Ctrl+K` (ou `:`) floue : vues, namespaces, contextes, actions, commandes. `:po`, `:deploy`, `:ns` fonctionnent comme dans k9s.
-- Liste + panneau de détail (Détails, YAML, Describe, Events, Logs, Sécurité), pile de navigation (Deployment → Pods → Conteneurs), filtre flou et par label (`l:app=api`), tri, sélection multiple, souris.
-- Logs multi-pods en direct : pause, recherche, filtre regex, conteneur précédent.
+- Liste + panneau de détail (Détails, YAML, Describe, Events, Logs, Sécurité, Utilisé par, Exposition), pile de navigation (Deployment → Pods → Conteneurs), filtre flou et par label (`l:app=api`), tri, sélection multiple, souris.
+- Logs multi-pods en direct : pause, recherche, conteneur précédent, JSON coloré et filtré par champ (`level=error status>=500`), events Kubernetes intercalés.
+- `:find` (`Ctrl+F`) cherche un nom, une image, une IP ou une clé dans tout le cache.
+- Plusieurs clusters : jusqu'à 5 contextes surveillés en arrière-plan avec alerte, et `:diff` compare deux contextes.
 
 **Sûr par défaut**
 - Aucune écriture sans **aperçu et confirmation**. Sur un contexte protégé (config ou label `env=prod`), on **retape le nom** de la ressource et les suppressions en lot sont refusées.
 - **Mode lecture seule** global (`--readonly`) ou par contexte : les actions d'écriture disparaissent et le moteur les refuse.
+- **`--as`** montre le cluster sous une autre identité (utilisateur, ServiceAccount), toujours en lecture seule.
 - **Journal d'audit** local (JSONL) de chaque écriture : qui, quand, contexte, ressource, action, résultat.
 - **Secrets** : valeurs jamais mises en cache ni journalisées, révélées sur demande (`R`) puis re-masquées après 30 s ; une copie est auditée et le presse-papiers est vidé après 30 s.
 - Vigie ne stocke **aucun credential** : il s'appuie sur votre kubeconfig et vos plugins d'authentification.
 
 **Sécurité intégrée**
-- **Posture** des workloads, en continu et en local : 32 règles (`VIG-POD-*`, `VIG-PSS-*`, `VIG-IMG-*`, `VIG-NET-*`) — conteneurs privilégiés, `hostPath`, capabilities, PSS baseline/restricted, images `latest`, registries non autorisées, Services exposés…
-- **RBAC** : « mes droits » dans le namespace, « qui peut faire X sur Y ? », tout ce qu'un sujet peut faire, permissions dangereuses (`VIG-RBAC-*`).
+- **Posture** des workloads, en continu et en local : 35 règles (`VIG-POD-*`, `VIG-PSS-*`, `VIG-IMG-*`, `VIG-NET-*`, `VIG-ADM-*`), plus les vôtres en CEL — conteneurs privilégiés, `hostPath`, capabilities, PSS baseline/restricted, images `latest`, registries non autorisées, Services exposés…
+- **RBAC** : « mes droits » dans le namespace, « qui peut faire X sur Y ? », tout ce qu'un sujet peut faire, permissions dangereuses (`VIG-RBAC-*`) et chemins d'attaque (`VIG-PATH-*`).
+- **Exposition réseau** : le chemin d'Internet jusqu'au pod (Ingress, Gateway API, LoadBalancer) et l'effet des NetworkPolicies. Ce qui est exposé **et** vulnérable remonte en tête (`VIG-TOX-001`).
+- **En CI** : `vigie security -f ./k8s/ --fail-on high`, sorties SARIF, JSON et Markdown, baseline.
 - **Images** : vulnérabilités via Trivy (CLI, à la demande, cache par digest) ou les rapports d'un Trivy Operator.
 - Badges de findings dans les listes, onglet Sécurité, vue « Security overview » triée par sévérité.
 
@@ -184,7 +189,7 @@ Les plus utiles (la barre du bas montre ceux qui s'appliquent à la sélection, 
 | `[` `]` | Onglet précédent / suivant | | `Y` | Copier le YAML |
 | `y` `l` `!` | YAML, logs, sécurité de la sélection | | `t` | Déclencher un CronJob |
 | `n` / `c` | Namespace / contexte | | `C` `U` `D` | Cordon, uncordon, drain (nœuds) |
-| `P` | Tiroir des problèmes (focus, masquer) | | `b` / `B` | Barre latérale (focus / masquer) |
+| `P` | Tiroir des problèmes (focus, masquer) | | `a` | Par application : cartes, frise, flux |
 | `Space` | Marquer (actions en lot) | | `R` | Révéler une valeur de Secret (30 s) |
 | `<` `>` `o` | Colonne de tri, inverser | | `i` | Scanner les images (onglet Sécurité) |
 | `w` | Mode wide | | `?` / `q` | Aide / quitter |
@@ -230,7 +235,9 @@ plugins:
       args: ["-n", "{{.Namespace}}", "{{.Name}}", "--context", "{{.Context}}"]
 ```
 
-Les arguments sont passés en tableau, jamais via un shell. Un plugin T1 tourne **avec vos droits** : Vigie ne lui transmet ni `KUBECONFIG` ni token, mais il peut lire ce que vous pouvez lire. Les plugins RPC (T2) s'installent avec `vigie plugin install` (signature cosign vérifiée, écran de consentement, `plugins.lock`) : voir [docs/plugins.md](docs/plugins.md). Les plugins WASM (T3, seuls vraiment isolés) viendront plus tard. Lisez la [section plugins du modèle de sécurité](docs/security-model.md#plugins--ce-que-vigie-garantit-et-ce-quil-ne-garantit-pas) avant d'en installer.
+Les arguments sont passés en tableau, jamais via un shell. Un plugin T1 tourne **avec vos droits** : Vigie ne lui transmet ni `KUBECONFIG` ni token, mais il peut lire ce que vous pouvez lire. Les plugins RPC (T2) s'installent avec `vigie plugin install` (signature cosign vérifiée, écran de consentement, `plugins.lock`) : voir [docs/plugins.md](docs/plugins.md). Les plugins WASM (T3) s'installent de la même façon et sont les seuls **vraiment isolés** : sans accès au disque ni au réseau hors de leurs permissions. `vigie plugin search` en trouve, `vigie plugin sync` installe ceux de votre équipe.
+
+Le [kit d'équipe](examples/team/) donne un `config.yaml` modèle et la marche à suivre pour que toute l'équipe ait les mêmes plugins.
 
 ## Documentation
 
@@ -246,6 +253,7 @@ make test         # tests unitaires
 make lint         # golangci-lint (dont la règle de séparation moteur/UI)
 make kind-up      # cluster kind local avec des workloads d'exemple
 make e2e          # tests de bout en bout sur ce cluster
+make smoke        # ouvre tous les écrans du vrai binaire et cherche les erreurs
 ```
 
 Voir [CONTRIBUTING.md](CONTRIBUTING.md). Vulnérabilités : [SECURITY.md](SECURITY.md) (signalement privé, pas d'issue publique).

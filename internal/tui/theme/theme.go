@@ -172,6 +172,12 @@ const (
 	TintCanvas
 	TintSunken
 	TintRaised
+	// Cards: a healthy one, one at risk, one that is broken, and the one
+	// under the cursor.
+	TintCard
+	TintWarn
+	TintBad
+	TintCursor
 	tintCount
 )
 
@@ -308,6 +314,17 @@ func (t *Theme) build(p palette) {
 	if t.Flat {
 		for tn, sp := range map[Tint]spec{TintCanvas: p.canvas, TintSunken: p.sunken, TintRaised: p.raised} {
 			t.tints[tn] = layerSeq(c(sp), c(p.fg))
+		}
+		for tn, m := range map[Tint]struct {
+			of spec
+			by float64
+		}{TintCard: {p.fg, .05}, TintWarn: {p.warn, .14}, TintBad: {p.bad, .16}, TintCursor: {p.accent, .2}} {
+			if col, ok := blend(m.of, p.canvas, m.by); ok {
+				if t.Profile == colorprofile.ANSI256 {
+					col = colorprofile.ANSI256.Convert(col)
+				}
+				t.tints[tn] = layerSeq(col, c(p.fg))
+			}
 		}
 	}
 

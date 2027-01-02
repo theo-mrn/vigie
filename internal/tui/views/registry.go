@@ -83,6 +83,15 @@ func DefaultViews(rd audit.Reader) *ViewRegistry {
 	r.Register(ViewDef{ID: ViewProblems, Title: "Problems", Detail: "what is failing: pods, workloads, nodes, jobs, events",
 		Alias: "problems", Keywords: []string{"problems", "failing", "errors", "issues", "health", "triage", "crash", "broken"}, Source: b,
 		New: func(e *Env) View { return NewProblemsView(e) }})
+	r.Register(ViewDef{ID: ViewApps, Title: "Apps", Detail: "one card per application, the ones in trouble first",
+		Alias: "apps", Keywords: []string{"apps", "cards", "workloads", "overview", "health"}, Source: b,
+		New: func(e *Env) View { return NewAppsView(e) }})
+	r.Register(ViewDef{ID: ViewTimeline, Title: "Timeline", Detail: "state of each application over time: rollouts, restarts, warnings",
+		Alias: "timeline", Keywords: []string{"timeline", "history", "events", "rollouts", "restarts", "when"}, Source: b,
+		New: func(e *Env) View { return NewTimelineView(e) }})
+	r.Register(ViewDef{ID: ViewFlow, Title: "Flow", Detail: "from the entry points to the applications and what they use",
+		Alias: "flow", Keywords: []string{"flow", "map", "graph", "topology", "network", "dependencies", "services"}, Source: b,
+		New: func(e *Env) View { return NewFlowView(e) }})
 	r.Register(ViewDef{ID: ViewSecurityOverview, Title: "Security overview", Detail: "findings of the namespace by severity",
 		Alias: "sec", Keywords: []string{"security", "findings", "posture", "sec"}, Source: b,
 		New: func(e *Env) View { return NewSecurityOverview(e) }})

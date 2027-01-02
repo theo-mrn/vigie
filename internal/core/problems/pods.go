@@ -364,6 +364,12 @@ func conditionFalse(p *corev1.Pod, t corev1.PodConditionType) bool {
 	return c != nil && c.Status == corev1.ConditionFalse
 }
 
+// ControllerRef returns the controller owner of an object as a ref (nil
+// when it has none).
+func ControllerRef(ns string, owners []metav1.OwnerReference) *resource.Ref {
+	return controllerRef(ns, owners)
+}
+
 // controllerRef returns the controller owner of an object as a ref.
 func controllerRef(ns string, owners []metav1.OwnerReference) *resource.Ref {
 	for _, o := range owners {

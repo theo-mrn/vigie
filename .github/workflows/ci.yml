@@ -172,6 +172,12 @@ jobs:
         env:
           VIGIE_E2E_SNAPSHOTS: ${{ runner.temp }}/e2e-frames
         run: make e2e KIND_NAME="${KIND_CLUSTER}"
+      - name: every screen of the real binary
+        env:
+          SMOKE_OUT: ${{ runner.temp }}/e2e-frames/smoke
+        run: |
+          command -v tmux || { sudo apt-get update && sudo apt-get install -y tmux; }
+          make smoke KIND_NAME="${KIND_CLUSTER}"
       - name: dump cluster state on failure
         if: failure()
         run: |

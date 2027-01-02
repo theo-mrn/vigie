@@ -176,9 +176,12 @@ func TestThemeHotReload(t *testing.T) {
 	if err := os.WriteFile(path, []byte(testTheme), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	old := time.Now().Add(-time.Hour) // the next write is newer, whatever the clock of the disk
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
 	h := newHarness(t, enginetest.New(enginetest.Deterministic(fixedNow())...), Options{Namespace: "payments", Theme: path})
 	h.waitFor("Pods (6)")
-	h.m.themeMod = h.m.themeMod.Add(-1e9) // the file looks newer than what was loaded
 	if err := os.WriteFile(path, []byte(strings.Replace(testTheme, "#88c0d0", "#ff00ff", 1)), 0o600); err != nil {
 		t.Fatal(err)
 	}

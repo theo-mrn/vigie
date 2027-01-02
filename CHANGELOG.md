@@ -21,6 +21,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Impersonation** : `--as`, `--as-group` ou la palette, toujours en lecture seule.
 - **Watchdog** : jusqu'à 5 contextes épinglés, surveillés en arrière-plan, avec une alerte quand l'un passe au rouge.
 - **Comparaison de contextes** : `:diff` montre ce qui change entre deux clusters, pour un objet ou tout un namespace.
+- **Par application** : trois vues, sur la touche `a` (ou `:apps`, `:timeline`, `:flow`). Une carte par application avec la dernière ligne avant le crash, une frise des pannes, rollouts et redémarrages (1 h, 6 h, 24 h), et le schéma des entrées jusqu'aux bases. L'historique est gardé en mémoire depuis le lancement.
 - **Ressources personnalisées** : les colonnes et les onglets du plugin qui les gère passent en premier, et l'écran s'ouvre dessus (CloudNativePG, Argo CD, Flux…). Une liste vide indique dans quels namespaces se trouvent les objets.
 - **Colonnes des plugins** : quand un plugin tarde à répondre, la colonne garde sa dernière valeur et Vigie réessaie de lui-même, au lieu de rester sur `?`.
 - **Largeur des colonnes** : les cellules qui contiennent une durée (« Synced · 12m ») sont mesurées sur le texte affiché, et ne sont plus coupées sans raison.
@@ -31,6 +32,8 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Plugins, écritures** : une action de plugin qui change plusieurs objets se confirme une seule fois, sur le diff de chacun ; toute écriture qui diffère de l'aperçu redemande confirmation. Nouvelles options : lecture directe de l'API server (`live`), écriture du statut (`subresource`), liste sans le contenu (`metadataOnly`).
 - **Plugins, protocole (suite)** : réglages des plugins dans `config.yaml` (`plugins.settings`), logs d'un conteneur (`k8s/logs`), GET vers un pod ou un service par l'API server (`k8s/proxy`), objets réduits aux champs utiles (`fields`, sur `k8s/list`, les colonnes et les règles), onglets de détail rafraîchis tant qu'ils sont affichés (`refreshSeconds`).
 - **Plugins à la demande** : un plugin qui déclare `activation.onDemand` s'arrête entre deux usages. Les plugins se réveillent l'un après l'autre.
+- **Kit d'équipe** (`examples/team/`) : `config.yaml` modèle (production protégée, staging en lecture seule, registres autorisés, plugins signés obligatoires) et marche à suivre pour épingler les plugins de l'équipe dans un `plugins.lock`. `vigie config validate` vérifie aussi les fichiers de `security.ruleFiles`.
+- **Grande échelle** : beaucoup moins de mémoire (249 Mo au lieu de 373 à 5 000 pods, 447 au lieu de 740 à 10 000). Les pods d'un même contrôleur partagent leurs champs identiques, les findings partagent leurs textes, et le ramasse-miettes garde moins de marge (`GOGC=50` par défaut). `test/scale` simule un cluster de milliers de pods pour mesurer.
 - **Plugins en équipe** : `vigie plugin sync` installe et vérifie les plugins d'un `plugins.lock` partagé, quel que soit le système ; `vigie plugin search` cherche sur GitHub ou dans l'index de l'équipe (`plugins.index`) avec l'état des signatures ; un dépôt peut contenir plusieurs plugins.
 - **SDK** : `github.com/theo-mrn/vigie/pkg/sdk` est un module Go à part, versionné par les tags `pkg/sdk/vX.Y.Z`.
 

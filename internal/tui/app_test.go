@@ -107,13 +107,19 @@ func (h *harness) typeText(s string) {
 	}
 }
 
-// golden quits the program and compares the final frame, without colors.
-func (h *harness) golden() {
+// stop quits the program: the test may then use the model itself.
+func (h *harness) stop() {
 	h.t.Helper()
 	if err := h.tm.Quit(); err != nil {
 		h.t.Fatal(err)
 	}
 	h.tm.WaitFinished(h.t, teatest.WithFinalTimeout(5*time.Second))
+}
+
+// golden quits the program and compares the final frame, without colors.
+func (h *harness) golden() {
+	h.t.Helper()
+	h.stop()
 	golden.RequireEqual(h.t, ansi.Strip(h.m.Render())+"\n")
 }
 

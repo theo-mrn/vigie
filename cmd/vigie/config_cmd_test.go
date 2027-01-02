@@ -146,6 +146,31 @@ func TestConfigValidate(t *testing.T) {
 	}
 }
 
+func TestTeamExample(t *testing.T) {
+	example := filepath.Join("..", "..", "examples", "team", "config.yaml")
+	if out, err := runCLI(t, "", "config", "validate", example); err != nil || !strings.Contains(out, "OK") {
+		t.Fatalf("the team example must be valid: out=%q err=%v", out, err)
+	}
+	dir := t.TempDir()
+	data, err := os.ReadFile(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "rules"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	broken := "rules:\n  - id: TEAM-001\n    title: x\n    severity: low\n    kinds: [pods]\n    expression: \"has(object.metadata\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "rules", "team.yaml"), []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runCLI(t, "", "config", "validate", filepath.Join(dir, "config.yaml")); err == nil || !strings.Contains(err.Error(), "security.ruleFiles") {
+		t.Errorf("a broken rule file must be reported: %v", err)
+	}
+}
+
 func TestConfigViewRoundTrips(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	content := `ui: {wide: true, refreshMs: 250}

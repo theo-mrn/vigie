@@ -17,7 +17,7 @@ ACTIONLINT ?= go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 # Every module of go.work: "./..." stops at the SDK's go.mod.
 PKGS       := ./... ./pkg/sdk/...
 
-.PHONY: all build install uninstall run test test-race cover bench lint vuln fmt tidy e2e integration kind-up kind-down kind-seed kind-wait release-check release-snapshot check-sdk-tag actionlint clean
+.PHONY: all build install uninstall run test test-race cover bench lint vuln fmt tidy e2e smoke integration kind-up kind-down kind-seed kind-wait release-check release-snapshot check-sdk-tag actionlint clean
 
 all: lint test build
 
@@ -85,6 +85,19 @@ kind-down: ## Delete the local kind cluster
 
 e2e: build ## End-to-end tests against the kind cluster
 	VIGIE_E2E_CONTEXT=kind-$(KIND_NAME) go test -tags e2e -count=1 ./test/e2e/...
+
+# SMOKE_CONTEXT may be any cluster: Vigie runs with --readonly and only
+# navigates. The plugins installed here are part of what is opened.
+SMOKE_CONTEXT ?= kind-$(KIND_NAME)
+SMOKE_OUT     ?= bin/smoke
+# Directory with the sources of those plugins: their columns and views are
+# then checked as well.
+SMOKE_PLUGINS ?=
+
+smoke: build ## Open every screen of the real binary, look for errors, measure memory and CPU
+	mkdir -p $(SMOKE_OUT)
+	go run ./test/smoke -context $(SMOKE_CONTEXT) -plugins "$(SMOKE_PLUGINS)" -out $(SMOKE_OUT)/wide -max-mb 150
+	go run ./test/smoke -context $(SMOKE_CONTEXT) -plugins "$(SMOKE_PLUGINS)" -out $(SMOKE_OUT)/small -size 100x30 -tabs 4
 
 integration: ## Integration tests of the engine against the kind cluster
 	go test -tags integration -count=1 ./internal/...

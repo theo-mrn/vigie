@@ -193,6 +193,7 @@ type Fake struct {
 	impersonateUser   string
 	impersonateGroups []string
 	watchdog          map[string]engine.ContextHealth
+	appsReport        *engine.AppsReport // apps.go
 	diffFn            func(context.Context, diff.Request) (diff.Result, error)
 }
 

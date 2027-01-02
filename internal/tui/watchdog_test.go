@@ -34,6 +34,7 @@ func TestWatchdogAlertsOnTransition(t *testing.T) {
 	f := enginetest.New(enginetest.Deterministic(enginetest.Epoch)...)
 	h := newHarness(t, f, Options{})
 	h.waitFor("Pods")
+	h.stop() // the readings are made here, not by the program
 	m := h.m
 	m.pinned = []string{enginetest.ContextProd}
 	read := func(synced bool, critical int) bool {

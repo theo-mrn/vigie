@@ -81,6 +81,7 @@ type state struct {
 	cluster     *clusterState // cluster monitoring (ADR 0010), built on first use
 
 	problems problemsMemo // last Problems reports, by namespace
+	apps     appsMemo     // last Apps reports, by namespace
 }
 
 // New builds the engine: it loads the kubeconfig and, unless opts.Lazy,

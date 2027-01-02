@@ -90,6 +90,8 @@ type Cache struct {
 	subs    map[string]map[uint64]*subscriber // kind ID → subscribers
 	nextSub uint64
 
+	shared sharer
+
 	rev atomic.Uint64 // bumped by every change of the cached objects
 
 	done chan struct{}
@@ -615,7 +617,7 @@ func (c *Cache) startLocked(k resource.Kind, key scopeKey, now time.Time) (*entr
 	}
 	e := &entry{key: key, kind: k, informer: inf, stop: make(chan struct{})}
 	e.lastUsed.Store(now.UnixNano())
-	if err := inf.SetTransform(Transform); err != nil {
+	if err := inf.SetTransform(c.shared.transform); err != nil {
 		return nil, fmt.Errorf("set transform for %s: %w", k.ID(), err)
 	}
 	if err := inf.SetWatchErrorHandler(func(_ *toolscache.Reflector, err error) { c.onWatchError(e, err) }); err != nil {
