@@ -80,6 +80,9 @@ func (e *engine) Problems(namespace string) ProblemReport {
 	if r.merged != r.detected || !sameProblems(extra, r.extra) {
 		r.rep, r.extra, r.merged = withProblems(r.base, extra), extra, r.detected
 	}
+	if r.rep.Synced {
+		st.apps.history.Observe(now, namespace, r.rep.Problems)
+	}
 	r.at = now
 	if m.reports == nil {
 		m.reports = map[string]memoReport{}

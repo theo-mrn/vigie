@@ -198,6 +198,10 @@ type Engine interface {
 	// claims, recent warning events and unhealthy well-known custom
 	// resources. Worst first.
 	Problems(namespace string) ProblemReport
+	// Apps groups a namespace (AllNamespaces = whole cluster) by
+	// application: workloads with their pods, links, worst problem and
+	// recent history (from cache; starts the informers it needs).
+	Apps(namespace string) AppsReport
 	// CountByNamespace counts the objects of a kind by namespace, when the cache
 	// already holds them all: it never starts watching a kind.
 	CountByNamespace(k resource.Kind) (counts map[string]int, ok bool)
