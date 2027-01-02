@@ -1,6 +1,6 @@
 // Builds in this repository use the SDK of the working tree. Nobody who
 // installs Vigie or requires the SDK reads this file.
-go 1.26.12
+go 1.27
 
 use (
 	.
