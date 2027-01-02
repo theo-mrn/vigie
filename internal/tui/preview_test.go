@@ -58,6 +58,36 @@ func TestPreview(t *testing.T) {
 	write("cluster-narrow", h5)
 }
 
+// TestPreviewApps writes the application screens from the showcase cluster.
+func TestPreviewApps(t *testing.T) {
+	dir := os.Getenv("VIGIE_PREVIEW_DIR")
+	if dir == "" {
+		t.Skip("VIGIE_PREVIEW_DIR not set")
+	}
+	f := showcase()
+	f.SetApps(brokenCall("payments"))
+	broken := newHarnessSized(t, f, Options{Namespace: "payments"}, 150, 30)
+	broken.waitFor("Pods (")
+	broken.command("flow")
+	broken.waitFor("Uses", "Reason")
+	if err := os.WriteFile(filepath.Join(dir, "flow-broken.ansi"), []byte(broken.m.Render()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, size := range [][2]int{{150, 42}, {100, 30}} {
+		sh := newSite(t, size[0], size[1], "", Options{})
+		sh.waitFor("Pods (")
+		for _, s := range []struct{ id, wait string }{{"apps", "failing"}, {"timeline", "What happened"}, {"flow", "Uses"}} {
+			sh.key("a")
+			sh.waitFor(s.wait)
+			time.Sleep(200 * time.Millisecond)
+			name := fmt.Sprintf("%s-%d.ansi", s.id, size[0])
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(sh.frame()), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // ---- site frames ----------------------------------------------------------------
 //
 // TestSiteFrames renders the frames of the marketing site (vigie-landing,

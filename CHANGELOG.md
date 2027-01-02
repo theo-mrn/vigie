@@ -21,6 +21,7 @@ Toutes les évolutions notables de Vigie sont consignées ici. Le format suit [K
 - **Impersonation** : `--as`, `--as-group` ou la palette, toujours en lecture seule.
 - **Watchdog** : jusqu'à 5 contextes épinglés, surveillés en arrière-plan, avec une alerte quand l'un passe au rouge.
 - **Comparaison de contextes** : `:diff` montre ce qui change entre deux clusters, pour un objet ou tout un namespace.
+- **Par application** : trois vues, sur la touche `a` (ou `:apps`, `:timeline`, `:flow`). Une carte par application avec la dernière ligne avant le crash, une frise des pannes, rollouts et redémarrages (1 h, 6 h, 24 h), et le schéma des entrées jusqu'aux bases. L'historique est gardé en mémoire depuis le lancement.
 - **Ressources personnalisées** : les colonnes et les onglets du plugin qui les gère passent en premier, et l'écran s'ouvre dessus (CloudNativePG, Argo CD, Flux…). Une liste vide indique dans quels namespaces se trouvent les objets.
 - **Colonnes des plugins** : quand un plugin tarde à répondre, la colonne garde sa dernière valeur et Vigie réessaie de lui-même, au lieu de rester sur `?`.
 - **Largeur des colonnes** : les cellules qui contiennent une durée (« Synced · 12m ») sont mesurées sur le texte affiché, et ne sont plus coupées sans raison.

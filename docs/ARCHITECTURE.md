@@ -871,6 +871,7 @@ L'objectif de mémoire est tenu de justesse à 5 000 pods, sans plugin. Le prix 
 - [x] Moteur de règles posture + règles PSS de base + vue « Security overview ».
 - [x] Tiroir « Problèmes » en bas de chaque écran (ce qui est en échec, tous types confondus), vue `:problems`, compteur dans l'en-tête, `vigie problems` (ADR 0008).
 - [x] Interface à plat (fonds en couches, thème « graphite ») (ADR 0009).
+- [x] Écrans par application : cartes `:apps`, frise `:timeline`, flux `:flow` (touche `a`), historique des pannes en mémoire (ADR 0016).
 - [x] Monitoring du cluster : vue `:cluster` (évolution CPU, mémoire et disque du cluster et des nœuds, PVC les plus pleins), historique en mémoire depuis le lancement, saturations signalées dans les problèmes (ADR 0010).
 - [x] RBAC : matrice « mes droits », who-can, vue d'un sujet, permissions dangereuses.
 - [x] Images : intégration Trivy CLI / Trivy Operator, cache par digest.
